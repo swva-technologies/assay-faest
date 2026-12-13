@@ -22,3 +22,11 @@ theorem). A pull request that changes a headline statement updates this table an
 | `FAEST.Crt.Tables.basisIdentityHolds`, `Tables.crtLiftHolds` | `FAEST/Crt/Tables.lean` | Tested (true for all eight derived table sets; false on altered tables) |
 | `FAEST.Crt.buildAlgs` | `FAEST/Crt/Algorithms.lean` | Tested (through the tables) |
 | `FAEST.Crt.tableSpecOf_isSome`, `FAEST.Crt.treeSpec_covers` | `FAEST/Crt/Tables.lean` | Proved |
+| `FAEST.ParamSet.field`, `wideField`, `byteCombine`, `sqBits` | `FAEST/Field.lean` | Tested (through the signatures) |
+| `FAEST.ParamSet.hash`, `FAEST.ParamSet.prg` | `FAEST/Hash.lean` | Tested (through the signatures) |
+| `FAEST.ParamSet.bavcCommit`, `FAEST.ParamSet.bavcOpen` | `FAEST/Bavc.lean` | Tested (through the signatures) |
+| `FAEST.ParamSet.convertToVole`, `FAEST.ParamSet.voleCommit` | `FAEST/Vole.lean` | Tested (through the signatures) |
+| `FAEST.ParamSet.voleHash`, `FAEST.ZkHash` | `FAEST/UniversalHash.lean` | Tested (through the signatures) |
+| `FAEST.ParamSet.extendWitness` | `FAEST/Witness.lean` | Tested (through the signatures) |
+| `FAEST.ParamSet.proveOwf` | `FAEST/Prover.lean` | Tested (through the signatures) |
+| `FAEST.sign` | `FAEST/Sign.lean` | Tested (all 1,200 KAT signed messages) |

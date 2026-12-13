@@ -8,6 +8,14 @@ public import FAEST.Crt.Field4
 public import FAEST.Crt.Bilinear
 public import FAEST.Crt.Algorithms
 public import FAEST.Crt.Tables
+public import FAEST.Field
+public import FAEST.Hash
+public import FAEST.Bavc
+public import FAEST.Vole
+public import FAEST.UniversalHash
+public import FAEST.Witness
+public import FAEST.Prover
+public import FAEST.Sign
 
 /-!
 # FAEST

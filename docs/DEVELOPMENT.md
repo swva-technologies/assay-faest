@@ -54,14 +54,56 @@ sets (under a second each) and checks every word against the reference's headers
 from the stored `W_CRT` alone, and the identity `u · (W_CRT Δ') mod p` on every basis pair,
 which by bilinearity covers all inputs.
 
+## Signing
+
+`FAEST.sign` follows the reference's `faest_sign` (`faest_impl.c`) stage by stage; each stage
+was compared with an instrumented build of the reference on the first test of `faest_128f`
+before the known-answer tests were run.
+
+* `Field.lean`: `F_{2^λ}` and `F_{2^{3λ}}` as `Assay.BinaryField` (128 and 192 bits modulo
+  `x^7 + x^2 + x + 1` plus the top term, 256 bits modulo `x^10 + x^5 + x^2 + 1` plus it; the
+  wide fields modulo the reference's pentanomials), and the byte embedding `byteCombine`
+  with the reference's `β`, a root of the AES polynomial.
+* `Hash.lean`: every oracle is SHAKE (128 for `λ = 128`) of the input and a domain byte; the
+  PRG is AES-λ in counter mode (AES also for the EM sets), the tweak added to the IV's last
+  32-bit word and only the first word incremented. Also the trees' layout (`k`, `τ₁`, `L`).
+* `Bavc.lean`: one GGM tree of `2L - 1` nodes in heap order, with the leaves of the `τ` small
+  trees interleaved (`posInTree`); leaf commitments and `h`; the opening walks the tree
+  bottom-up, records the sibling of every node with exactly one marked child, and fails beyond
+  `T_open` nodes (the reference's unsigned test `nh - 2τ + 1 > T_open` is mirrored, wrap
+  included).
+* `Vole.lean`: `convert_to_vole` per small tree, the corrections, and the CRT masks with the
+  derived tables (`FAEST.ParamSet.tables`, derived once per parameter set); the rows `V_row`
+  are the columns of `V` lifted by `W_CRT`. The VOLE length is `ℓ̂ = ℓ + N_mask · d_0` with
+  `d_0` the depth of the first small tree, which is `k - 1` when `τ₁ = 0` (FAEST-128s and
+  EM-128s).
+* `UniversalHash.lean`: the VOLE hash (five Horner evaluations) and the degree-7 ZK hash.
+* `Witness.lean`: the extended witness (key-schedule words, then the states after ShiftRows in
+  the even rounds; the secret key and the states for the EM sets).
+* `Prover.lean`: the QuickSilver prover. The reference unrolls products of polynomials in `Δ`
+  by hand (a committed bit is `tag + value·Δ`, a public constant `c·Δ`); the model multiplies
+  the polynomials (`FAEST.Poly`), so the coefficients agree whatever order the reference
+  multiplies in, and only the degrees at which constants and key bytes enter (`Δ^7` for the
+  S-box constant, `Δ^6` for a round key byte) are mirrored. Bits are wires: linear maps act on
+  values and tags alike, constants on the values only.
+* `Sign.lean`: the challenges, grinding (bounded at `grindFuel = 2^24` counters; the reference
+  loops without a bound) and the encoding.
+
+The executable code computes on natural numbers and byte arrays and does not yet use
+`Assay.Vole`; proving that it computes `Assay.Vole`'s VOLE and QuickSilver's polynomials is
+milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) to about 45 s
+(`faest_256s`) per signature, mostly in VCVio's AES, which the PRG calls once per leaf.
+
 ## Known-answer tests
 
 The KATs come from NIST's round-3 package, pinned by hash in `scripts/fetch_kat.sh`, not
 from the reference repository (which does not carry them). `scripts/KnownAnswerTests.lean`
-runs Assay's runner. Until signing lands, CI runs key generation on all 1,200 tests (about
-3 s) with the signing, verification and rejection counts at zero, which also checks every
-file's layout, the key and signature lengths and the harness seeds and messages. It runs
-`lake exe crt_tables` first.
+runs Assay's runner. CI runs key generation on all 1,200 tests (about 3 s) and signing on the
+first two tests of each parameter set, with the verification and rejection counts at zero
+until verification lands; this also checks every file's layout, the key and signature lengths
+and the harness seeds and messages. It runs `lake exe crt_tables` first. All 1,200 signed
+messages were checked locally (in parallel chunks with `KAT_FILES`, `KAT_FIRST` and
+`KAT_SIGN_TESTS`, about 2 h on four cores).
 
 ## Specification quirks
 

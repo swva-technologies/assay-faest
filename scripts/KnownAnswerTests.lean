@@ -14,17 +14,22 @@ variables `KAT_KEYGEN_TESTS`, `KAT_SIGN_TESTS`, `KAT_VERIFY_TESTS`, `KAT_REJECT_
 open Assay.Kat
 
 /-- The runner's view of one parameter set: key generation (`FAEST.keygen`) on the NIST
-generator. Signing and verification are not modelled yet, so run with
-`KAT_SIGN_TESTS=0 KAT_VERIFY_TESTS=0 KAT_REJECT_TESTS=0`. -/
-def scheme (p : FAEST.ParamSet) : SignatureScheme where
-  name := p.name
-  rspFile := System.FilePath.mk p.name / s!"PQCsignKAT_{p.name}.rsp"
-  publicKeyBytes := p.pkBytes
-  secretKeyBytes := p.skBytes
-  signatureLength := .fixed p.sigBytes
-  keygen := FAEST.keygen p Harness.nist.draw
-  sign _ _ _ := none
-  verify _ _ _ := false
+generator, then signing (`FAEST.sign`) with `ρ` drawn after the keys. The CRT tables are
+derived once, on the first signature. Verification is not modelled yet, so run with
+`KAT_VERIFY_TESTS=0 KAT_REJECT_TESTS=0`. -/
+def scheme (p : FAEST.ParamSet) : SignatureScheme :=
+  let tables : Thunk (Option FAEST.Crt.Tables) := Thunk.mk fun _ => p.tables
+  { name := p.name
+    rspFile := System.FilePath.mk p.name / s!"PQCsignKAT_{p.name}.rsp"
+    publicKeyBytes := p.pkBytes
+    secretKeyBytes := p.skBytes
+    signatureLength := .fixed p.sigBytes
+    keygen := FAEST.keygen p Harness.nist.draw
+    sign := fun sk msg rng => do
+      let t ← tables.get
+      let (rho, _) := Harness.nist.draw rng (p.lambda / 8)
+      FAEST.sign p t sk msg rho
+    verify := fun _ _ _ => false }
 
 /-- The parameter sets the runner checks. -/
 def schemes : List SignatureScheme := FAEST.allParamSets.map scheme

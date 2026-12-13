@@ -4,9 +4,8 @@ A Lean 4 model of the FAEST signature scheme on
 [Assay](https://github.com/swva-technologies/assay). The goal is the reference
 specification as executable Lean, checked byte for byte against the official known-answer
 tests, with theorems on the same definitions. So far the parameter sets, the one-way
-function, key generation and the CRT multiplication tables of the VOLE commitment are
-modelled; signing and verification are not written yet, so
-the known-answer tests check the key pairs but not the signatures (see the status below).
+function, key generation, the CRT multiplication tables of the VOLE commitment and signing
+are modelled; verification is not written yet (see the status below).
 
 **Target.** The reference implementation, its tag and commit, and the specification's
 version: recorded in [`docs/PLAN.md`](docs/PLAN.md).
@@ -16,9 +15,9 @@ version: recorded in [`docs/PLAN.md`](docs/PLAN.md).
 | Item | Status |
 |------|--------|
 | Parameter sets | twelve sets, sizes proved equal to the specification's tables |
-| Key generation, signing, verification | key generation done; signing and verification not started |
+| Key generation, signing, verification | key generation and signing done (Tested); verification not started |
 | CRT multiplication tables | derived in Lean; all eight sets equal the reference's headers (Tested: `lake exe crt_tables`, not a theorem) |
-| Known-answer tests | all 1,200 key pairs match; signatures pending |
+| Known-answer tests | all 1,200 key pairs and all 1,200 signed messages match (Tested) |
 | Correctness and security theorems | not started |
 
 Each theorem's status (Proved, Proved under assumption, Statement only, Tested) is in

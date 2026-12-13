@@ -1,0 +1,142 @@
+/-
+  assay-faest - FAEST signatures on the Assay library
+  Copyright (C) 2026  swva-technologies
+  MIT License; see LICENSE.
+-/
+
+module
+
+public import FAEST.Hash
+
+/-!
+# The batch vector commitment
+
+The batch all-but-one vector commitment of the specification (Section 4), as the reference
+computes it (`bavc.c` at tag `v3.0.0`):
+
+* one GGM tree of `2L - 1` nodes in heap order: node `0` is the root key, and node `α < L - 1`
+  expands by `PRG(node α, iv, α)` to its children `2α + 1` and `2α + 2`;
+* leaf `j` of the small tree `i` is the tree's node `posInTree i j`, which interleaves the `τ`
+  small trees;
+* each leaf commits to a seed and a commitment: for FAEST, `PRG(key, iv, i + L - 1)` gives
+  `x₀ ‖ x₁` (`λ` and `3λ` bits), the seed is `x₀` and the commitment is `u·x₀ + x₁` in
+  `F_{2^{3λ}}`, with `u = H0(iv)`; for FAEST-EM the seed is the key and the commitment is
+  `PRG(key, iv, i + L - 1)` (`2λ` bits);
+* `h = H1(H1(com of tree 0) ‖ … ‖ H1(com of tree τ-1))`;
+* the opening of all leaves but one per small tree: the hidden leaves' commitments, then the
+  roots of the subtrees that cover the other leaves, deepest node first, padded with zeros to
+  `T_open` nodes, or nothing if more than `T_open` nodes are needed.
+
+## Main definitions
+
+* `FAEST.Bavc` — the prover's commitment state.
+* `FAEST.ParamSet.bavcCommit` — the commitment.
+* `FAEST.ParamSet.bavcOpen` — the opening.
+-/
+
+@[expose] public section
+
+namespace FAEST
+
+/-- The prover's commitment state: the GGM tree's nodes, the leaves' seeds and commitments (in
+the order of the small trees) and the commitment `h`. -/
+structure Bavc where
+  /-- The `2L - 1` nodes of the GGM tree in heap order. -/
+  nodes : Array ByteArray
+  /-- The seeds of the `L` leaves, small tree by small tree. -/
+  seeds : Array ByteArray
+  /-- The commitments of the `L` leaves, in the same order. -/
+  coms : Array ByteArray
+  /-- The commitment `h`. -/
+  h : ByteArray
+
+/-- The size in bytes of a leaf commitment: `3λ/8` for FAEST, `2λ/8` for FAEST-EM. -/
+def ParamSet.comBytes (p : ParamSet) : Nat := p.nLeafCom * (p.lambda / 8)
+
+/-- The node of the GGM tree that is leaf `j` of the small tree `i`. -/
+def ParamSet.posInTree (p : ParamSet) (i j : Nat) : Nat :=
+  let half := 2 ^ (p.k - 1)
+  if j < half then p.leaves - 1 + p.tau * j + i
+  else p.leaves - 1 + p.tau * half + p.tau1 * (j % half) + i
+
+/-- The GGM tree from the root key. -/
+def ParamSet.ggmNodes (p : ParamSet) (rootKey iv : ByteArray) : Array ByteArray := Id.run do
+  let lb := p.lambda / 8
+  let mut nodes : Array ByteArray := Array.mkEmpty (2 * p.leaves - 1)
+  nodes := nodes.push rootKey
+  for alpha in [0:p.leaves - 1] do
+    let out := p.prg nodes[alpha]! iv alpha (2 * lb)
+    nodes := (nodes.push (out.extract 0 lb)).push (out.extract lb (2 * lb))
+  return nodes
+
+/-- The seed and the commitment of a leaf with key `key` in the small tree `i`; `uhash` is
+`H0(iv)` (unused for FAEST-EM). -/
+def ParamSet.leafCommit (p : ParamSet) (key iv uhash : ByteArray) (i : Nat) :
+    ByteArray × ByteArray :=
+  let lb := p.lambda / 8
+  let tweak := i + p.leaves - 1
+  if p.em then (key, p.prg key iv tweak (2 * lb))
+  else
+    let buf := p.prg key iv tweak (4 * lb)
+    let wide := p.wideField
+    let com := wide.mul (bitsOf uhash) (bitsOf (buf.extract 0 lb)) ^^^
+      bitsOf (buf.extract lb (4 * lb))
+    (buf.extract 0 lb, bytesOf com (3 * lb))
+
+/-- The commitment of the batch vector commitment under the root key. -/
+def ParamSet.bavcCommit (p : ParamSet) (rootKey iv : ByteArray) : Bavc := Id.run do
+  let lb := p.lambda / 8
+  let nodes := p.ggmNodes rootKey iv
+  let uhash := if p.em then ByteArray.empty else p.hash iv 0 (3 * lb)
+  let mut seeds : Array ByteArray := Array.mkEmpty p.leaves
+  let mut coms : Array ByteArray := Array.mkEmpty p.leaves
+  let mut hs := ByteArray.empty
+  for i in [0:p.tau] do
+    let mut treeComs := ByteArray.empty
+    for j in [0:p.width i] do
+      let (sd, com) := p.leafCommit nodes[p.posInTree i j]! iv uhash i
+      seeds := seeds.push sd
+      coms := coms.push com
+      treeComs := treeComs ++ com
+    hs := hs ++ p.hash treeComs 1 (2 * lb)
+  return ⟨nodes, seeds, coms, p.hash hs 1 (2 * lb)⟩
+
+/-- The nodes on the paths from the hidden leaves to the root, and their number. -/
+def ParamSet.hiddenPaths (p : ParamSet) (hidden : Array Nat) : Array Bool × Nat := Id.run do
+  let mut s := Array.replicate (2 * p.leaves - 1) false
+  let mut nh := 0
+  for i in [0:p.tau] do
+    let mut alpha := p.posInTree i hidden[i]!
+    s := s.set! alpha true
+    nh := nh + 1
+    -- climb while the parent is unmarked; at most the tree's depth steps
+    for _ in [0:2 * p.k + 2] do
+      if alpha > 0 && !s[(alpha - 1) / 2]! then
+        alpha := (alpha - 1) / 2
+        s := s.set! alpha true
+        nh := nh + 1
+  return (s, nh)
+
+/-- The opening of all leaves but `hidden[i]` of each small tree `i`: `none` when the cover
+needs more than `T_open` nodes. -/
+def ParamSet.bavcOpen (p : ParamSet) (vc : Bavc) (hidden : Array Nat) : Option ByteArray :=
+  Id.run do
+    let lb := p.lambda / 8
+    let (s0, nh) := p.hiddenPaths hidden
+    -- the reference computes `nh - 2τ + 1` in unsigned arithmetic, so a wrap also fails
+    if nh + 1 < 2 * p.tau || nh + 1 > p.tOpen + 2 * p.tau then return none
+    let mut out := ByteArray.empty
+    for i in [0:p.tau] do
+      out := out ++ vc.coms[p.leafOffset i + hidden[i]!]!
+    let mut s := s0
+    for r in [0:p.leaves - 1] do
+      let i := p.leaves - 2 - r
+      let l := s[2 * i + 1]!
+      let rt := s[2 * i + 2]!
+      s := s.set! i (l || rt)
+      if l != rt then
+        out := out ++ vc.nodes[2 * i + 1 + (if l then 1 else 0)]!
+    let total := p.tau * p.comBytes + p.tOpen * lb
+    return some (out ++ ByteArray.mk (Array.replicate (total - out.size) 0))
+
+end FAEST

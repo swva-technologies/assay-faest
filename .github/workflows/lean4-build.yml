@@ -15,10 +15,10 @@ concurrency:
 jobs:
   gates:
     # Pin to the Assay commit of lakefile.lean.
-    uses: swva-technologies/assay/.github/workflows/assay-gates.yml@9f5ebf8fc918d31df7bfdb54d90ef7bc8d29397c
+    uses: swva-technologies/assay/.github/workflows/assay-gates.yml@60905238e3e47fe83c710d52f3d42e19ddd53f88
     with:
       roots: FAEST
       source-dirs: FAEST scripts
       test-command: >-
         ./scripts/fetch_kat.sh && lake build kat crt_tables && lake exe crt_tables &&
-        KAT_SIGN_TESTS=0 KAT_VERIFY_TESTS=0 KAT_REJECT_TESTS=0 lake exe kat
+        KAT_SIGN_TESTS=2 KAT_VERIFY_TESTS=0 KAT_REJECT_TESTS=0 lake exe kat
