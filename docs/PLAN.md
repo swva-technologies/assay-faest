@@ -22,8 +22,8 @@ A scheme joins Assay when this repository has (Assay `docs/DEVELOPMENT.md` § 4.
 | 1 | A pinned target (above) | done |
 | 2 | The pinned chain: Assay at a commit, `lean-toolchain` equal to Assay's | done |
 | 3 | Parameter sets as data, sizes proved equal to the specification's tables | done (`FAEST/Parameters.lean`) |
-| 4 | Executable key generation, signing and verification on byte arrays | key generation (`FAEST/KeyGen.lean`), signing (`FAEST/Sign.lean`) |
-| 5 | All official known-answer tests reproduced through `Assay.Kat.Runner` | all 1,200 key pairs and signed messages |
+| 4 | Executable key generation, signing and verification on byte arrays | key generation (`FAEST/KeyGen.lean`), signing (`FAEST/Sign.lean`), verification (`FAEST/Verify.lean`) |
+| 5 | All official known-answer tests reproduced through `Assay.Kat.Runner` | all 1,200 key pairs and signed messages, all 1,200 signatures accepted, rejection cases refused |
 | 6 | Specification quirks recorded (`docs/DEVELOPMENT.md`) | as found |
 | 7 | Bridge theorems, or each executable function listed as tested only | as written (`docs/API_SURFACE.md`) |
 | 8 | Correctness: honest signatures verify, for every parameter set | |
@@ -40,5 +40,5 @@ One pull request per milestone, each with every test passing locally.
 | F1 | One-way function and key generation | The OWF on VCVio's Rijndael (AES-128/192/256; Rijndael-128, -192 and -256 with equal block and key for the EM sets), key generation on the NIST generator; all 1,200 public and secret keys match (done) |
 | F2 | CRT multiplication tables | The tables of `VOLECommit` (`F`, `G`, `W_TREE`, `W_GATE`, `W_CRT`, the tree moduli, `M_TREE`; Appendix B) derived in Lean by a port of the reference's generator `vole_mult_tables.py`; all eight table sets equal the reference's headers word for word, and the tables compute `u · Δ mod p` on every basis pair (done) |
 | F3 | Signing | `F_{2^λ}` and the witness extension, the PRG, the leaf commitments, the batch all-but-one vector commitment with `T_open`, the VOLE commitment with the CRT masks, the OWF constraints, the QuickSilver prover, grinding, the encoding; all 1,200 signed messages match (done). One pull request: only signatures have known-answer tests |
-| F4 | Verification | Verification; all 1,200 signatures accepted, rejection cases |
+| F4 | Verification | Verification; all 1,200 signatures accepted, rejection cases refused (done) |
 | F5 | Proofs | Field arithmetic is `GaloisField` (through `Assay.BinaryField`), the OWF circuit is AES, the executable VOLE is `Assay.Vole`'s with the CRT masks, the prover's polynomials are `Assay.Vole.QuickSilver`'s, honest signatures verify; then soundness of the QuickSilver check as used |

@@ -94,15 +94,34 @@ The executable code computes on natural numbers and byte arrays and does not yet
 milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) to about 45 s
 (`faest_256s`) per signature, mostly in VCVio's AES, which the PRG calls once per leaf.
 
+## Verification
+
+`FAEST.verify` follows the reference's `faest_verify`. `bavcReconstruct` marks the hidden
+leaves, takes the unmarked siblings from the opening bottom-up (rejecting an opening that runs
+out of nodes or has nonzero padding), expands every other unmarked node and recomputes `h`;
+`voleReconstruct` rebuilds `Q` from the known leaves (the hidden leaf's expansion taken as
+zero, the leaves reindexed by `j ⊕ Δ_i`), applies the corrections where `Δ`'s bits are set and
+recomputes the masks `q̄` with the gates' `γ_e` read off `Δ'`.
+
+The reference's verifier evaluates on the keys the same constraint expressions whose
+coefficients the prover hashes (degree-2 constraints times `Δ^5`). The model writes the
+constraint system once, generic in where each constraint goes (`FAEST.ConstraintSink`): the
+prover hashes the coefficients, the verifier hashes the value at `Δ` of the same polynomial,
+built from the wires whose tags are `Q`'s rows and whose values are the bits of `d` (a key is
+`q + d·Δ`). Verification costs about as much as signing.
+
 ## Known-answer tests
 
 The KATs come from NIST's round-3 package, pinned by hash in `scripts/fetch_kat.sh`, not
 from the reference repository (which does not carry them). `scripts/KnownAnswerTests.lean`
-runs Assay's runner. CI runs key generation on all 1,200 tests (about 3 s) and signing on the
-first two tests of each parameter set, with the verification and rejection counts at zero
-until verification lands; this also checks every file's layout, the key and signature lengths
-and the harness seeds and messages. It runs `lake exe crt_tables` first. All 1,200 signed
-messages were checked locally (in parallel chunks with `KAT_FILES`, `KAT_FIRST` and
+runs Assay's runner. CI runs key generation on all 1,200 tests (about 3 s), and signing and
+verification on the first test of each parameter set; this also checks every file's layout,
+the key and signature lengths and the harness seeds and messages. The seventeen rejection cases
+(the runner's six generic ones and eleven FAEST ones in `scripts/KnownAnswerTests.lean`: a
+flipped bit of the OWF output and of every signature field, a changed last byte of the
+opening, the next counter) run in CI on `faest_128f` and `faest_em_128f`, the fastest sets,
+and were run locally on the first test of every set. It runs `lake exe crt_tables` first. All 1,200 signed
+messages and all 1,200 verifications were checked locally (in parallel chunks with `KAT_FILES`, `KAT_FIRST` and
 `KAT_SIGN_TESTS`, about 2 h on four cores).
 
 ## Specification quirks

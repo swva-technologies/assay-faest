@@ -33,6 +33,8 @@ Bit vectors are natural numbers, least significant bit first.
 
 * `FAEST.ParamSet.convertToVole` — one small VOLE.
 * `FAEST.VoleCommitment`, `FAEST.ParamSet.voleCommit` — the prover's VOLE commitment.
+* `FAEST.ParamSet.decodeChallenge` — the hidden leaf of each small tree.
+* `FAEST.VoleReconstruction`, `FAEST.ParamSet.voleReconstruct` — the verifier's view.
 -/
 
 @[expose] public section
@@ -54,12 +56,15 @@ def matMulTbl (table : Array Nat) (src cols : Nat) : Nat :=
   (List.range cols).foldl (fun acc c => if parity (table[c]! &&& src) then acc ||| (1 <<< c)
     else acc) 0
 
-/-- The small VOLE of tree `i` from its leaf seeds: `(u_i, [v_0, …, v_{depth-1}])`. -/
-def ParamSet.convertToVole (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArray) (i : Nat) :
-    Nat × Array Nat := Id.run do
+/-- The small VOLE of tree `i` from its leaf seeds: `(u_i, [v_0, …, v_{depth-1}])`. With
+`bot`, the first seed is unknown and its expansion is taken as zero (the verifier's case, where
+`u_i` is meaningless). -/
+def ParamSet.convertToVole (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArray) (i : Nat)
+    (bot : Bool := false) : Nat × Array Nat := Id.run do
   let outBytes := (p.ellHat + 7) / 8
   let tweak := i ^^^ 2 ^ 31
-  let mut r : Array Nat := seeds.map fun sd => bitsOf (p.prg sd iv tweak outBytes)
+  let mut r : Array Nat := (Array.range seeds.size).map fun j =>
+    if bot && j = 0 then 0 else bitsOf (p.prg seeds[j]! iv tweak outBytes)
   let mut v : Array Nat := #[]
   for _ in [0:p.depth i] do
     let half := r.size / 2
@@ -158,5 +163,79 @@ def ParamSet.voleCommit (p : ParamSet) (t : Tables) (rootKey iv : ByteArray) :
   -- the CRT lift of the columns of `V`
   let lifted := (cols.extract 0 p.ell).map fun col => matMulTbl t.wCrt col nd
   return ⟨bavc, c, cMult, u, lifted, uBar, vBar⟩
+
+/-- The residues of `V`'s (or `Q`'s) columns `[ℓ_m, ℓ_m + d)` modulo the tree moduli, for each
+mask `m` (`r̃_m`). -/
+def ParamSet.treeResidues (p : ParamSet) (t : Tables) (cols : Array Nat) : Array Nat :=
+  (Array.range nMaskCount).map fun m => Id.run do
+    let ellM := p.ell + m * p.depth 0
+    let mut rt := 0
+    let mut bitIdx := 0
+    for ti in [0:p.tau] do
+      let deg := p.depth ti
+      let acc := (List.range deg).foldl
+        (fun acc d => acc ^^^ (slice cols[ellM + d]! bitIdx deg <<< d)) 0
+      rt := rt ||| (pmod acc t.moduli[ti]! <<< bitIdx)
+      bitIdx := bitIdx + deg
+    return rt
+
+/-- The hidden leaf of each small tree from `chall_3`: `k` bits for each of the first `τ₁`
+trees, then `k - 1` bits for each other tree. -/
+def ParamSet.decodeChallenge (p : ParamSet) (chall3 : ByteArray) : Array Nat :=
+  let x := bitsOf chall3
+  (Array.range p.tau).map fun i =>
+    let lo := if i < p.tau1 then i * p.k else p.tau1 * p.k + (i - p.tau1) * (p.k - 1)
+    slice x lo (p.depth i)
+
+/-- The verifier's view of the VOLE: `Δ`, the hidden leaves, the commitment `h`, the rows
+`Q_row[x]` for `x < ℓ` and the masks `q_bar_m`. -/
+structure VoleReconstruction where
+  /-- `Δ = W_CRT · Δ'`, with `Δ'` the low `λ - w_grind` bits of `chall_3`. -/
+  delta : Nat
+  /-- The commitment `h` recomputed from the opening. -/
+  h : ByteArray
+  /-- The rows `Q_row[x]` (`λ` bits each, after the CRT lift). -/
+  qRows : Array Nat
+  /-- The masks `q_bar_m`. -/
+  qBar : Array Nat
+
+/-- The verifier's VOLE reconstruction from `chall_3`, the opening and the corrections
+(`vole_reconstruct`); `none` if the opening is malformed. -/
+def ParamSet.voleReconstruct (p : ParamSet) (t : Tables) (iv chall3 decom c cMult : ByteArray) :
+    Option VoleReconstruction := Id.run do
+  let lam := p.lambda
+  let nd := lam - p.wGrind
+  let ellBytes := p.ell / 8
+  let nMultBytes := (p.nMult + 7) / 8
+  let hidden := p.decodeChallenge chall3
+  let deltaP := slice (bitsOf chall3) 0 nd
+  let delta := matMulTbl t.wCrt deltaP lam
+  let some (h, seeds) := p.bavcReconstruct decom hidden iv | return none
+  let mut qRowsRaw : Array Nat := #[]
+  for i in [0:p.tau] do
+    let off := p.leafOffset i
+    let sd := (Array.range (p.width i)).map fun x => seeds[off + (x ^^^ hidden[i]!)]!
+    let (_, qi) := p.convertToVole iv sd i true
+    let ci := if i = 0 then 0 else bitsOf (c.extract ((i - 1) * ellBytes) (i * ellBytes))
+    qRowsRaw := qRowsRaw ++ (Array.range qi.size).map fun d =>
+      if i ≠ 0 && bit hidden[i]! d then qi[d]! ^^^ ci else qi[d]!
+  let cols := columnsOf qRowsRaw p.ellHat
+  let rTilde := p.treeResidues t cols
+  let cMultM := (Array.range nMaskCount).map fun m =>
+    bitsOf (cMult.extract (m * nMultBytes) ((m + 1) * nMultBytes))
+  let mut gates : Array Nat := Array.replicate nMaskCount 0
+  for e in [0:p.nMult] do
+    let ge := t.g[e]!
+    let gamma := parity (ge &&& deltaP)
+    let le := (bits ge).foldl (fun acc r => if r < nd then acc ^^^ slice qRowsRaw[r]! 0 lam
+      else acc) 0
+    let he := p.gateHash iv e le
+    for m in [0:nMaskCount] do
+      if bit he m != (gamma && bit cMultM[m]! e) then
+        gates := gates.modify m (· ||| (1 <<< e))
+  let qBar := (Array.range nMaskCount).map fun m =>
+    matMulTbl t.wTree rTilde[m]! lam ^^^ matMulTbl t.wGate gates[m]! lam
+  let lifted := (cols.extract 0 p.ell).map fun col => matMulTbl t.wCrt col nd
+  return some ⟨delta, h, lifted, qBar⟩
 
 end FAEST
