@@ -58,25 +58,27 @@ low bit of its first byte flipped. -/
 def owfBlocks (p : ParamSet) (input : ByteArray) : List ByteArray :=
   if p.beta = 1 then [input] else [input, input.set! 0 (input.get! 0 ^^^ 1)]
 
-/-- Byte-wise exclusive or of two arrays of equal length. -/
-def xorBytes (a b : ByteArray) : ByteArray :=
-  ⟨(a.data.zip b.data).map fun (u, v) => u ^^^ v⟩
+/-- FAEST-EM's one-way function `E_input(key) ⊕ key`, byte by byte. -/
+def owfEm (p : ParamSet) (key input : ByteArray) : ByteArray :=
+  ⟨((encryptBlock p.cipher input key).data.zip key.data).map fun (u, v) => u ^^^ v⟩
 
 /-- The one-way function `F(key, input)`: AES-λ of the input blocks under the key for
 FAEST-λ, and `E_input(key) ⊕ key` for FAEST-EM-λ. -/
 def owf (p : ParamSet) (key input : ByteArray) : ByteArray :=
   if p.em then
-    xorBytes (encryptBlock p.cipher input key) key
+    owfEm p key input
   else
     let w := expandKey p.cipher key
     (owfBlocks p input).foldl (fun acc b => acc ++ encryptWithSchedule p.cipher w b)
       ByteArray.empty
 
-/-- The exclusive or of two arrays has the length of the shorter. -/
-theorem size_xorBytes (a b : ByteArray) : (xorBytes a b).size = min a.size b.size := by
-  -- `Array.zip` has the shorter length, and `map` keeps it.
-  change ((a.data.zip b.data).map _).size = min a.data.size b.data.size
+/-- FAEST-EM's output has the length of the shorter of the ciphertext and the key. -/
+theorem size_owfEm (p : ParamSet) (key input : ByteArray) :
+    (owfEm p key input).size = min p.cipher.blockBytes key.size := by
+  -- `Array.zip` has the shorter length, `map` keeps it, and the ciphertext is one block.
+  change ((_ : Array UInt8).zip key.data |>.map _).size = _
   rw [Array.size_map, Array.size_zip]
+  exact congrArg (min · _) (size_encryptBlock p.cipher input key)
 
 /-- The cipher's block has `owfInputBytes` bytes in FAEST-EM (the input is the key there, and
 the key and block lengths agree) and 16 bytes in FAEST. -/
@@ -96,7 +98,7 @@ theorem size_owf (p : ParamSet) (hp : p ∈ allParamSets) (key input : ByteArray
   unfold owf ParamSet.owfOutputBytes
   split
   · rename_i hem
-    simp [size_xorBytes, hkey, hb, hem]
+    simp [size_owfEm, hkey, hb, hem]
   · rename_i hem
     simp only [hem] at hb ⊢
     have hβ : p.beta = 1 ∨ p.beta = 2 := by

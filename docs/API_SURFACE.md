@@ -15,6 +15,6 @@ theorem). A pull request that changes a headline statement updates this table an
 | `FAEST.constraints_eq_table` | `FAEST/Parameters.lean` | Proved |
 | KAT layout (file names, key and signature lengths, harness seeds and messages) | `scripts/KnownAnswerTests.lean` | Tested |
 | `FAEST.owf` | `FAEST/Owf.lean` | Tested (all 1,200 KAT public keys) |
-| `FAEST.size_xorBytes`, `FAEST.size_owf` | `FAEST/Owf.lean` | Proved |
+| `FAEST.size_owfEm`, `FAEST.size_owf` | `FAEST/Owf.lean` | Proved |
 | `FAEST.keygen` | `FAEST/KeyGen.lean` | Tested (all 1,200 KAT key pairs) |
 | `FAEST.keyAccepted_drawKey`, `FAEST.size_keysOf` | `FAEST/KeyGen.lean` | Proved |
