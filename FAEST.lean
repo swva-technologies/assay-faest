@@ -1,6 +1,8 @@
 module
 
 public import FAEST.Parameters
+public import FAEST.Owf
+public import FAEST.KeyGen
 
 /-!
 # FAEST

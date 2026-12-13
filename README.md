@@ -3,9 +3,9 @@
 A Lean 4 model of the FAEST signature scheme on
 [Assay](https://github.com/swva-technologies/assay). The goal is the reference
 specification as executable Lean, checked byte for byte against the official known-answer
-tests, with theorems on the same definitions. So far only the parameter sets are modelled:
-key generation, signing and verification are not written yet, and the known-answer tests
-check only the files' layout, lengths, seeds and messages (see the status below).
+tests, with theorems on the same definitions. So far the parameter sets, the one-way
+function and key generation are modelled; signing and verification are not written yet, so
+the known-answer tests check the key pairs but not the signatures (see the status below).
 
 **Target.** The reference implementation, its tag and commit, and the specification's
 version: recorded in [`docs/PLAN.md`](docs/PLAN.md).
@@ -15,8 +15,8 @@ version: recorded in [`docs/PLAN.md`](docs/PLAN.md).
 | Item | Status |
 |------|--------|
 | Parameter sets | twelve sets, sizes proved equal to the specification's tables |
-| Key generation, signing, verification | not started |
-| Known-answer tests | layout of all 1,200 tests checked; contents pending |
+| Key generation, signing, verification | key generation done; signing and verification not started |
+| Known-answer tests | all 1,200 key pairs match; signatures pending |
 | Correctness and security theorems | not started |
 
 Each theorem's status (Proved, Proved under assumption, Statement only, Tested) is in

@@ -33,4 +33,21 @@ example :
       [1121, 1121, 1985, 1985, 2537, 2537, 721, 721, 1297, 1297, 2017, 2017] :=
   constraints_eq_table
 
+/-! ## The one-way function and key generation -/
+
+example (p : ParamSet) (hp : p ∈ allParamSets) (key input : ByteArray)
+    (hkey : key.size = p.lambda / 8) :
+    (owf p key input).size = p.owfOutputBytes :=
+  size_owf p hp key input hkey
+
+example {σ : Type} (draw : σ → Nat → ByteArray × σ) (n fuel : Nat) (s : σ) (key : ByteArray)
+    (s' : σ) (h : drawKey draw n fuel s = some (key, s')) :
+    keyAccepted key = true :=
+  keyAccepted_drawKey draw n fuel s key s' h
+
+example (p : ParamSet) (hp : p ∈ allParamSets) (key input : ByteArray)
+    (hkey : key.size = p.lambda / 8) (hinput : input.size = p.owfInputBytes) :
+    (keysOf p key input).1.size = p.pkBytes ∧ (keysOf p key input).2.size = p.skBytes :=
+  size_keysOf p hp key input hkey hinput
+
 end FAEST
