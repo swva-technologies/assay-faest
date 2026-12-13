@@ -18,3 +18,7 @@ theorem). A pull request that changes a headline statement updates this table an
 | `FAEST.size_owfEm`, `FAEST.size_owf` | `FAEST/Owf.lean` | Proved |
 | `FAEST.keygen` | `FAEST/KeyGen.lean` | Tested (all 1,200 KAT key pairs) |
 | `FAEST.keyAccepted_drawKey`, `FAEST.size_keysOf` | `FAEST/KeyGen.lean` | Proved |
+| `FAEST.Crt.deriveTables` | `FAEST/Crt/Tables.lean` | Tested (all eight table sets equal the reference's headers, `lake exe crt_tables`) |
+| `FAEST.Crt.Tables.basisIdentityHolds`, `Tables.crtLiftHolds` | `FAEST/Crt/Tables.lean` | Tested (true for all eight derived table sets; false on altered tables) |
+| `FAEST.Crt.buildAlgs` | `FAEST/Crt/Algorithms.lean` | Tested (through the tables) |
+| `FAEST.Crt.tableSpecOf_isSome`, `FAEST.Crt.treeSpec_covers` | `FAEST/Crt/Tables.lean` | Proved |

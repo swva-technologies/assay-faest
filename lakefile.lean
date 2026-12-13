@@ -27,3 +27,8 @@ lean_lib FAEST where
 lean_exe kat where
   root := `KnownAnswerTests
   srcDir := "scripts"
+
+-- The CRT multiplication tables against the reference's headers (`lake exe crt_tables`).
+lean_exe crt_tables where
+  root := `CrtTables
+  srcDir := "scripts"

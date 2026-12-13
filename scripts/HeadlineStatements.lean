@@ -50,4 +50,14 @@ example (p : ParamSet) (hp : p ∈ allParamSets) (key input : ByteArray)
     (keysOf p key input).1.size = p.pkBytes ∧ (keysOf p key input).2.size = p.skBytes :=
   size_keysOf p hp key input hkey hinput
 
+/-! ## The CRT multiplication tables -/
+
+example : ∀ p ∈ allParamSets, (Crt.tableSpecOf p).isSome :=
+  Crt.tableSpecOf_isSome
+
+example : ∀ s ∈ Crt.tableSpecs,
+    ((Crt.treeSpec s.lam s.tau s.wgrind).map fun (d, c) => d * c).sum = s.lam - s.wgrind ∧
+      ((Crt.treeSpec s.lam s.tau s.wgrind).map (·.2)).sum = s.tau :=
+  Crt.treeSpec_covers
+
 end FAEST

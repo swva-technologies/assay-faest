@@ -4,7 +4,8 @@ A Lean 4 model of the FAEST signature scheme on
 [Assay](https://github.com/swva-technologies/assay). The goal is the reference
 specification as executable Lean, checked byte for byte against the official known-answer
 tests, with theorems on the same definitions. So far the parameter sets, the one-way
-function and key generation are modelled; signing and verification are not written yet, so
+function, key generation and the CRT multiplication tables of the VOLE commitment are
+modelled; signing and verification are not written yet, so
 the known-answer tests check the key pairs but not the signatures (see the status below).
 
 **Target.** The reference implementation, its tag and commit, and the specification's
@@ -16,6 +17,7 @@ version: recorded in [`docs/PLAN.md`](docs/PLAN.md).
 |------|--------|
 | Parameter sets | twelve sets, sizes proved equal to the specification's tables |
 | Key generation, signing, verification | key generation done; signing and verification not started |
+| CRT multiplication tables | derived in Lean; all eight sets equal the reference's headers (Tested: `lake exe crt_tables`, not a theorem) |
 | Known-answer tests | all 1,200 key pairs match; signatures pending |
 | Correctness and security theorems | not started |
 
@@ -29,7 +31,8 @@ Each theorem's status (Proved, Proved under assumption, Statement only, Tested) 
 source ~/.elan/env
 lake exe cache get              # Mathlib build cache
 lake build                      # the FAEST library
-./scripts/fetch_kat.sh          # the reference's KATs into kat/reference/ (data only)
+./scripts/fetch_kat.sh          # the reference's KATs and table headers into kat/reference/ (data only)
+lake exe crt_tables             # the derived CRT tables against the reference's headers
 lake exe kat                    # known-answer tests (KAT_KEYGEN_TESTS, KAT_SIGN_TESTS,
                                 #   KAT_VERIFY_TESTS, KAT_REJECT_TESTS, KAT_FIRST,
                                 #   KAT_FILES=<name>,...)
@@ -38,4 +41,4 @@ lake exe kat                    # known-answer tests (KAT_KEYGEN_TESTS, KAT_SIGN
 CI runs Assay's shared gates (`assay-gates.yml`) at the Assay commit pinned in
 `lakefile.lean`: the build without warnings, no `sorry`, no `axiom` declarations, manifest
 drift, hypothesis consumption, the axiom audit, the headline statement freeze, the naming
-rule and the known-answer tests.
+rule, the CRT table check and the known-answer tests.
