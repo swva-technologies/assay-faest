@@ -43,6 +43,8 @@ Before committing any `.lean` file, build that module with `lake build <Module.P
 FAEST.lean               Root import file
 FAEST/
   Parameters.lean        The twelve version-3.0 parameter sets; sizes proved equal to the tables
+  Owf.lean               The one-way function on VCVio's Rijndael (executable); output size
+  KeyGen.lean            Key generation (executable): the key's rejection loop, the key pair
 scripts/
   setup_lean_env.sh      Lean environment setup
   HeadlineStatements.lean Headline statement freeze
