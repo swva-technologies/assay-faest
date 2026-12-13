@@ -17,7 +17,7 @@ version: recorded in [`docs/PLAN.md`](docs/PLAN.md).
 |------|--------|
 | Parameter sets | twelve sets, sizes proved equal to the specification's tables |
 | Key generation, signing, verification | key generation done; signing and verification not started |
-| CRT multiplication tables | derived in Lean; all eight sets equal the reference's headers |
+| CRT multiplication tables | derived in Lean; all eight sets equal the reference's headers (Tested: `lake exe crt_tables`, not a theorem) |
 | Known-answer tests | all 1,200 key pairs match; signatures pending |
 | Correctness and security theorems | not started |
 
