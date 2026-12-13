@@ -1,9 +1,11 @@
 # assay-faest
 
 A Lean 4 model of the FAEST signature scheme on
-[Assay](https://github.com/swva-technologies/assay): the reference specification as
-executable Lean, checked byte for byte against the reference's known-answer tests, with
-theorems on the same definitions.
+[Assay](https://github.com/swva-technologies/assay). The goal is the reference
+specification as executable Lean, checked byte for byte against the official known-answer
+tests, with theorems on the same definitions. So far only the parameter sets are modelled:
+key generation, signing and verification are not written yet, and the known-answer tests
+check only the files' layout, lengths, seeds and messages (see the status below).
 
 **Target.** The reference implementation, its tag and commit, and the specification's
 version: recorded in [`docs/PLAN.md`](docs/PLAN.md).
