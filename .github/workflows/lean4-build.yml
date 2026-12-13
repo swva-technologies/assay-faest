@@ -20,5 +20,5 @@ jobs:
       roots: FAEST
       source-dirs: FAEST scripts
       test-command: >-
-        ./scripts/fetch_kat.sh && lake build kat &&
+        ./scripts/fetch_kat.sh && lake build kat crt_tables && lake exe crt_tables &&
         KAT_SIGN_TESTS=0 KAT_VERIFY_TESTS=0 KAT_REJECT_TESTS=0 lake exe kat

@@ -28,6 +28,7 @@ lake build FAEST.Parameters   # one module
 .lake/packages/assay/gates/axiom_audit.sh FAEST
 lake env lean scripts/HeadlineStatements.lean
 ./scripts/fetch_kat.sh
+lake exe crt_tables
 lake exe kat
 ```
 
@@ -45,11 +46,17 @@ FAEST/
   Parameters.lean        The twelve version-3.0 parameter sets; sizes proved equal to the tables
   Owf.lean               The one-way function on VCVio's Rijndael (executable); output size
   KeyGen.lean            Key generation (executable): the key's rejection loop, the key pair
+  Crt/Poly.lean          F_2[x] on naturals, irreducibility, bit-row linear maps, left inverses
+  Crt/Field4.lean        F_4 and F_4[x], for the tower constructions
+  Crt/Bilinear.lean      Bilinear algorithms; the cost search and the knapsack over places
+  Crt/Algorithms.lean    The algorithms of the chosen plans, place residues, F_4 towers
+  Crt/Tables.lean        The CRT multiplication tables (Appendix B), derived; their identity checks
 scripts/
   setup_lean_env.sh      Lean environment setup
   HeadlineStatements.lean Headline statement freeze
   KnownAnswerTests.lean  Known-answer tests (`lake exe kat`) on Assay's runner
-  fetch_kat.sh           Fetches NIST's round-3 KATs, checked by SHA-256
+  CrtTables.lean         The derived CRT tables against the reference's headers (`lake exe crt_tables`)
+  fetch_kat.sh           Fetches NIST's round-3 KATs and table headers, checked by SHA-256
 docs/
   PLAN.md                Target and milestones
   API_SURFACE.md         Headline declarations and status
@@ -87,4 +94,5 @@ docs/
 CI calls Assay's reusable workflow `assay-gates.yml` with roots `FAEST`: the build
 without warnings, no `sorry`, no `axiom` declarations, manifest drift, hypothesis
 consumption, the axiom audit, the headline statement freeze, the naming rule on new
-declarations, and the known-answer tests (`lake exe kat`).
+declarations, the CRT table check (`lake exe crt_tables`) and the known-answer tests
+(`lake exe kat`).
