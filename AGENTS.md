@@ -51,6 +51,14 @@ FAEST/
   Crt/Bilinear.lean      Bilinear algorithms; the cost search and the knapsack over places
   Crt/Algorithms.lean    The algorithms of the chosen plans, place residues, F_4 towers
   Crt/Tables.lean        The CRT multiplication tables (Appendix B), derived; their identity checks
+  Field.lean             F_{2^λ} and F_{2^{3λ}} on Assay.BinaryField; the byte embedding
+  Hash.lean              The oracles H0..H5 (SHAKE), the AES counter-mode PRG, the trees' layout
+  Bavc.lean              The batch all-but-one vector commitment: GGM tree, leaf commitments, opening
+  Vole.lean              The VOLE commitment: small VOLEs, corrections, CRT masks, the lifted rows
+  UniversalHash.lean     The VOLE hash and the degree-7 ZK hash
+  Witness.lean           The extended witness
+  Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ
+  Sign.lean              Signing (executable): challenges, grinding, encoding
 scripts/
   setup_lean_env.sh      Lean environment setup
   HeadlineStatements.lean Headline statement freeze
