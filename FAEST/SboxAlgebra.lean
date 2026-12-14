@@ -104,7 +104,7 @@ def conjK (F : BinaryField) (v : ℕ) : ℕ → ℕ
 
 /-- The byte embedding on `mulBits`. -/
 def byteCombineK (p : ParamSet) (b : ℕ) : ℕ :=
-  (List.range 32).foldl (fun acc i =>
+  (List.range 8).foldl (fun acc i =>
     acc ^^^ p.field.mulBits ((b >>> i) % 2) (mulPowK p.field p.betaRoot i)) 0
 
 theorem one_lt_two_pow {F : BinaryField} (hF : F.WellFormed) : 1 < 2 ^ F.bits :=
