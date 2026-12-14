@@ -15,7 +15,7 @@ concurrency:
 jobs:
   gates:
     # Pin to the Assay commit of lakefile.lean.
-    uses: swva-technologies/assay/.github/workflows/assay-gates.yml@60905238e3e47fe83c710d52f3d42e19ddd53f88
+    uses: swva-technologies/assay/.github/workflows/assay-gates.yml@cca582e6b7880908a746a8b4622ef38cfa418812
     with:
       roots: FAEST
       source-dirs: FAEST scripts
