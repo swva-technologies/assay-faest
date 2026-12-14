@@ -73,9 +73,13 @@ def ParamSet.byteCombine (p : ParamSet) (xs : Array Nat) : Nat :=
   let pw := p.betaPowers
   (List.range 8).foldl (fun acc i => acc ^^^ p.field.mul xs[i]! pw[i]!) 0
 
+/-- The eight bits of a byte, as elements `0` and `1`. -/
+def byteBits (b : Nat) : Array Nat :=
+  #[b % 2, (b >>> 1) % 2, (b >>> 2) % 2, (b >>> 3) % 2, (b >>> 4) % 2, (b >>> 5) % 2,
+    (b >>> 6) % 2, (b >>> 7) % 2]
+
 /-- The embedding of a byte. -/
-def ParamSet.byteCombineBits (p : ParamSet) (b : Nat) : Nat :=
-  p.byteCombine ((Array.range 8).map fun i => (b >>> i) % 2)
+def ParamSet.byteCombineBits (p : ParamSet) (b : Nat) : Nat := p.byteCombine (byteBits b)
 
 /-- The linear map on the eight bit coordinates that squares the embedded byte:
 `byteCombine (sqBits x) = byteCombine x ^ 2` for bits. -/
