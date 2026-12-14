@@ -64,9 +64,14 @@ def ParamSet.betaRoot (p : ParamSet) : Nat :=
   else if p.lambda = 192 then 0x310bc8140e6b3662e665d76c966ebdeaccc8a3d56f389763
   else 0x04c9a8cf20c95833df229845f8f1e16abed68d38a0474e67969788420bdefee7
 
+/-- `a^n` by `n` products (structural, so the kernel evaluates it). -/
+def mulPow (F : BinaryField) (a : Nat) : Nat → Nat
+  | 0 => 1
+  | n + 1 => F.mul (mulPow F a n) a
+
 /-- `β^0, …, β^7`. -/
 def ParamSet.betaPowers (p : ParamSet) : Array Nat :=
-  (Array.range 8).map fun i => p.field.pow p.betaRoot i
+  (Array.range 8).map fun i => mulPow p.field p.betaRoot i
 
 /-- `Σ xᵢ β^i` for eight elements `xᵢ` (the embedding of a byte when the `xᵢ` are its bits). -/
 def ParamSet.byteCombine (p : ParamSet) (xs : Array Nat) : Nat :=
