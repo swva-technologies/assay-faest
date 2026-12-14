@@ -52,6 +52,7 @@ FAEST/
   Crt/Algorithms.lean    The algorithms of the chosen plans, place residues, F_4 towers
   Crt/Tables.lean        The CRT multiplication tables (Appendix B), derived; their identity checks
   Field.lean             F_{2^λ} and F_{2^{3λ}} on Assay.BinaryField; the byte embedding
+  FieldAlgebra.lean      The fields are GaloisField 2 λ; the byte embedding is a field homomorphism
   Hash.lean              The oracles H0..H5 (SHAKE), the AES counter-mode PRG, the trees' layout
   Bavc.lean              The batch all-but-one vector commitment: GGM tree, leaf commitments, opening
   Vole.lean              The VOLE commitment: small VOLEs, corrections, CRT masks, the lifted rows

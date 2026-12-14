@@ -9,6 +9,7 @@ public import FAEST.Crt.Bilinear
 public import FAEST.Crt.Algorithms
 public import FAEST.Crt.Tables
 public import FAEST.Field
+public import FAEST.FieldAlgebra
 public import FAEST.Hash
 public import FAEST.Bavc
 public import FAEST.Vole

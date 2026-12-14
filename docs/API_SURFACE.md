@@ -23,6 +23,8 @@ theorem). A pull request that changes a headline statement updates this table an
 | `FAEST.Crt.buildAlgs` | `FAEST/Crt/Algorithms.lean` | Tested (through the tables) |
 | `FAEST.Crt.tableSpecOf_isSome`, `FAEST.Crt.treeSpec_covers` | `FAEST/Crt/Tables.lean` | Proved |
 | `FAEST.ParamSet.field`, `wideField`, `byteCombine`, `sqBits` | `FAEST/Field.lean` | Tested (through the signatures) |
+| `FAEST.irreducible_field`, `FAEST.nonempty_algEquiv_galoisField` (the field of every parameter set is `GaloisField 2 λ`) | `FAEST/FieldAlgebra.lean` | Proved |
+| `FAEST.aeval_betaRoot` (`β` is a root of the AES modulus), `FAEST.byteEmbedding`, `FAEST.elem_byteCombineBits` (`byteCombineBits` is the embedding of `F_{2^8}` sending `x` to `β`), `FAEST.byteCombineBits_injective`, `FAEST.elem_byteCombineBits_mul`, `FAEST.elem_byteCombineSq` | `FAEST/FieldAlgebra.lean` | Proved |
 | `FAEST.ParamSet.hash`, `FAEST.ParamSet.prg` | `FAEST/Hash.lean` | Tested (through the signatures) |
 | `FAEST.ParamSet.bavcCommit`, `bavcOpen`, `bavcReconstruct` | `FAEST/Bavc.lean` | Tested (through the signatures) |
 | `FAEST.ParamSet.convertToVole`, `voleCommit`, `voleReconstruct` | `FAEST/Vole.lean` | Tested (through the signatures) |

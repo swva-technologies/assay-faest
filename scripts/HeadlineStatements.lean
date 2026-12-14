@@ -60,4 +60,35 @@ example : ∀ s ∈ Crt.tableSpecs,
       ((Crt.treeSpec s.lam s.tau s.wgrind).map (·.2)).sum = s.tau :=
   Crt.treeSpec_covers
 
+/-! ## The fields -/
+
+example (p : ParamSet) (hp : p ∈ allParamSets) : Irreducible p.field.modulus :=
+  irreducible_field hp
+
+example (p : ParamSet) (hp : p ∈ allParamSets) :
+    letI := Fact.mk (irreducible_field hp)
+    Nonempty (AdjoinRoot p.field.modulus ≃ₐ[ZMod 2] GaloisField 2 p.lambda) :=
+  nonempty_algEquiv_galoisField hp
+
+example (p : ParamSet) (hp : p ∈ allParamSets) :
+    Polynomial.aeval (p.field.elem p.betaRoot) Assay.BinaryField.field8.modulus = 0 :=
+  aeval_betaRoot hp
+
+example (p : ParamSet) (hp : p ∈ allParamSets) (b : Nat) (hb : b < 256) :
+    p.field.elem (p.byteCombineBits b) = byteEmbedding hp (Assay.BinaryField.field8.elem b) :=
+  elem_byteCombineBits hp hb
+
+example (p : ParamSet) (hp : p ∈ allParamSets) (a b : Nat) (ha : a < 256) (hb : b < 256)
+    (h : p.byteCombineBits a = p.byteCombineBits b) : a = b :=
+  byteCombineBits_injective hp ha hb h
+
+example (p : ParamSet) (hp : p ∈ allParamSets) (a b : Nat) (ha : a < 256) (hb : b < 256) :
+    p.field.elem (p.byteCombineBits (Assay.BinaryField.field8.mulBits a b)) =
+      p.field.elem (p.byteCombineBits a) * p.field.elem (p.byteCombineBits b) :=
+  elem_byteCombineBits_mul hp ha hb
+
+example (p : ParamSet) (hp : p ∈ allParamSets) (b : Nat) (hb : b < 256) :
+    p.field.elem (p.byteCombineSq (byteBits b)) = p.field.elem (p.byteCombineBits b) ^ 2 :=
+  elem_byteCombineSq hp hb
+
 end FAEST

@@ -94,6 +94,19 @@ The executable code computes on natural numbers and byte arrays and does not yet
 milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) to about 45 s
 (`faest_256s`) per signature, mostly in VCVio's AES, which the PRG calls once per leaf.
 
+## Proofs
+
+* `FieldAlgebra.lean`: the field of each parameter set is Assay's `field128`, `field192` or
+  `field256`, whose moduli are irreducible, so `Assay.BinaryField.elem` identifies its numbers
+  below `2^λ` with `GaloisField 2 λ`. The kernel checks that the reference's `β` is a root of
+  the AES modulus (on Assay's structurally recursive `mulBits`; the executable `mul` uses
+  `Nat.log2`, which the kernel does not reduce), so `x ↦ β` lifts to an algebra
+  homomorphism `byteEmbedding` from `F_{2^8}`, and `byteCombineBits` computes it: it is
+  injective and multiplicative, and `sqBits` squares the bits of a byte (all 256 bytes,
+  checked by the kernel). The wide fields `F_{2^{3λ}}` of the leaf commitments are not
+  identified: no proof uses them. In module files the kernel cannot unfold core's
+  `Array.range`, so `byteBits` is written as a literal array.
+
 ## Verification
 
 `FAEST.verify` follows the reference's `faest_verify`. `bavcReconstruct` marks the hidden

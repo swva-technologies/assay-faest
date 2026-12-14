@@ -110,9 +110,6 @@ def permuteBytes (w : Wires) (n : Nat) (perm : Nat → Nat) : Wires :=
 
 end Wires
 
-/-- The bits of a byte as a list (least significant first). -/
-def byteBits (b : Nat) : Array Nat := (Array.range 8).map fun i => (b >>> i) % 2
-
 /-- The context of the prover: the field, `β^0, …, β^7` and the S-box constants. -/
 structure ProverCtx where
   /-- The field `F_{2^λ}`. -/
