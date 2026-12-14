@@ -191,4 +191,100 @@ theorem Poly.Top.shift {F : BinaryField} {e : ℕ} {p : Poly} {v : ℕ} (k : ℕ
   · rw [Poly.toPolynomial_shift, coeff_X_pow_mul', ite_eq_left (by omega), Nat.add_sub_cancel_left,
       hp.2]
 
+
+theorem Poly.top_pair (F : BinaryField) (t v : ℕ) : Poly.Top F 1 #[t, v] v := by
+  have h : Poly.toPolynomial F #[t, v] = C (F.elem t) + C (F.elem v) * X := by
+    simp [Poly.toPolynomial, Finset.sum_range_succ]
+  refine ⟨?_, ?_⟩
+  · rw [h, add_comm]; exact natDegree_linear_le
+  · rw [h]; simp [coeff_C]
+
+/-- The values of the conjugates `x, x^2, …, x^{128}` of `v`. -/
+def conjValue (F : BinaryField) (v : ℕ) (i : ℕ) : ℕ := (fun x => F.mul x x)^[i] v
+
+theorem conjugates_loop (ctx : ProverCtx) :
+    ∀ (n : ℕ) (tags : Array ℕ) (v : ℕ) (out : Array Poly),
+      (List.range' 0 n).foldl (fun (s : Array ℕ × ℕ × Array Poly) _ =>
+          (sqBits s.1, ctx.F.mul s.2.1 s.2.1, s.2.2.push #[ctx.bc s.1, s.2.1])) (tags, v, out) =
+        (sqBits^[n] tags, conjValue ctx.F v n,
+          out ++ (Array.range n).map fun i => #[ctx.bc (sqBits^[i] tags), conjValue ctx.F v i])
+  | 0, tags, v, out => by simp [conjValue]
+  | n + 1, tags, v, out => by
+    rw [List.range'_concat, List.foldl_append, conjugates_loop ctx n, List.foldl_cons,
+      List.foldl_nil]
+    simp only [Function.iterate_succ_apply', conjValue, Prod.mk.injEq, true_and]
+    rw [Array.range_succ, Array.map_append, ← Array.append_assoc]
+    simp
+
+
+/-- The conjugates of byte `j`: entry `i` is the line with slope the value of `x^(2^i)`. -/
+theorem conjugates_eq (ctx : ProverCtx) (w : Wires) (j : ℕ) :
+    ctx.conjugates w j = (Array.range 8).map fun i =>
+      #[ctx.bc (sqBits^[i] (w.tag.extract (8 * j) (8 * j + 8))),
+        conjValue ctx.F (ctx.bc (w.val.extract (8 * j) (8 * j + 8))) i] := by
+  unfold ProverCtx.conjugates
+  simp only [Id.run, Std.Legacy.Range.forIn_eq_forIn_range', List.forIn_pure_yield_eq_foldl,
+    Std.Legacy.Range.size, pure_bind, Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one]
+  simp only [id_pure_eq]
+  rw [conjugates_loop ctx 8]
+  simp
+
+
+theorem top_conjugates (ctx : ProverCtx) (w : Wires) (j : ℕ) {i : ℕ} (hi : i < 8) :
+    Poly.Top ctx.F 1 (ctx.conjugates w j)[i]!
+      (conjValue ctx.F (ctx.bc (w.val.extract (8 * j) (8 * j + 8))) i) := by
+  rw [conjugates_eq]
+  have hs : i < ((Array.range 8).map fun i =>
+      #[ctx.bc (sqBits^[i] (w.tag.extract (8 * j) (8 * j + 8))),
+        conjValue ctx.F (ctx.bc (w.val.extract (8 * j) (8 * j + 8))) i]).size := by simpa using hi
+  rw [getElem!_pos _ i hs, Array.getElem_map, Array.getElem_range]
+  exact Poly.top_pair _ _ _
+
+
+theorem getElem!_map_range {α : Type} [Inhabited α] (f : ℕ → α) {n k : ℕ} (hk : k < n) :
+    ((Array.range n).map f)[k]! = f k := by
+  rw [getElem!_pos _ k (by simpa using hk), Array.getElem_map, Array.getElem_range]
+
+theorem Poly.top_const (F : BinaryField) (c : ℕ) : Poly.Top F 0 #[c] c := by
+  have h : Poly.toPolynomial F #[c] = C (F.elem c) := by simp [Poly.toPolynomial]
+  exact ⟨by rw [h]; simp, by rw [h]; simp⟩
+
+/-- The value of the reference's S-box polynomial on the conjugate values `y 0, …, y 7`. -/
+def sboxValue (F : BinaryField) (c : Array ℕ) (y : ℕ → ℕ) : ℕ :=
+  let p1 (k : ℕ) := F.mul (y (2 * k)) (y (2 * k + 1))
+  let f1 (k : ℕ) := F.mul c[2 * k]! (y (2 * k + 1)) ^^^ F.mul c[2 * k + 1]! (y (2 * k))
+  let p2 (k : ℕ) := F.mul (p1 (2 * k)) (p1 (2 * k + 1))
+  let f2 (k : ℕ) := F.mul (f1 (2 * k)) (p1 (2 * k + 1)) ^^^ F.mul (f1 (2 * k + 1)) (p1 (2 * k))
+  (F.mul (f2 0) (p2 1) ^^^ F.mul (f2 1) (p2 0)) ^^^ c[8]!
+
+/-- The S-box polynomial has degree at most 7, with top coefficient the S-box value. -/
+theorem top_sbox (ctx : ProverCtx) (hF : ctx.F.WellFormed) (w : Wires) (j : ℕ) :
+    Poly.Top ctx.F 7 (ctx.sbox w j)
+      (sboxValue ctx.F ctx.c (conjValue ctx.F (ctx.bc (w.val.extract (8 * j) (8 * j + 8))))) := by
+  -- Degrees: conjugates 1, products of two 2, of four 4; `f₁` 1, `f₂` 3, the result 7.
+  set yv := conjValue ctx.F (ctx.bc (w.val.extract (8 * j) (8 * j + 8)))
+  have hy : ∀ i < 8, Poly.Top ctx.F 1 (ctx.conjugates w j)[i]! (yv i) :=
+    fun i hi => top_conjugates ctx w j hi
+  have hp1 : ∀ k < 4, Poly.Top ctx.F 2
+      (Poly.mul ctx.F (ctx.conjugates w j)[2 * k]! (ctx.conjugates w j)[2 * k + 1]!)
+      (ctx.F.mul (yv (2 * k)) (yv (2 * k + 1))) :=
+    fun k hk => (hy _ (by omega)).mul hF (hy _ (by omega))
+  have hf1 : ∀ k < 4, Poly.Top ctx.F 1
+      ((Poly.scale ctx.F ctx.c[2 * k]! (ctx.conjugates w j)[2 * k + 1]!).add
+        (Poly.scale ctx.F ctx.c[2 * k + 1]! (ctx.conjugates w j)[2 * k]!))
+      (ctx.F.mul ctx.c[2 * k]! (yv (2 * k + 1)) ^^^ ctx.F.mul ctx.c[2 * k + 1]! (yv (2 * k))) :=
+    fun k hk => ((hy _ (by omega)).scale hF _).add ((hy _ (by omega)).scale hF _)
+  unfold ProverCtx.sbox sboxValue
+  simp only [getElem!_map_range _ (show (0 : ℕ) < 2 by omega),
+    getElem!_map_range _ (show (1 : ℕ) < 2 by omega),
+    getElem!_map_range _ (show (0 : ℕ) < 4 by omega), getElem!_map_range _ (show (1 : ℕ) < 4 by omega),
+    getElem!_map_range _ (show (2 : ℕ) < 4 by omega), getElem!_map_range _ (show (3 : ℕ) < 4 by omega)]
+  have e1 := hp1 0 (by omega); have e2 := hp1 1 (by omega)
+  have e3 := hp1 2 (by omega); have e4 := hp1 3 (by omega)
+  have g1 := hf1 0 (by omega); have g2 := hf1 1 (by omega)
+  have g3 := hf1 2 (by omega); have g4 := hf1 3 (by omega)
+  exact (((g1.mul hF e2).add (g2.mul hF e1)).mul hF (e3.mul hF e4) |>.add
+    (((g3.mul hF e4).add (g4.mul hF e3)).mul hF (e1.mul hF e2))).add
+    ((Poly.top_const _ _).shift 7)
+
 end FAEST
