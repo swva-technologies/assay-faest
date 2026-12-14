@@ -32,6 +32,7 @@ computes it (`bavc.c` at tag `v3.0.0`):
 * `FAEST.Bavc` — the prover's commitment state.
 * `FAEST.ParamSet.bavcCommit` — the commitment.
 * `FAEST.ParamSet.bavcOpen` — the opening.
+* `FAEST.ParamSet.bavcReconstruct` — the verifier's reconstruction from an opening.
 -/
 
 @[expose] public section
@@ -138,5 +139,51 @@ def ParamSet.bavcOpen (p : ParamSet) (vc : Bavc) (hidden : Array Nat) : Option B
         out := out ++ vc.nodes[2 * i + 1 + (if l then 1 else 0)]!
     let total := p.tau * p.comBytes + p.tOpen * lb
     return some (out ++ ByteArray.mk (Array.replicate (total - out.size) 0))
+
+/-- The verifier's reconstruction from an opening: the commitment `h` and the seeds of the
+leaves (small tree by small tree; the hidden leaves' seeds are empty), or `none` if the opening
+has too few nodes or nonzero padding (`bavc_reconstruct`). -/
+def ParamSet.bavcReconstruct (p : ParamSet) (decom : ByteArray) (hidden : Array Nat)
+    (iv : ByteArray) : Option (ByteArray × Array ByteArray) := Id.run do
+  let lb := p.lambda / 8
+  let n := 2 * p.leaves - 1
+  -- mark the hidden leaves, then their ancestors; take the unmarked siblings from the opening
+  let mut s := Array.replicate n false
+  for i in [0:p.tau] do
+    s := s.set! (p.posInTree i hidden[i]!) true
+  let mut keys : Array ByteArray := Array.replicate n ByteArray.empty
+  let mut pos := p.tau * p.comBytes
+  let stop := pos + p.tOpen * lb
+  for r in [0:p.leaves - 1] do
+    let i := p.leaves - 2 - r
+    let l := s[2 * i + 1]!
+    let rt := s[2 * i + 2]!
+    s := s.set! i (l || rt)
+    if l != rt then
+      if pos = stop then return none
+      keys := keys.set! (2 * i + 1 + (if l then 1 else 0)) (decom.extract pos (pos + lb))
+      pos := pos + lb
+  if (decom.extract pos stop).data.any (· != 0) then return none
+  -- expand every unmarked inner node
+  for i in [0:p.leaves - 1] do
+    if !s[i]! then
+      let out := p.prg keys[i]! iv i (2 * lb)
+      keys := (keys.set! (2 * i + 1) (out.extract 0 lb)).set! (2 * i + 2) (out.extract lb (2 * lb))
+  let uhash := if p.em then ByteArray.empty else p.hash iv 0 (3 * p.lambda / 8)
+  let mut seeds : Array ByteArray := Array.mkEmpty p.leaves
+  let mut hs := ByteArray.empty
+  for i in [0:p.tau] do
+    let mut treeComs := ByteArray.empty
+    for j in [0:p.width i] do
+      let alpha := p.posInTree i j
+      if s[alpha]! then
+        seeds := seeds.push ByteArray.empty
+        treeComs := treeComs ++ decom.extract (i * p.comBytes) ((i + 1) * p.comBytes)
+      else
+        let (sd, com) := p.leafCommit keys[alpha]! iv uhash i
+        seeds := seeds.push sd
+        treeComs := treeComs ++ com
+    hs := hs ++ p.hash treeComs 1 (2 * lb)
+  return some (p.hash hs 1 (2 * lb), seeds)
 
 end FAEST

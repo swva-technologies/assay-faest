@@ -59,6 +59,7 @@ FAEST/
   Witness.lean           The extended witness
   Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ
   Sign.lean              Signing (executable): challenges, grinding, encoding
+  Verify.lean            Verification (executable): reconstruction, the QuickSilver check at Δ
 scripts/
   setup_lean_env.sh      Lean environment setup
   HeadlineStatements.lean Headline statement freeze

@@ -246,6 +246,18 @@ def ZkHash.addDeg2 (z : ZkHash) (c : Poly) : ZkHash := z.raiseAndUpdate (c.getD 
 def ZkHash.addDeg7 (z : ZkHash) (c : Poly) : ZkHash :=
   z.update ((Array.range 7).map fun d => c.getD d 0)
 
+/-- Where the constraints go: the prover hashes the coefficients of each constraint polynomial,
+the verifier its value at `Δ`. `deg2` takes a constraint of degree two, `deg7` one of degree
+seven. -/
+structure ConstraintSink (σ : Type) where
+  /-- Take a constraint of degree two. -/
+  deg2 : σ → Poly → σ
+  /-- Take a constraint of degree seven. -/
+  deg7 : σ → Poly → σ
+
+/-- The prover's sink: the ZK hash of the coefficients. -/
+def ConstraintSink.prover : ConstraintSink ZkHash := ⟨ZkHash.addDeg2, ZkHash.addDeg7⟩
+
 namespace ParamSet
 
 variable (p : ParamSet)
@@ -288,7 +300,8 @@ def keyexpBackward (x k : Wires) : Wires := Id.run do
 
 /-- The key schedule's constraints (`expkey_constraints`): two of degree two per S-box of the
 key schedule. Returns the round keys' wires. -/
-def expkeyConstraints (ctx : ProverCtx) (z : ZkHash) (w : Wires) : ZkHash × Wires := Id.run do
+def expkeyConstraints {σ : Type} (ctx : ProverCtx) (sink : ConstraintSink σ) (z : σ) (w : Wires) :
+    σ × Wires := Id.run do
   let F := ctx.F
   let k := p.keyexpForward w
   let wFlat := p.keyexpBackward (w.extract p.lambda (8 * p.ske)) k
@@ -300,14 +313,15 @@ def expkeyConstraints (ctx : ProverCtx) (z : ZkHash) (w : Wires) : ZkHash × Wir
       let r' := if p.lambda = 256 && j % 8 ≠ 0 then r else (r + 1) % 4
       let kc := ctx.conjugates k ((iwd + 8 * r') / 8)
       let wc := ctx.conjugates wFlat (j + r)
-      z := z.addDeg2 ((Poly.mul F kc[1]! wc[0]!).add (Poly.shift 1 kc[0]!))
-      z := z.addDeg2 ((Poly.mul F kc[0]! wc[1]!).add (Poly.shift 1 wc[0]!))
+      z := sink.deg2 z ((Poly.mul F kc[1]! wc[0]!).add (Poly.shift 1 kc[0]!))
+      z := sink.deg2 z ((Poly.mul F kc[0]! wc[1]!).add (Poly.shift 1 wc[0]!))
     iwd := iwd + p.iwdInc
   return (z, k)
 
 /-- The encryption constraints of one block (`enc_constraints`): one of degree seven per
 S-box. -/
-def encConstraints (ctx : ProverCtx) (z : ZkHash) (input output w k : Wires) : ZkHash :=
+def encConstraints {σ : Type} (ctx : ProverCtx) (sink : ConstraintSink σ) (z : σ)
+    (input output w k : Wires) : σ :=
   Id.run do
     let nst := p.nst
     let nb := 4 * nst
@@ -327,18 +341,18 @@ def encConstraints (ctx : ProverCtx) (z : ZkHash) (input output w k : Wires) : Z
       let sdd := sTilde.permuteBytes nb fun i => invShiftSource nst (i / 4) (i % 4)
       let s := invAffine sdd nb
       for j in [0:nb] do
-        z := z.addDeg7 ((ctx.invSbox s j).add st7[j]!)
+        z := sink.deg7 z ((ctx.invSbox s j).add st7[j]!)
       if !last then
         state := (bitwiseMixColumns sTilde nst).xor (rk (2 * r + 2))
     return z
 
 /-- The one-way function's constraints (`constraints_prover`), after the bit constraints. -/
-def owfConstraints (ctx : ProverCtx) (z : ZkHash) (w : Wires) (owfIn owfOut : ByteArray) :
-    ZkHash := Id.run do
+def owfConstraints {σ : Type} (ctx : ProverCtx) (sink : ConstraintSink σ) (z : σ) (w : Wires)
+    (owfIn owfOut : ByteArray) : σ := Id.run do
   let F := ctx.F
   let blockBits := 32 * p.nst
   -- the key's two low bits are not both set
-  let mut z := z.addDeg2 (Poly.mul F (w.poly 0) (w.poly 1))
+  let mut z := sink.deg2 z (Poly.mul F (w.poly 0) (w.poly 1))
   let mut input : Wires := default
   let mut output : Wires := default
   let mut k : Wires := default
@@ -350,12 +364,12 @@ def owfConstraints (ctx : ProverCtx) (z : ZkHash) (w : Wires) (owfIn owfOut : By
   else
     input := Wires.ofBytes owfIn
     output := Wires.ofBytes owfOut
-    let (z', k') := p.expkeyConstraints ctx z w
+    let (z', k') := p.expkeyConstraints ctx sink z w
     z := z'
     k := k'
   for b in [0:p.beta] do
     if b = 1 then input := input.addConst #[1]
-    z := p.encConstraints ctx z input (output.extract (b * blockBits) blockBits)
+    z := p.encConstraints ctx sink z input (output.extract (b * blockBits) blockBits)
       (w.extract (p.lke + b * p.lenc) p.lenc) k
   return z
 
@@ -369,7 +383,7 @@ def proveOwf (witness : ByteArray) (tags uBar vBar : Array Nat) (owfIn owfOut ch
   let mut z := p.zkHashInit chall2
   for i in [0:p.ell] do
     z := z.addDeg2 (Poly.mul F (w.poly i) ((w.poly i).add #[0, 1]))
-  z := p.owfConstraints ctx z w owfIn owfOut
+  z := p.owfConstraints ctx .prover z w owfIn owfOut
   let x1 := (Array.range 7).map fun j =>
     (if j < 6 then vBar[j]! else 0) ^^^ (if j ≥ 1 then uBar[j - 1]! else 0)
   return z.finalize x1

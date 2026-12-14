@@ -30,7 +30,6 @@ FAEST signing (specification Algorithm 7.2), as the reference computes it (`faes
 ## Main definitions
 
 * `FAEST.ParamSet.tables` — the parameter set's CRT tables.
-* `FAEST.ParamSet.decodeChallenge` — the hidden leaf of each small tree.
 * `FAEST.sign` — signing with explicit randomness `ρ`.
 -/
 
@@ -41,14 +40,6 @@ namespace FAEST
 /-- The CRT tables of a parameter set, derived (`FAEST.Crt.deriveTables`). -/
 def ParamSet.tables (p : ParamSet) : Option Crt.Tables :=
   (Crt.tableSpecOf p).bind Crt.deriveTables
-
-/-- The hidden leaf of each small tree from `chall_3`: `k` bits for each of the first `τ₁`
-trees, then `k - 1` bits for each other tree. -/
-def ParamSet.decodeChallenge (p : ParamSet) (chall3 : ByteArray) : Array Nat :=
-  let x := bitsOf chall3
-  (Array.range p.tau).map fun i =>
-    let lo := if i < p.tau1 then i * p.k else p.tau1 * p.k + (i - p.tau1) * (p.k - 1)
-    slice x lo (p.depth i)
 
 /-- Whether the top `w_grind` bits of `chall_3` are zero. -/
 def ParamSet.grindOk (p : ParamSet) (chall3 : ByteArray) : Bool :=

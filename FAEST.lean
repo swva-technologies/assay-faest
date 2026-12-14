@@ -16,6 +16,7 @@ public import FAEST.UniversalHash
 public import FAEST.Witness
 public import FAEST.Prover
 public import FAEST.Sign
+public import FAEST.Verify
 
 /-!
 # FAEST
