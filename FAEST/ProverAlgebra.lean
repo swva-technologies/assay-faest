@@ -287,4 +287,34 @@ theorem top_sbox (ctx : ProverCtx) (hF : ctx.F.WellFormed) (w : Wires) (j : ℕ)
     (((g3.mul hF e4).add (g4.mul hF e3)).mul hF (e1.mul hF e2))).add
     ((Poly.top_const _ _).shift 7)
 
+
+/-- The value of the inverse S-box polynomial: the product of the conjugate values
+`y 1, …, y 7`. -/
+def invSboxValue (F : BinaryField) (y : ℕ → ℕ) : ℕ :=
+  (List.range' 2 6).foldl (fun b i => F.mul b (y i)) (y 1)
+
+theorem top_foldl_mul {F : BinaryField} (hF : F.WellFormed) (ys : ℕ → Poly) (yv : ℕ → ℕ)
+    (hy : ∀ i, 1 ≤ i → i < 8 → Poly.Top F 1 (ys i) (yv i)) :
+    ∀ (n : ℕ) (b : Poly) (bv e : ℕ), 2 + n ≤ 8 → Poly.Top F e b bv →
+      Poly.Top F (e + n) ((List.range' 2 n).foldl (fun b i => Poly.mul F b (ys i)) b)
+        ((List.range' 2 n).foldl (fun b i => F.mul b (yv i)) bv)
+  | 0, b, bv, e, _, hb => by simpa using hb
+  | n + 1, b, bv, e, hn, hb => by
+    rw [List.range'_concat, List.foldl_append, List.foldl_append]
+    simp only [List.foldl_cons, List.foldl_nil]
+    have := (top_foldl_mul hF ys yv hy n b bv e (by omega) hb).mul hF
+      (hy (2 + 1 * n) (by omega) (by omega))
+    simpa [Nat.add_assoc] using this
+
+/-- The inverse S-box polynomial has degree at most 7, with top coefficient its value. -/
+theorem top_invSbox (ctx : ProverCtx) (hF : ctx.F.WellFormed) (s : Wires) (j : ℕ) :
+    Poly.Top ctx.F 7 (ctx.invSbox s j)
+      (invSboxValue ctx.F (conjValue ctx.F (ctx.bc (s.val.extract (8 * j) (8 * j + 8))))) := by
+  -- Six products onto the conjugate `x^2`, each raising the degree by one.
+  unfold ProverCtx.invSbox invSboxValue
+  exact top_foldl_mul hF (fun i => (ctx.conjugates s j)[i]!)
+    (conjValue ctx.F (ctx.bc (s.val.extract (8 * j) (8 * j + 8))))
+    (fun i _ hi => top_conjugates ctx s j hi) 6 _ _ 1 (by omega)
+    (top_conjugates ctx s j (by omega))
+
 end FAEST
