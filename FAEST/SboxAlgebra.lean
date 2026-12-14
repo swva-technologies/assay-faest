@@ -104,7 +104,7 @@ def conjK (F : BinaryField) (v : ℕ) : ℕ → ℕ
 
 /-- The byte embedding on `mulBits`. -/
 def byteCombineK (p : ParamSet) (b : ℕ) : ℕ :=
-  (List.range 8).foldl (fun acc i =>
+  (List.range 32).foldl (fun acc i =>
     acc ^^^ p.field.mulBits ((b >>> i) % 2) (mulPowK p.field p.betaRoot i)) 0
 
 theorem one_lt_two_pow {F : BinaryField} (hF : F.WellFormed) : 1 < 2 ^ F.bits :=
@@ -146,5 +146,14 @@ theorem byteCombineBits_eq_K {p : ParamSet} (hp : p ∈ allParamSets) (b : ℕ) 
   have hi : i < 8 := List.mem_range.1 hi
   rw [getElem!_byteBits b hi, ParamSet.betaPowers, getElem!_map_range _ hi,
     p.field.mul_eq_mulBits hF (bit_lt hF b i) (mulPow_eq_K hF hβ i).1, (mulPow_eq_K hF hβ i).2]
+
+end FAEST
+
+namespace FAEST
+/-- The S-box check of one byte: the S-box polynomial at the embedded byte is the embedded
+S-box output. -/
+def sboxByteOk (p : ParamSet) (x : ℕ) : Bool :=
+  sboxValueK p.field p.sboxConstants (conjK p.field (byteCombineK p x)) ==
+    byteCombineK p (sboxEntryK x.toUInt8).toNat
 
 end FAEST
