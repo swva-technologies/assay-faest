@@ -317,4 +317,26 @@ theorem top_invSbox (ctx : ProverCtx) (hF : ctx.F.WellFormed) (s : Wires) (j : �
     (fun i _ hi => top_conjugates ctx s j hi) 6 _ _ 1 (by omega)
     (top_conjugates ctx s j (by omega))
 
+
+/-- MixColumns on values: entry `i` of the output, with `b` the field's image of `x`. -/
+def mixValue (F : BinaryField) (b : ℕ) (sv : ℕ → ℕ) (i : ℕ) : ℕ :=
+  let c := 4 * (i / 4)
+  let r := i % 4
+  let a (k : ℕ) := sv (c + (r + k) % 4)
+  let sum := (a 0 ^^^ a 1) ^^^ (a 2 ^^^ a 3)
+  (a 0 ^^^ sum) ^^^ F.mul b (a 0 ^^^ a 1)
+
+/-- MixColumns keeps the degree, and acts on the top coefficients as on values. -/
+theorem top_mixColumns (ctx : ProverCtx) (hF : ctx.F.WellFormed) {st : Array Poly} {nst e : ℕ}
+    {sv : ℕ → ℕ} (hst : ∀ i < 4 * nst, Poly.Top ctx.F e st[i]! (sv i)) {i : ℕ}
+    (hi : i < 4 * nst) :
+    Poly.Top ctx.F e (ctx.mixColumns st nst)[i]! (mixValue ctx.F ctx.pw[1]! sv i) := by
+  -- Each output is a sum of inputs of the same column, and `β` times one.
+  have ha : ∀ k, Poly.Top ctx.F e st[4 * (i / 4) + (i % 4 + k) % 4]!
+      (sv (4 * (i / 4) + (i % 4 + k) % 4)) := fun k => hst _ (by omega)
+  unfold ProverCtx.mixColumns mixValue
+  rw [getElem!_map_range _ hi]
+  exact ((ha 0).add (((ha 0).add (ha 1)).add ((ha 2).add (ha 3)))).add
+    (((ha 0).add (ha 1)).scale hF _)
+
 end FAEST
