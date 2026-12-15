@@ -621,4 +621,86 @@ theorem encConstraints_holds {p : ParamSet} (hp : p ∈ allParamSets) {z : Prop}
       congr 2
   exact (key _ le_rfl).1
 
+/-! ## The recorded states -/
+
+/-- One round of `recordedStates`. -/
+def recordStep (s : Shape) (sched : Array UInt8) (acc : Array UInt8 × ByteArray) (round : ℕ) :
+    Array UInt8 × ByteArray :=
+  let sr := shiftRows s (subBytes acc.1)
+  if round % 2 = 0 then (addRoundKey s sched round (mixColumns sr), acc.2 ++ ⟨sr⟩)
+  else (addRoundKey s sched round (mixColumns sr), acc.2)
+
+theorem recordedStates_eq (s : Shape) (sched : Array UInt8) (block : ByteArray) :
+    recordedStates s sched block = ((List.range' 1 (s.rounds - 1)).foldl (recordStep s sched)
+      (addRoundKey s sched 0 ((Array.range s.blockBytes).map fun i => block.get! i),
+        ByteArray.empty)).2 := by
+  unfold recordedStates recordStep
+  simp only [Id.run, Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
+    Nat.add_sub_cancel, Nat.div_one]
+  simp only [Assay.ite_pure_yield, List.forIn_pure_yield_eq_foldl, bind_pure_comp]
+  rfl
+
+
+/-- The concatenation `f 0 ++ f 1 ++ … ++ f (n - 1)`. -/
+def concatBlocks (f : ℕ → Array UInt8) : ℕ → Array UInt8
+  | 0 => #[]
+  | n + 1 => concatBlocks f n ++ f n
+
+theorem size_concatBlocks {f : ℕ → Array UInt8} {b : ℕ} (h : ∀ q, (f q).size = b) (n : ℕ) :
+    (concatBlocks f n).size = b * n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [concatBlocks, ih, h, Nat.mul_succ]
+
+theorem getElem!_concatBlocks {f : ℕ → Array UInt8} {b : ℕ} (h : ∀ q, (f q).size = b) {n q i : ℕ}
+    (hq : q < n) (hi : i < b) : (concatBlocks f n)[b * q + i]! = (f q)[i]! := by
+  induction n with
+  | zero => omega
+  | succ n ih =>
+    simp only [concatBlocks, getElem!_def]
+    rcases Nat.lt_succ_iff_lt_or_eq.1 hq with hq | rfl
+    · rw [Array.getElem?_append_left (by rw [size_concatBlocks h]; nlinarith)]
+      have := ih hq
+      simpa only [getElem!_def] using this
+    · rw [Array.getElem?_append_right (by rw [size_concatBlocks h]; exact Nat.le_add_right _ _),
+        size_concatBlocks h, Nat.add_sub_cancel_left]
+
+theorem extract_concatBlocks {f : ℕ → Array UInt8} {b : ℕ} (h : ∀ q, (f q).size = b) {n q : ℕ}
+    (hq : q < n) : (concatBlocks f n).extract (b * q) (b * q + b) = f q := by
+  have hle : b * q + b ≤ b * n := by
+    rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left _ hq
+  apply Array.ext (by simp [size_concatBlocks h, h]; omega)
+  intro i h1 h2
+  rw [h] at h2
+  rw [Array.getElem_extract, ← getElem!_pos, ← getElem!_pos (f q) i, getElem!_concatBlocks h hq h2]
+
+theorem recordStep_foldl (s : Shape) (sched X : Array UInt8) (m : ℕ) :
+    (List.range' 1 m).foldl (recordStep s sched) (aesState s sched X 0, ByteArray.empty) =
+      (aesState s sched X m, ⟨concatBlocks
+        (fun q => shiftRows s (subBytes (aesState s sched X (2 * q + 1)))) (m / 2)⟩) := by
+  induction m with
+  | zero => rfl
+  | succ m ih =>
+    rw [List.range'_concat, List.foldl_append, ih, List.foldl_cons, List.foldl_nil]
+    unfold recordStep
+    rcases Nat.mod_two_eq_zero_or_one m with h | h
+    · have h1 : (m + 1) % 2 ≠ 0 := by omega
+      simp only [Nat.one_mul, Nat.add_comm 1 m]
+      simp only [h1, ↓reduceIte, show (m + 1) / 2 = m / 2 by omega]
+      rfl
+    · have h1 : (m + 1) % 2 = 0 := by omega
+      simp only [Nat.one_mul, Nat.add_comm 1 m]
+      simp only [h1, ↓reduceIte, show (m + 1) / 2 = m / 2 + 1 by omega]
+      refine Prod.ext rfl (ByteArray.ext ?_)
+      simp only [ByteArray.data_append, concatBlocks]
+      rw [show 2 * (m / 2) + 1 = m by omega]
+
+/-- The recorded states are the states after ShiftRows of rounds `2, 4, …, R - 2`. -/
+theorem data_recordedStates (s : Shape) (sched : Array UInt8) (block : ByteArray) :
+    (recordedStates s sched block).data = concatBlocks
+      (fun q => shiftRows s (subBytes (aesState s sched
+        ((Array.range s.blockBytes).map fun i => block.get! i) (2 * q + 1)))) ((s.rounds - 1) / 2) := by
+  rw [recordedStates_eq, show addRoundKey s sched 0 ((Array.range s.blockBytes).map fun i => block.get! i) =
+    aesState s sched ((Array.range s.blockBytes).map fun i => block.get! i) 0 from rfl, recordStep_foldl]
+
 end FAEST
