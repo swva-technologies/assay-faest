@@ -429,4 +429,38 @@ theorem elem_sboxValue {p : ParamSet} (hp : p ∈ allParamSets) (x : UInt8) :
   simp only [map_mul, byteEmbedding_bit hp]
   rfl
 
+/-! ## The inverse S-box polynomial -/
+
+/-- The inverse of the AES affine map: `s ↦ rotl s 1 ⊕ rotl s 3 ⊕ rotl s 6 ⊕ 0x05`. -/
+def invAffineByte (s : UInt8) : UInt8 := rotl8 s 1 ^^^ rotl8 s 3 ^^^ rotl8 s 6 ^^^ 0x05
+
+theorem invAffineByte_all : (List.range 256).all (fun g =>
+    invAffineByte (affineLin g.toUInt8 ^^^ 0x63) == g.toUInt8) = true := by decide +kernel
+
+theorem invAffineByte_sub (t : UInt8) : invAffineByte (sub t) = ginvK t := by
+  have h := List.all_eq_true.1 invAffineByte_all (ginvK t).toNat (List.mem_range.2 (ginvK t).toNat_lt)
+  simp only [beq_iff_eq] at h
+  rw [sub_eq_K, show sboxEntryK t = affineLin (ginvK t) ^^^ 0x63 from rfl]
+  simpa using h
+
+theorem elem_invSboxValue_conj {F : BinaryField} (hF : F.WellFormed) (v : ℕ) :
+    F.elem (invSboxValue F (conjValue F v)) = F.elem v ^ 254 := by
+  simp only [invSboxValue, List.range', List.foldl, F.elem_mul hF, elem_conjValue hF]
+  ring
+
+theorem pow_254_pow_254_field8 (e : AdjoinRoot field8.modulus) : (e ^ 254) ^ 254 = e := by
+  by_cases he : e = 0
+  · subst he; simp
+  · rw [← pow_mul, show 254 * 254 = 255 * 253 + 1 by rfl, pow_add, pow_mul, pow_255_field8 e he,
+      one_pow, one_mul, pow_one]
+
+/-- The inverse S-box polynomial at the embedded inverse-affine image of `S(t)` is `t`. -/
+theorem elem_invSboxValue {p : ParamSet} (hp : p ∈ allParamSets) (t : UInt8) :
+    p.field.elem (invSboxValue p.field
+        (conjValue p.field (p.byteCombineBits (invAffineByte (sub t)).toNat))) =
+      p.field.elem (p.byteCombineBits t.toNat) := by
+  rw [elem_invSboxValue_conj (field_wellFormed hp), elem_byteCombineBits hp (toNat_lt_256 _),
+    elem_byteCombineBits hp (toNat_lt_256 _), ← map_pow, invAffineByte_sub, elem_ginvK_pow,
+    pow_254_pow_254_field8]
+
 end FAEST
