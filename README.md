@@ -20,7 +20,7 @@ version: recorded in [`docs/PLAN.md`](docs/PLAN.md).
 | CRT multiplication tables | derived in Lean; all eight sets equal the reference's headers (Tested: `lake exe crt_tables`, not a theorem) |
 | Known-answer tests | all 1,200 key pairs and signed messages match, all 1,200 signatures verify, rejection cases are refused (Tested) |
 | Differential tests | on fresh random inputs the model and the reference implementation (built under AddressSanitizer and UBSan) produce the same keys and signed messages and the same verdicts on honest and modified signatures, for all twelve sets (Tested: `lake exe diff`) |
-| Correctness and security theorems | under way: the fields are `GaloisField 2 λ`, and the byte embedding is a field homomorphism (Proved) |
+| Correctness and security theorems | under way: the fields are `GaloisField 2 λ`, and the byte embedding is a field homomorphism; the small VOLEs are Assay's VOLE, and the verifier's VOLE is `Q = V + u · W_CRT Δ'` given the prover's seeds and consistent corrections (Proved) |
 
 Each theorem's status (Proved, Proved under assumption, Statement only, Tested) is in
 [`docs/API_SURFACE.md`](docs/API_SURFACE.md); cite results only with it.

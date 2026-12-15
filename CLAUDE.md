@@ -59,6 +59,8 @@ FAEST/
   Bavc.lean              The batch all-but-one vector commitment: GGM tree, leaf commitments, opening
   Vole.lean              The VOLE commitment: small VOLEs, corrections, CRT masks, the lifted rows
   UniversalHash.lean     The VOLE hash and the degree-7 ZK hash
+  WordBits.lean          What the word-level parity, bits, table product and column transpose compute (proofs)
+  VoleModel.lean         The small VOLEs are Assay's VOLE; Q = V + u ⊗ Δ' on the rows, the columns and after the CRT lift (proofs)
   Witness.lean           The extended witness
   Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ
   Sign.lean              Signing (executable): challenges, grinding, encoding
