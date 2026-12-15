@@ -16,7 +16,7 @@ package assayFaest where
 -- The Assay framework at a pinned commit; Mathlib and VCVio come through it at its pins.
 -- Keep `lean-toolchain` equal to Assay's, and pin `.github/workflows/lean4-build.yml` to the
 -- same commit.
-require assay from git "https://github.com/swva-technologies/assay" @ "cdc4bdfaf833cb4c583bcd142e65f47c0286558d"
+require assay from git "https://github.com/swva-technologies/assay" @ "a9822cf80dd998f2be9e483cac66aaa3ec478365"
 
 @[default_target]
 lean_lib FAEST where
