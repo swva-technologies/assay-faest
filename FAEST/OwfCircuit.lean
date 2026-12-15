@@ -286,4 +286,162 @@ theorem val_bitwiseMixColumns {a : Wires} {A : Array UInt8} (ha : a.val = bytesB
     ac_nf
     simp only [xor_xor_cancel_left, Nat.xor_self, Nat.xor_zero]
 
+/-! ## One round pair's constraints -/
+
+theorem Poly.Top.congr {F : BinaryField} {e : ℕ} {p : Poly} {v v' : ℕ} (h : F.elem v = F.elem v')
+    (hp : p.Top F e v) : p.Top F e v' := ⟨hp.1, hp.2.trans h⟩
+
+/-- The index of the state byte that ShiftRows moves to position `i`. -/
+def shiftRowsIndex (s : Shape) (i : ℕ) : ℕ := i % 4 + 4 * ((i / 4 + s.shiftOffset (i % 4)) % s.nb)
+
+theorem cipher_facts : ∀ p ∈ allParamSets, p.cipher.nb = p.nst ∧ p.cipher.rounds = p.rounds ∧
+    (∀ i < 4 * p.nst, shiftSource p.nst (i / 4) (i % 4) = shiftRowsIndex p.cipher i ∧
+      shiftRowsIndex p.cipher i < 4 * p.nst ∧
+      invShiftSource p.nst (i / 4) (i % 4) < 4 * p.nst ∧
+      shiftRowsIndex p.cipher (invShiftSource p.nst (i / 4) (i % 4)) = i) := by
+  decide +kernel
+
+theorem getElem!_shiftRows (s : Shape) (st : Array UInt8) {i : ℕ} (hi : i < s.blockBytes) :
+    (shiftRows s st)[i]! = st[shiftRowsIndex s i]! := by
+  rw [shiftRows, getElem!_map_range _ hi]; rfl
+
+theorem bc_extract {p : ParamSet} {v : Array ℕ} {B : Array UInt8} (hv : v = bytesBits B) {j : ℕ}
+    (hj : j < B.size) : p.proverCtx.bc (v.extract (8 * j) (8 * j + 8)) = p.byteCombineBits B[j]!.toNat := by
+  rw [hv, extract_bytesBits_byte B hj]; rfl
+
+theorem elem_bcb_xor {p : ParamSet} (hp : p ∈ allParamSets) (a b : UInt8) :
+    p.field.elem (p.byteCombineBits (a ^^^ b).toNat) =
+      p.field.elem (p.byteCombineBits a.toNat) + p.field.elem (p.byteCombineBits b.toNat) := by
+  rw [elem_byteCombineBits hp (toNat_lt_256 _), elem_byteCombineBits hp (toNat_lt_256 _),
+    elem_byteCombineBits hp (toNat_lt_256 _), UInt8.toNat_xor, field8.elem_xor, map_add]
+
+theorem elem_bcb_xtime {p : ParamSet} (hp : p ∈ allParamSets) (a : UInt8) :
+    p.field.elem (p.byteCombineBits (xtime a).toNat) =
+      p.field.elem (p.byteCombineBits a.toNat) * p.field.elem (p.byteCombineBits 2) := by
+  rw [elem_byteCombineBits hp (toNat_lt_256 _), elem_byteCombineBits hp (toNat_lt_256 _),
+    elem_byteCombineBits hp (by decide), elem_xtime, map_mul]
+
+theorem elem_pw_one {p : ParamSet} (hp : p ∈ allParamSets) :
+    p.field.elem p.proverCtx.pw[1]! = p.field.elem (p.byteCombineBits 2) := by
+  have hF := field_wellFormed hp
+  rw [ParamSet.byteCombineBits, ParamSet.byteCombine, BinaryField.elem_foldl_xor]
+  simp [Finset.sum_range_succ, byteBits, p.field.elem_mul hF, BinaryField.elem_zero,
+    BinaryField.elem_one, ParamSet.proverCtx]
+
+
+theorem two_eq_zero_field (p : ParamSet) : (2 : AdjoinRoot p.field.modulus) = 0 := by
+  have h : ((2 : ZMod 2) : ZMod 2) = 0 := rfl
+  have := congrArg (algebraMap (ZMod 2) (AdjoinRoot p.field.modulus)) h
+  rw [map_ofNat, map_zero] at this
+  exact this
+
+theorem elem_mixValue {p : ParamSet} (hp : p ∈ allParamSets) (sv : ℕ → ℕ) (SR : Array UInt8)
+    (hsv : ∀ i, i < SR.size → p.field.elem (sv i) = p.field.elem (p.byteCombineBits SR[i]!.toNat))
+    (hs : SR.size % 4 = 0) {j : ℕ} (hj : j < SR.size) :
+    p.field.elem (mixValue p.field p.proverCtx.pw[1]! sv j) =
+      p.field.elem (p.byteCombineBits (mixColumns SR)[j]!.toNat) := by
+  have hF := field_wellFormed hp
+  have hi : ∀ t, 4 * (j / 4) + (j % 4 + t) % 4 < SR.size := fun t => by omega
+  rw [mixColumns, getElem!_map_range _ hj]
+  simp only [mixValue, BinaryField.elem_xor, p.field.elem_mul hF, elem_pw_one hp, elem_bcb_xor hp,
+    elem_bcb_xtime hp, hsv _ (hi _)]
+  linear_combination (p.field.elem (p.byteCombineBits SR[4 * (j / 4) + (j % 4 + 0) % 4]!.toNat)) *
+    two_eq_zero_field p
+
+
+theorem getElem!_subBytes (st : Array UInt8) {i : ℕ} (hi : i < st.size) :
+    (subBytes st)[i]! = sub st[i]! := by
+  rw [subBytes, getElem!_pos _ i (by simpa using hi), Array.getElem_map, getElem!_pos st i hi]
+
+theorem getElem!_addRoundKey (s : Shape) (w st : Array UInt8) (r : ℕ) {i : ℕ}
+    (hi : i < s.blockBytes) : (addRoundKey s w r st)[i]! = st[i]! ^^^ w[s.blockBytes * r + i]! := by
+  rw [addRoundKey, getElem!_map_range _ hi]
+
+/-- The constraint of byte `j` in round pair `r` vanishes: the inverse S-box of the recorded
+state, minus MixColumns of the S-boxes of the state and the round key. -/
+theorem round_constraint {p : ParamSet} (hp : p ∈ allParamSets) {state k sTilde : Wires}
+    {ST W : Array UInt8} {r : ℕ} (hST : state.val = bytesBits ST) (hSTs : ST.size = 4 * p.nst)
+    (hk : k.val = bytesBits W) (hW : 4 * p.nst * (2 * r + 2) ≤ W.size)
+    (hS : sTilde.val = bytesBits (shiftRows p.cipher (subBytes (addRoundKey p.cipher W (2 * r + 1)
+      (mixColumns (shiftRows p.cipher (subBytes ST)))))))
+    {j : ℕ} (hj : j < 4 * p.nst) :
+    Poly.Top p.field 7
+      ((p.proverCtx.invSbox (invAffine (sTilde.permuteBytes (4 * p.nst)
+          fun i => invShiftSource p.nst (i / 4) (i % 4)) (4 * p.nst)) j).add
+        ((p.proverCtx.mixColumns ((Array.range (4 * p.nst)).map fun i =>
+            ((Array.range (4 * p.nst)).map fun j => p.proverCtx.sbox state j)[
+              shiftSource p.nst (i / 4) (i % 4)]!) p.nst)[j]!.add
+          (Poly.shift 6 (p.proverCtx.conjugates (k.extract (32 * p.nst * (2 * r + 1)) (32 * p.nst))
+            j)[0]!))) 0 := by
+  obtain ⟨hnb, hR, hidx⟩ := cipher_facts p hp
+  have hF := field_wellFormed hp
+  have hbb : p.cipher.blockBytes = 4 * p.nst := by rw [Shape.blockBytes, hnb]
+  set ctx := p.proverCtx
+  set SB := subBytes ST
+  set SR := shiftRows p.cipher SB
+  set MC := mixColumns SR
+  set ST' := addRoundKey p.cipher W (2 * r + 1) MC
+  have hSRs : SR.size = 4 * p.nst := by simp [SR, shiftRows, hbb]
+  have hSTs' : ST'.size = 4 * p.nst := by simp [ST', addRoundKey, hbb]
+  -- the inverse S-box term
+  have h1 := top_invSbox ctx hF (invAffine (sTilde.permuteBytes (4 * p.nst)
+    fun i => invShiftSource p.nst (i / 4) (i % 4)) (4 * p.nst)) j
+  have hS' : (invAffine (sTilde.permuteBytes (4 * p.nst)
+      fun i => invShiftSource p.nst (i / 4) (i % 4)) (4 * p.nst)).val =
+      bytesBits ((permBytes (shiftRows p.cipher (subBytes ST')) (4 * p.nst)
+        fun i => invShiftSource p.nst (i / 4) (i % 4)).map invAffineByte) :=
+    val_invAffine (val_permuteBytes hS fun i hi => by simpa [shiftRows, hbb] using (hidx i hi).2.2.1)
+      (by simp [permBytes])
+  have hv1 : ctx.bc ((invAffine (sTilde.permuteBytes (4 * p.nst)
+      fun i => invShiftSource p.nst (i / 4) (i % 4)) (4 * p.nst)).val.extract (8 * j) (8 * j + 8)) =
+      p.byteCombineBits (invAffineByte (sub ST'[j]!)).toNat := by
+    rw [bc_extract hS' (by simpa [permBytes] using hj)]
+    rw [getElem!_pos _ j (by simpa [permBytes] using hj), Array.getElem_map]
+    simp only [permBytes, Array.getElem_map, Array.getElem_range]
+    rw [getElem!_shiftRows _ _ (by rw [hbb]; exact (hidx j hj).2.2.1),
+      (hidx j hj).2.2.2, getElem!_subBytes _ (by rw [hSTs']; exact hj)]
+  -- the S-box terms of the state, after ShiftRows
+  set sv : ℕ → ℕ := fun i => sboxValue ctx.F ctx.c (conjValue ctx.F
+    (ctx.bc (state.val.extract (8 * shiftSource p.nst (i / 4) (i % 4))
+      (8 * shiftSource p.nst (i / 4) (i % 4) + 8)))) with hsvdef
+  have hst : ∀ i < 4 * p.nst, Poly.Top ctx.F 7 ((Array.range (4 * p.nst)).map fun i =>
+      ((Array.range (4 * p.nst)).map fun j => ctx.sbox state j)[
+        shiftSource p.nst (i / 4) (i % 4)]!)[i]! (sv i) := fun i hi => by
+    rw [getElem!_map_range _ hi, getElem!_map_range _ (by rw [(hidx i hi).1]; exact (hidx i hi).2.1)]
+    exact top_sbox ctx hF state _
+  have h2 := top_mixColumns ctx hF hst hj
+  have hsv : ∀ i, i < SR.size → p.field.elem (sv i) = p.field.elem (p.byteCombineBits SR[i]!.toNat) :=
+    fun i hi => by
+      rw [hSRs] at hi
+      have hsrc := (hidx i hi).2.1
+      simp only [hsvdef]
+      rw [bc_extract hST (by rw [hSTs, (hidx i hi).1]; exact hsrc), (hidx i hi).1]
+      rw [show ctx.F = p.field from rfl, show ctx.c = p.sboxConstants from rfl, elem_sboxValue hp,
+        getElem!_shiftRows _ _ (by rw [hbb]; exact hi), getElem!_subBytes _ (by rw [hSTs]; exact hsrc)]
+  have hmc := elem_mixValue hp sv SR hsv (by rw [hSRs]; omega) (by rw [hSRs]; exact hj)
+  -- the round key
+  have hk' : (k.extract (32 * p.nst * (2 * r + 1)) (32 * p.nst)).val =
+      bytesBits (W.extract (4 * p.nst * (2 * r + 1)) (4 * p.nst * (2 * r + 1) + 4 * p.nst)) := by
+    rw [show 32 * p.nst * (2 * r + 1) = 8 * (4 * p.nst * (2 * r + 1)) by ring,
+      show 32 * p.nst = 8 * (4 * p.nst) by ring]
+    exact val_extract hk (by nlinarith)
+  have h3 := top_conjugates ctx (k.extract (32 * p.nst * (2 * r + 1)) (32 * p.nst)) j
+    (show 0 < 8 by omega)
+  have hWle : 4 * p.nst * (2 * r + 1) + 4 * p.nst ≤ W.size := by
+    have : 4 * p.nst * (2 * r + 2) = 4 * p.nst * (2 * r + 1) + 4 * p.nst := by ring
+    omega
+  have hv3 : ctx.bc ((k.extract (32 * p.nst * (2 * r + 1)) (32 * p.nst)).val.extract (8 * j)
+      (8 * j + 8)) = p.byteCombineBits W[4 * p.nst * (2 * r + 1) + j]!.toNat := by
+    rw [bc_extract hk' (by simp; omega), getElem!_pos _ j (by simp; omega), Array.getElem_extract,
+      ← getElem!_pos]
+  refine ((h1.add (h2.add (h3.shift 6))).congr ?_)
+  simp only [conjValue, Function.iterate_zero, id] at hv3 ⊢
+  rw [BinaryField.elem_xor, BinaryField.elem_xor, hv1, hv3, show ctx.F = p.field from rfl,
+    elem_invSboxValue hp, hmc, BinaryField.elem_zero]
+  have hST'j : ST'[j]! = MC[j]! ^^^ W[4 * p.nst * (2 * r + 1) + j]! := by
+    rw [getElem!_addRoundKey _ _ _ _ (by rw [hbb]; exact hj), hbb]
+  rw [hST'j, elem_bcb_xor hp]
+  linear_combination (p.field.elem (p.byteCombineBits MC[j]!.toNat) +
+    p.field.elem (p.byteCombineBits W[4 * p.nst * (2 * r + 1) + j]!.toNat)) * two_eq_zero_field p
+
 end FAEST
