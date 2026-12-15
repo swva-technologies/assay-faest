@@ -91,4 +91,46 @@ example (p : ParamSet) (hp : p ∈ allParamSets) (b : Nat) (hb : b < 256) :
     p.field.elem (p.byteCombineSq (byteBits b)) = p.field.elem (p.byteCombineBits b) ^ 2 :=
   elem_byteCombineSq hp hb
 
+example (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArray) (i : ℕ)
+    (hs : seeds.size = 2 ^ p.depth i) :
+    Assay.Vole.natBits (p.convertToVole iv seeds i).1 =
+        Assay.Vole.voleU (fun x : Fin (2 ^ p.depth i) => leafString p iv seeds i x) ∧
+      (p.convertToVole iv seeds i).2.size = p.depth i ∧
+      ∀ j : Fin (p.depth i), Assay.Vole.natBits (p.convertToVole iv seeds i).2[(j : ℕ)]! =
+        Assay.Vole.voleV (Assay.Vole.leafLabel _)
+          (fun x : Fin (2 ^ p.depth i) => leafString p iv seeds i x) j :=
+  convertToVole_prover p iv seeds i hs
+
+example (p : ParamSet) (iv : ByteArray) (pseeds vseeds : Array ByteArray) (chall3 c : ByteArray)
+    (i : ℕ) (hi : i < p.tau) (hs : ∀ t < p.tau, p.leafOffset t + p.width t ≤ pseeds.size)
+    (hseeds : ∀ x < 2 ^ p.depth i, x ≠ (p.decodeChallenge chall3)[i]! →
+      vseeds[p.leafOffset i + x]! = pseeds[p.leafOffset i + x]!)
+    (d : ℕ) (hd : d < p.depth i) :
+    Assay.Vole.natBits
+        (p.verifierRows iv vseeds (p.decodeChallenge chall3) c)[∑ t ∈ Finset.range i, p.depth t + d]! =
+      Assay.Vole.natBits (p.smallVoles iv pseeds).2[∑ t ∈ Finset.range i, p.depth t + d]! +
+        Assay.Vole.bitZ ((bitsOf chall3).testBit (∑ t ∈ Finset.range i, p.depth t + d)) •
+          (Assay.Vole.natBits (p.smallVoles iv pseeds).1[i]! +
+            Assay.Vole.natBits (if i = 0 then 0
+              else bitsOf (c.extract ((i - 1) * (p.ell / 8)) (i * (p.ell / 8))))) :=
+  verifierRows_decodeChallenge p iv pseeds vseeds chall3 c i hi hs hseeds d hd
+
+example (p : ParamSet) (hp : p ∈ allParamSets) (t : Crt.Tables) (iv : ByteArray)
+    (pseeds vseeds : Array ByteArray) (chall3 c : ByteArray)
+    (hs : ∀ t < p.tau, p.leafOffset t + p.width t ≤ pseeds.size)
+    (hseeds : ∀ i < p.tau, ∀ x < 2 ^ p.depth i, x ≠ (p.decodeChallenge chall3)[i]! →
+      vseeds[p.leafOffset i + x]! = pseeds[p.leafOffset i + x]!)
+    (hcons : ∀ i < p.tau, ∀ x < p.ell,
+      ((p.smallVoles iv pseeds).1[i]! ^^^ (if i = 0 then 0
+        else bitsOf (c.extract ((i - 1) * (p.ell / 8)) (i * (p.ell / 8))))).testBit x =
+        (p.smallVoles iv pseeds).1[0]!.testBit x)
+    (x : ℕ) (hx : x < p.ell) :
+    (p.liftColumns t (columnsOf (p.verifierRows iv vseeds (p.decodeChallenge chall3) c)
+        p.ellHat))[x]! =
+      (p.liftColumns t (columnsOf (p.smallVoles iv pseeds).2 p.ellHat))[x]! ^^^
+        (if (p.smallVoles iv pseeds).1[0]!.testBit x then
+          matMulTbl t.wCrt (slice (bitsOf chall3) 0 (p.lambda - p.wGrind))
+            (p.lambda - p.wGrind) else 0) :=
+  liftColumns_verifierRows p hp t iv pseeds vseeds chall3 c hs hseeds hcons x hx
+
 end FAEST

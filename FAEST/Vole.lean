@@ -77,6 +77,36 @@ def ParamSet.convertToVole (p : ParamSet) (iv : ByteArray) (seeds : Array ByteAr
     r := next
   return (r[0]!, v)
 
+/-- The small VOLEs of all trees from the leaf seeds of all trees: each tree's `u_i`, and the
+rows `v` of the trees one after the other. -/
+def ParamSet.smallVoles (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArray) :
+    Array Nat × Array Nat := Id.run do
+  let mut us : Array Nat := #[]
+  let mut vRowsRaw : Array Nat := #[]
+  for i in [0:p.tau] do
+    let off := p.leafOffset i
+    let (ui, vi) := p.convertToVole iv (seeds.extract off (off + p.width i)) i
+    us := us.push ui
+    vRowsRaw := vRowsRaw ++ vi
+  return (us, vRowsRaw)
+
+/-- The verifier's rows `q` of the trees one after the other, from the leaf seeds (the hidden
+leaf of tree `i` is `hidden[i]`, its seed unused) and the corrections `c`: tree `i`'s small VOLE
+on the leaves relabelled by `x ↦ x ⊕ hidden[i]`, with the correction `c_i` added to row `d`
+where bit `d` of `hidden[i]` is set. -/
+def ParamSet.verifierRows (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArray)
+    (hidden : Array Nat) (c : ByteArray) : Array Nat := Id.run do
+  let ellBytes := p.ell / 8
+  let mut qRowsRaw : Array Nat := #[]
+  for i in [0:p.tau] do
+    let off := p.leafOffset i
+    let sd := (Array.range (p.width i)).map fun x => seeds[off + (x ^^^ hidden[i]!)]!
+    let (_, qi) := p.convertToVole iv sd i true
+    let ci := if i = 0 then 0 else bitsOf (c.extract ((i - 1) * ellBytes) (i * ellBytes))
+    qRowsRaw := qRowsRaw ++ (Array.range qi.size).map fun d =>
+      if i ≠ 0 && bit hidden[i]! d then qi[d]! ^^^ ci else qi[d]!
+  return qRowsRaw
+
 /-- The prover's VOLE commitment. -/
 structure VoleCommitment where
   /-- The batch vector commitment. -/
@@ -102,6 +132,10 @@ def columnsOf (rows : Array Nat) (n : Nat) : Array Nat := Id.run do
       if x < n then cols := cols.modify x (· ||| (1 <<< r))
   return cols
 
+/-- The CRT lift of the first `ℓ` columns: `W_CRT` times each column's `λ - w_grind` bits. -/
+def ParamSet.liftColumns (p : ParamSet) (t : Tables) (cols : Array Nat) : Array Nat :=
+  (cols.extract 0 p.ell).map fun col => matMulTbl t.wCrt col (p.lambda - p.wGrind)
+
 /-- `H5(iv, e, L)`: the two-byte gate hash, as a 16-bit vector. -/
 def ParamSet.gateHash (p : ParamSet) (iv : ByteArray) (e l : Nat) : Nat :=
   bitsOf (p.hash (iv ++ u32le e ++ bytesOf l (p.lambda / 8)) 5 2)
@@ -115,13 +149,7 @@ def ParamSet.voleCommit (p : ParamSet) (t : Tables) (rootKey iv : ByteArray) :
   let nMultBytes := (p.nMult + 7) / 8
   let bavc := p.bavcCommit rootKey iv
   -- the small VOLEs
-  let mut us : Array Nat := #[]
-  let mut vRowsRaw : Array Nat := #[]
-  for i in [0:p.tau] do
-    let off := p.leafOffset i
-    let (ui, vi) := p.convertToVole iv (bavc.seeds.extract off (off + p.width i)) i
-    us := us.push ui
-    vRowsRaw := vRowsRaw ++ vi
+  let (us, vRowsRaw) := p.smallVoles iv bavc.seeds
   let cols := columnsOf vRowsRaw p.ellHat
   let u := slice us[0]! 0 p.ell
   let mut c := ByteArray.empty
@@ -161,8 +189,7 @@ def ParamSet.voleCommit (p : ParamSet) (t : Tables) (rootKey iv : ByteArray) :
     matMulTbl t.wTree rTilde[m]! lam ^^^ matMulTbl t.wGate gates[m]! lam
   let cMult := cMultM.foldl (fun acc x => acc ++ bytesOf x nMultBytes) ByteArray.empty
   -- the CRT lift of the columns of `V`
-  let lifted := (cols.extract 0 p.ell).map fun col => matMulTbl t.wCrt col nd
-  return ⟨bavc, c, cMult, u, lifted, uBar, vBar⟩
+  return ⟨bavc, c, cMult, u, p.liftColumns t cols, uBar, vBar⟩
 
 /-- The residues of `V`'s (or `Q`'s) columns `[ℓ_m, ℓ_m + d)` modulo the tree moduli, for each
 mask `m` (`r̃_m`). -/
@@ -205,20 +232,12 @@ def ParamSet.voleReconstruct (p : ParamSet) (t : Tables) (iv chall3 decom c cMul
     Option VoleReconstruction := Id.run do
   let lam := p.lambda
   let nd := lam - p.wGrind
-  let ellBytes := p.ell / 8
   let nMultBytes := (p.nMult + 7) / 8
   let hidden := p.decodeChallenge chall3
   let deltaP := slice (bitsOf chall3) 0 nd
   let delta := matMulTbl t.wCrt deltaP lam
   let some (h, seeds) := p.bavcReconstruct decom hidden iv | return none
-  let mut qRowsRaw : Array Nat := #[]
-  for i in [0:p.tau] do
-    let off := p.leafOffset i
-    let sd := (Array.range (p.width i)).map fun x => seeds[off + (x ^^^ hidden[i]!)]!
-    let (_, qi) := p.convertToVole iv sd i true
-    let ci := if i = 0 then 0 else bitsOf (c.extract ((i - 1) * ellBytes) (i * ellBytes))
-    qRowsRaw := qRowsRaw ++ (Array.range qi.size).map fun d =>
-      if i ≠ 0 && bit hidden[i]! d then qi[d]! ^^^ ci else qi[d]!
+  let qRowsRaw := p.verifierRows iv seeds hidden c
   let cols := columnsOf qRowsRaw p.ellHat
   let rTilde := p.treeResidues t cols
   let cMultM := (Array.range nMaskCount).map fun m =>
@@ -235,7 +254,6 @@ def ParamSet.voleReconstruct (p : ParamSet) (t : Tables) (iv chall3 decom c cMul
         gates := gates.modify m (· ||| (1 <<< e))
   let qBar := (Array.range nMaskCount).map fun m =>
     matMulTbl t.wTree rTilde[m]! lam ^^^ matMulTbl t.wGate gates[m]! lam
-  let lifted := (cols.extract 0 p.ell).map fun col => matMulTbl t.wCrt col nd
-  return some ⟨delta, h, lifted, qBar⟩
+  return some ⟨delta, h, p.liftColumns t cols, qBar⟩
 
 end FAEST

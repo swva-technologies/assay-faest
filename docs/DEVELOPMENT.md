@@ -106,6 +106,24 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   checked by the kernel). The wide fields `F_{2^{3λ}}` of the leaf commitments are not
   identified: no proof uses them. In module files the kernel cannot unfold core's
   `Array.range`, so `byteBits` is written as a literal array.
+* `VoleModel.lean`: the reference's `convert_to_vole` halves its leaf strings level by level;
+  after `j` levels entry `idx` is the sum of the block of `2^j` leaves from `2^j · idx`
+  (`Assay.Vole.blockSum_succ`), so row `v_j` is the sum of the leaves whose bit `j` is set,
+  Assay's `voleV` with leaf `x` labelled by the bits of `x`. The verifier relabels the leaves by
+  `x ↦ x ⊕ δ` and zeroes the hidden one, which gives Assay's `voleQ`
+  (`Assay.Vole.voleV_xorPerm`). Bit strings are numbers with XOR, read as vectors over `ZMod 2`
+  by `Assay.Vole.natBits`. Over all trees (`smallVoles`, `verifierRows`, extracted from
+  `voleCommit` and `voleReconstruct` with the bytes unchanged), the verifier's row `d` of tree
+  `i` is the prover's plus `u_i + c_i` where bit `Σ_{t<i} depth t + d` of `chall_3` is set,
+  provided the verifier holds the prover's seeds off the hidden leaves. With consistent
+  corrections (`u_i + c_i = u_0` on the first `ℓ` bits) column `x` of `Q` is column `x` of `V`
+  plus `Δ'` where bit `x` of `u_0` is set, and after the CRT lift plus `W_CRT Δ'`. The reference
+  lifts the columns to `λ - w_grind` bits only (`vole.c`), while `Δ = W_CRT Δ'` has `λ`; the
+  derived `W_CRT` has zero rows above `λ - w_grind` for every parameter set (checked by
+  evaluation, not yet a theorem), so the two agree. `WordBits.lean` proves what the word-level
+  helpers compute: `parity` is XOR-linear, bit `j` of `matMulTbl` is the parity of table row `j`
+  on the input, `bits` lists the set bits, and `columnsOf` transposes. Not yet proved: the
+  masks.
 
 ## Verification
 
