@@ -19,7 +19,7 @@ version: recorded in [`docs/PLAN.md`](docs/PLAN.md).
 | Key generation, signing, verification | all three done (Tested) |
 | CRT multiplication tables | derived in Lean; all eight sets equal the reference's headers (Tested: `lake exe crt_tables`, not a theorem) |
 | Known-answer tests | all 1,200 key pairs and signed messages match, all 1,200 signatures verify, rejection cases are refused (Tested) |
-| Correctness and security theorems | under way: the fields are `GaloisField 2 λ`, and the byte embedding is a field homomorphism; the small VOLEs are Assay's VOLE, and the verifier's VOLE is `Q = V + u · W_CRT Δ'` given the prover's seeds and consistent corrections (Proved) |
+| Correctness and security theorems | under way: the fields are `GaloisField 2 λ`, and the byte embedding is a field homomorphism; the small VOLEs are Assay's VOLE, and the verifier's VOLE is `Q = V + u · W_CRT Δ'` given the prover's seeds and consistent corrections; the VOLE hash is a polynomial-evaluation hash, which sends a nonzero input to zero for at most a `(ℓ' - 1)/2^λ + 2^-4λ` share of its keys (Proved) |
 
 Each theorem's status (Proved, Proved under assumption, Statement only, Tested) is in
 [`docs/API_SURFACE.md`](docs/API_SURFACE.md); cite results only with it.
