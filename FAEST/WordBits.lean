@@ -8,6 +8,7 @@ module
 
 public import FAEST.Vole
 public import Assay.BinaryField.Algebra
+public import Assay.BinaryField.Words
 import Mathlib.Tactic.Ring
 
 /-!
@@ -31,39 +32,12 @@ compute.
 
 namespace FAEST
 
-open Crt
-
-/-- Shifting distributes over XOR of words. -/
-theorem uint64_xor_shiftRight (a b s : UInt64) : (a ^^^ b) >>> s = (a >>> s) ^^^ (b >>> s) := by
-  apply UInt64.toBitVec_inj.1
-  simp [BitVec.ushiftRight_xor_distrib]
-
-/-- One folding step of `parity64` is XOR-linear. -/
-theorem step_xor (a b s : UInt64) :
-    (a ^^^ b) ^^^ ((a ^^^ b) >>> s) = (a ^^^ (a >>> s)) ^^^ (b ^^^ (b >>> s)) := by
-  rw [uint64_xor_shiftRight]
-  apply UInt64.toBitVec_inj.1
-  simp only [UInt64.toBitVec_xor]
-  ac_rfl
-
-/-- `w &&& 1 == 1` reads bit `0` of the word. -/
-theorem lowbit_eq (x : UInt64) : (x &&& 1 == 1) = x.toNat.testBit 0 := by
-  have h : (x &&& 1 == 1) = ((x &&& 1).toNat == 1) := by
-    rw [Bool.eq_iff_iff]
-    simp only [beq_iff_eq]
-    exact ⟨fun h => by rw [h]; rfl, fun h => UInt64.toNat_inj.1 (by rw [h]; rfl)⟩
-  rw [h, UInt64.toNat_and, show UInt64.toNat 1 = 1 from rfl, Nat.and_one_is_mod, Nat.testBit_zero]
-  cases h2 : x.toNat % 2 == 1 <;> simp_all
-
-/-- The low bit of a XOR of words. -/
-theorem lowbit_xor (a b : UInt64) :
-    ((a ^^^ b) &&& 1 == 1) = ((a &&& 1 == 1) ^^ (b &&& 1 == 1)) := by
-  rw [lowbit_eq, lowbit_eq, lowbit_eq, UInt64.toNat_xor, Nat.testBit_xor]
+open Crt Assay
 
 /-- The parity of a word is XOR-linear. -/
 theorem parity64_xor (a b : UInt64) : parity64 (a ^^^ b) = (parity64 a ^^ parity64 b) := by
   unfold parity64
-  simp only [step_xor, lowbit_xor]
+  simp only [uint64_xor_xor_shiftRight, uint64_xor_and_one_beq_one]
 
 /-- The parity of the zero word. -/
 theorem parity64_zero : parity64 0 = false := by decide
@@ -92,11 +66,6 @@ theorem parity_eq (x : ℕ) : parity x = parity64 (wordsXor x (x.log2 / 64 + 1))
     List.forIn_pure_yield_eq_foldl, ← List.range_eq_range', Std.Legacy.Range.size,
     Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one]
   rw [parity_loop]; rfl
-
-/-- Reading the low word commutes with XOR. -/
-theorem toUInt64_xor (m n : ℕ) : (m ^^^ n).toUInt64 = m.toUInt64 ^^^ n.toUInt64 := by
-  apply UInt64.toNat_inj.1
-  simp [UInt64.toNat_xor]
 
 /-- The XOR of words is XOR-linear. -/
 theorem wordsXor_xor (a b K : ℕ) : wordsXor (a ^^^ b) K = wordsXor a K ^^^ wordsXor b K := by
@@ -188,9 +157,6 @@ theorem matMulTbl_xor (table : Array ℕ) (a b cols : ℕ) :
   rw [Nat.testBit_xor, testBit_matMulTbl, testBit_matMulTbl, testBit_matMulTbl,
     Nat.and_xor_distrib_left, parity_xor]
   cases decide (j < cols) <;> simp
-
-/-- A map in `Id` is the function applied. -/
-theorem idMap {α β : Type} (f : α → β) (x : Id α) : f <$> x = pure (f x.run) := rfl
 
 /-- The bit test of `bits` reads bit `b` of the word. -/
 theorem wordBit (y b : ℕ) (hb : b < 64) :
@@ -308,7 +274,7 @@ theorem mem_bits (x j : ℕ) : j ∈ bits x ↔ x.testBit j = true := by
     unfold bits
     simp only [Id.run, Std.Legacy.Range.forIn_eq_forIn_range', bind_pure_comp,
       List.forIn_pure_yield_eq_foldl, ← List.range_eq_range', Std.Legacy.Range.size,
-      Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one, Assay.ite_pure_yield, idMap]
+      Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one, Assay.ite_pure_yield, id_map_eq_pure]
     rfl
   rw [hn, (bits_loop x _ j).2.2]
   constructor
@@ -319,19 +285,6 @@ theorem mem_bits (x j : ℕ) : j ∈ bits x ↔ x.testBit j = true := by
     rw [Nat.testBit_lt_two_pow (lt_of_lt_of_le (lt_words x) (Nat.pow_le_pow_right (by omega)
       (by omega)))] at h
     exact absurd h (by decide)
-
-/-- An entry of `Array.modify`. -/
-theorem getElem!_modify' (cols : Array ℕ) (a x : ℕ) (f : ℕ → ℕ) :
-    (cols.modify a f)[x]! = if x = a ∧ a < cols.size then f cols[x]! else cols[x]! := by
-  rw [Array.getElem!_eq_getD, Array.getD_eq_getD_getElem?, Array.getElem?_modify]
-  by_cases hx : x < cols.size
-  · rw [Array.getElem?_eq_getElem hx]
-    by_cases h : x = a
-    · subst h; simp [hx]
-    · simp [Ne.symm h, h, hx]
-  · rw [Array.getElem?_eq_none (by omega)]
-    simp [Array.getElem!_eq_getD, Array.getD_eq_getD_getElem?, Array.getElem?_eq_none (by omega : cols.size ≤ x)]
-    intro h; omega
 
 /-- `columnsOf`'s inner loop over the set bits of one row. -/
 theorem columns_inner (n r : ℕ) (L : List ℕ) (cols : Array ℕ) :
@@ -348,7 +301,7 @@ theorem columns_inner (n r : ℕ) (L : List ℕ) (cols : Array ℕ) :
     refine ⟨by rw [h1, hsz], fun x r' => ?_⟩
     rw [h2, hsz]
     split_ifs with ha
-    · rw [getElem!_modify']
+    · rw [getElem!_modify_eq_ite]
       by_cases hxa : x = a
       · subst hxa
         by_cases hx : x < cols.size
@@ -379,7 +332,7 @@ theorem columnsOf_spec (rows : Array ℕ) (n : ℕ) :
     unfold columnsOf
     simp only [Id.run, Std.Legacy.Range.forIn_eq_forIn_range', bind_pure_comp,
       List.forIn_pure_yield_eq_foldl, ← List.range_eq_range', Std.Legacy.Range.size,
-      Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one, Assay.ite_pure_yield, idMap]
+      Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one, Assay.ite_pure_yield, id_map_eq_pure]
     rfl
   rw [hn]
   suffices h : ∀ k, ((List.range k).foldl (fun (c : Array ℕ) r => (bits rows[r]!).foldl

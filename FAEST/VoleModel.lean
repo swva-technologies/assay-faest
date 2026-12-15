@@ -50,7 +50,7 @@ Bit strings are natural numbers with XOR; they are read as vectors over `ZMod 2`
 
 namespace FAEST
 
-open Finset Assay.Vole
+open Finset Assay Assay.Vole
 
 /-- One level of the halving: the row is the XOR of the odd entries, the next level the XOR
 of each pair. -/
@@ -90,11 +90,6 @@ theorem halveInner (r : Array ℕ) (h c : ℕ) (acc : Array ℕ) :
     congr 1
     apply Array.toList_inj.1
     simp
-
-/-- A sum along `List.range` is the sum over `Finset.range`. -/
-theorem list_sum_map_range {M : Type*} [AddCommMonoid M] (f : ℕ → M) (n : ℕ) :
-    ((List.range n).map f).sum = ∑ i ∈ range n, f i := by
-  rw [Finset.sum_eq_multiset_sum]; rfl
 
 /-- The invariant of the halving after `k` of `K` levels. -/
 theorem halveStep_iterate (r0 : Array ℕ) (K : ℕ) (hr : r0.size = 2 ^ K) (k : ℕ) (hk : k ≤ K) :
@@ -238,37 +233,6 @@ theorem convertToVole_correlation (p : ParamSet) (iv : ByteArray) (pseeds vseeds
   exact neg_eq_of_add_eq_zero_left (add_self_eq_zero _)
 
 
-/-- The arrays `A i`, `i < n`, one after the other. -/
-theorem foldl_append_size {α : Type*} (A : ℕ → Array α) (n : ℕ) (acc : Array α) :
-    ((List.range n).foldl (fun acc i => acc ++ A i) acc).size =
-      acc.size + ∑ i ∈ range n, (A i).size := by
-  induction n with
-  | zero => simp
-  | succ n ih => simp [List.range_succ, ih, sum_range_succ, add_assoc]
-
-/-- Entry `d` of the `i`-th array, in the arrays one after the other. -/
-theorem foldl_append_getElem! {α : Type*} [Inhabited α] (A : ℕ → Array α) (n : ℕ) (acc : Array α)
-    (i : ℕ) (hi : i < n) (d : ℕ) (hd : d < (A i).size) :
-    ((List.range n).foldl (fun acc i => acc ++ A i) acc)[acc.size + ∑ t ∈ range i, (A t).size + d]! =
-      (A i)[d]! := by
-  induction n with
-  | zero => omega
-  | succ n ih =>
-    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
-    rcases Nat.lt_succ_iff_lt_or_eq.1 hi with hi | rfl
-    · have hlt : acc.size + ∑ t ∈ range i, (A t).size + d <
-          ((List.range n).foldl (fun acc i => acc ++ A i) acc).size := by
-        rw [foldl_append_size]
-        have := Finset.sum_range_succ (fun t => (A t).size) i
-        have := Finset.sum_le_sum_of_subset (f := fun t => (A t).size)
-          (Finset.range_subset_range.2 (show i + 1 ≤ n by omega))
-        omega
-      rw [Array.getElem!_eq_getD, Array.getD_eq_getD_getElem?, Array.getElem?_append_left hlt,
-        ← Array.getD_eq_getD_getElem?, ← Array.getElem!_eq_getD, ih hi]
-    · rw [Array.getElem!_eq_getD, Array.getD_eq_getD_getElem?, Array.getElem?_append_right
-        (by rw [foldl_append_size]; omega), foldl_append_size, Nat.add_sub_cancel_left,
-        ← Array.getD_eq_getD_getElem?, ← Array.getElem!_eq_getD]
-
 
 /-- `smallVoles` as a fold over the trees. -/
 theorem smallVoles_eq (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArray) :
@@ -304,28 +268,10 @@ theorem verifierRows_eq (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArray
   rfl
 
 
-/-- A fold that pushes one value and appends one array per step. -/
-theorem foldl_push_append {α β : Type*} (f : ℕ → α) (g : ℕ → Array β) (l : List ℕ)
-    (a : Array α) (b : Array β) :
-    l.foldl (fun acc i => (acc.1.push (f i), acc.2 ++ g i)) (a, b) =
-      (a ++ (l.map f).toArray, l.foldl (fun acc i => acc ++ g i) b) := by
-  induction l generalizing a b with
-  | nil => simp
-  | cons x l ih =>
-    simp only [List.foldl_cons, ih, List.map_cons, Prod.mk.injEq, and_true]
-    apply Array.toList_inj.1; simp
-
 /-- The reference's `bit` is `Nat.testBit`. -/
 theorem bit_eq_testBit (x d : ℕ) : bit x d = x.testBit d := by
   unfold bit
   rw [Nat.testBit_eq_decide_div_mod_eq, Nat.shiftRight_eq_div_pow]
-
-/-- A conditional XOR as a bit times a vector. -/
-theorem natBits_ite_xor (b : Bool) (q c : ℕ) :
-    natBits (if b then q ^^^ c else q) = natBits q + bitZ b • natBits c := by
-  cases b
-  · funext j; simp [bitZ]
-  · simp [natBits_xor, bitZ]
 
 /-- A small VOLE has one row per level of its tree. -/
 theorem convertToVole_size (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArray) (i : ℕ)
@@ -365,8 +311,8 @@ theorem verifierRows_correlation (p : ParamSet) (iv : ByteArray) (pseeds vseeds 
   rw [verifierRows_eq, smallVoles_eq, foldl_push_append]
   conv_lhs => rw [hoffA]
   conv_rhs => rw [hoffB]
-  rw [foldl_append_getElem! _ _ _ i hi d (by rw [hA]; exact hd),
-    foldl_append_getElem! _ _ _ i hi d (by rw [hB i hi]; exact hd)]
+  rw [getElem!_foldl_append _ _ _ i hi d (by rw [hA]; exact hd),
+    getElem!_foldl_append _ _ _ i hi d (by rw [hB i hi]; exact hd)]
   have hus : (#[] ++ ((List.range p.tau).map fun t => (p.convertToVole iv
       (pseeds.extract (p.leafOffset t) (p.leafOffset t + p.width t)) t).1).toArray)[i]! =
       (p.convertToVole iv (pseeds.extract (p.leafOffset i) (p.leafOffset i + p.width i)) i).1 := by
@@ -483,7 +429,7 @@ theorem size_verifierRows (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArr
     (hidden : Array ℕ) (c : ByteArray) :
     (p.verifierRows iv seeds hidden c).size = ∑ t ∈ range p.tau, p.depth t := by
   -- Each tree contributes one row per level.
-  rw [verifierRows_eq, foldl_append_size]
+  rw [verifierRows_eq, size_foldl_append]
   simp only [Array.size_empty, zero_add]
   refine sum_congr rfl fun t _ => ?_
   simp only [treeRows, Array.size_map, Array.size_range]
@@ -494,13 +440,10 @@ theorem size_smallVoles (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArray
     (hs : ∀ t < p.tau, p.leafOffset t + p.width t ≤ seeds.size) :
     (p.smallVoles iv seeds).2.size = ∑ t ∈ range p.tau, p.depth t := by
   -- Each tree contributes one row per level.
-  rw [smallVoles_eq, foldl_push_append, foldl_append_size]
+  rw [smallVoles_eq, foldl_push_append, size_foldl_append]
   simp only [Array.size_empty, zero_add]
   refine sum_congr rfl fun t ht => convertToVole_size _ _ _ _ _ ?_
   rw [Array.size_extract, Nat.min_eq_left (hs t (mem_range.1 ht)), Nat.add_sub_cancel_left]; rfl
-
-/-- Bits of numbers: `bitZ` of a bit of `a` is coordinate `x` of `natBits a`. -/
-theorem natBits_apply (a x : ℕ) : natBits a x = bitZ (a.testBit x) := rfl
 
 /-- The row correlation at one bit: bit `x` of the verifier's row is bit `x` of the prover's,
 flipped where `chall_3`'s bit is set and `u_i + c_i` has bit `x`. -/
