@@ -16,7 +16,7 @@ package assayFaest where
 -- The Assay framework at a pinned commit; Mathlib and VCVio come through it at its pins.
 -- Keep `lean-toolchain` equal to Assay's, and pin `.github/workflows/lean4-build.yml` to the
 -- same commit.
-require assay from git "https://github.com/swva-technologies/assay" @ "c85caa12055fbf822d47b37443bd42552ca1dcb9"
+require assay from git "https://github.com/swva-technologies/assay" @ "c44e87cf65939f3654d2aafeedcd47262897e2ef"
 
 @[default_target]
 lean_lib FAEST where
@@ -31,4 +31,10 @@ lean_exe kat where
 -- The CRT multiplication tables against the reference's headers (`lake exe crt_tables`).
 lean_exe crt_tables where
   root := `CrtTables
+  srcDir := "scripts"
+
+-- Differential tests against the reference implementation, built by
+-- `scripts/build_reference.sh` under the sanitizers.
+lean_exe diff where
+  root := `Differential
   srcDir := "scripts"
