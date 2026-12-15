@@ -27,7 +27,9 @@ theorem). A pull request that changes a headline statement updates this table an
 | `FAEST.aeval_betaRoot` (`β` is a root of the AES modulus), `FAEST.byteEmbedding`, `FAEST.elem_byteCombineBits` (`byteCombineBits` is the embedding of `F_{2^8}` sending `x` to `β`), `FAEST.byteCombineBits_injective`, `FAEST.elem_byteCombineBits_mul`, `FAEST.elem_byteCombineSq` | `FAEST/FieldAlgebra.lean` | Proved |
 | `FAEST.ParamSet.hash`, `FAEST.ParamSet.prg` | `FAEST/Hash.lean` | Tested (through the signatures) |
 | `FAEST.ParamSet.bavcCommit`, `bavcOpen`, `bavcReconstruct` | `FAEST/Bavc.lean` | Tested (through the signatures) |
-| `FAEST.ParamSet.convertToVole`, `voleCommit`, `voleReconstruct` | `FAEST/Vole.lean` | Tested (through the signatures) |
+| `FAEST.ParamSet.convertToVole`, `smallVoles`, `verifierRows`, `liftColumns`, `voleCommit`, `voleReconstruct` | `FAEST/Vole.lean` | Tested (through the signatures) |
+| `FAEST.convertToVole_prover`, `FAEST.convertToVole_verifier` (each small VOLE is `Assay.Vole`'s VOLE of its leaf strings, leaf `x` labelled by the bits of `x`), `FAEST.convertToVole_correlation`, `FAEST.verifierRows_correlation`, `FAEST.verifierRows_decodeChallenge` (with the prover's seeds off the hidden leaves, the verifier's row is the prover's plus `u_i + c_i` where `chall_3`'s bit is set), `FAEST.columnsOf_verifierRows`, `FAEST.liftColumns_verifierRows` (with consistent corrections, `Q = V + u ⊗ Δ'` on the columns and `Q = V + u · W_CRT Δ'` after the lift) | `FAEST/VoleModel.lean` | Proved |
+| `FAEST.parity_xor`, `FAEST.testBit_matMulTbl`, `FAEST.matMulTbl_xor`, `FAEST.mem_bits`, `FAEST.columnsOf_spec` (the word-level helpers compute parity, the table product, the set bits and the column transpose) | `FAEST/WordBits.lean` | Proved |
 | `FAEST.ParamSet.voleHash`, `FAEST.ZkHash` | `FAEST/UniversalHash.lean` | Tested (through the signatures) |
 | `FAEST.ParamSet.extendWitness` | `FAEST/Witness.lean` | Tested (through the signatures) |
 | `FAEST.ParamSet.proveOwf` | `FAEST/Prover.lean` | Tested (through the signatures) |
