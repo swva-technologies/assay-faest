@@ -64,6 +64,7 @@ FAEST/
   VoleResponse.lean      The verifier's rows and masks depend only on the seeds off the hidden leaves (proofs)
   LeafCommitBinding.lean Few hash keys let a leaf commitment have two seeds; the PRG's output size (proofs)
   VoleExtraction.lean    The extractor reads the seeds and the response back from the known H1 queries (proofs)
+  VoleBinding.lean       Extractable binding with H0, H1 random oracles: (τ+1)Q²/2^(2λ) + Qτ/2^λ (proofs)
   VoleHashModel.lean     The VOLE hash is Assay's polynomial-evaluation hash, element by element (proofs)
   VoleHashChallenge.lean Challenge bytes are the hash's key; the hash catches nonzero inputs over them (proofs)
   Witness.lean           The extended witness

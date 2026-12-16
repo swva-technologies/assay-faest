@@ -23,6 +23,7 @@ public import FAEST.VoleModel
 public import FAEST.VoleResponse
 public import FAEST.LeafCommitBinding
 public import FAEST.VoleExtraction
+public import FAEST.VoleBinding
 public import FAEST.VoleHashModel
 public import FAEST.VoleHashChallenge
 public import FAEST.KatScheme
