@@ -141,4 +141,14 @@ example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modu
         (p.voleHashKey sd)) (fun i : Fin (N + 4) => p.field.elem xs[(i : ℕ)]!) r :=
   elem_voleHash hp sd hN hxs r
 
+-- Over uniform challenge bytes, the VOLE hash sends a nonzero input to zero for few challenges.
+example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modulus)]
+    [DecidableEq (AdjoinRoot p.field.modulus)] (N : ℕ) :
+    Assay.Vole.CatchesNonzero (AdjoinRoot p.field.modulus)
+      (fun c : p.Challenge => Assay.Vole.polyHash (N := N)
+        (fun q : Fin 4 → AdjoinRoot p.field.modulus => q) (p.voleHashKey c.1))
+      ((N - 1) * 2 ^ (4 * p.lambda) * 2 ^ (8 * (3 * (p.lambda / 8) + 8)) +
+        2 ^ p.lambda * 2 ^ (8 * (3 * (p.lambda / 8) + 8))) :=
+  catchesNonzero_voleHashChallenge hp N
+
 end FAEST
