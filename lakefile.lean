@@ -32,3 +32,9 @@ lean_exe kat where
 lean_exe crt_tables where
   root := `CrtTables
   srcDir := "scripts"
+
+-- Differential tests against the reference implementation, built by
+-- `scripts/build_reference.sh` under the sanitizers.
+lean_exe diff where
+  root := `Differential
+  srcDir := "scripts"

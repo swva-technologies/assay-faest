@@ -30,6 +30,8 @@ lake env lean scripts/HeadlineStatements.lean
 ./scripts/fetch_kat.sh
 lake exe crt_tables
 lake exe kat
+./scripts/build_reference.sh   # the reference, under ASan and UBSan, into .lake/reference/
+lake exe diff                   # differential tests against it (DIFF_CASES, DIFF_FILES, ...)
 ```
 
 **Dependencies.** `lakefile.lean` requires Assay at a pinned commit; Mathlib and VCVio come
@@ -65,12 +67,15 @@ FAEST/
   Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ
   Sign.lean              Signing (executable): challenges, grinding, encoding
   Verify.lean            Verification (executable): reconstruction, the QuickSilver check at Δ
+  KatScheme.lean         The parameter sets as Assay signature schemes, for the known-answer and differential tests
 scripts/
   setup_lean_env.sh      Lean environment setup
   HeadlineStatements.lean Headline statement freeze
   KnownAnswerTests.lean  Known-answer tests (`lake exe kat`) on Assay's runner
+  Differential.lean      Differential tests against the reference (`lake exe diff`) on Assay's runner
   CrtTables.lean         The derived CRT tables against the reference's headers (`lake exe crt_tables`)
   fetch_kat.sh           Fetches NIST's round-3 KATs and table headers, checked by SHA-256
+  build_reference.sh     Unpacks the reference from the same package, builds its drivers under ASan and UBSan
 docs/
   PLAN.md                Target and milestones
   API_SURFACE.md         Headline declarations and status
@@ -108,5 +113,6 @@ docs/
 CI calls Assay's reusable workflow `assay-gates.yml` with roots `FAEST`: the build
 without warnings, no `sorry`, no `axiom` declarations, manifest drift, hypothesis
 consumption, the axiom audit, the headline statement freeze, the naming rule on new
-declarations, the CRT table check (`lake exe crt_tables`) and the known-answer tests
-(`lake exe kat`).
+declarations, the CRT table check (`lake exe crt_tables`), the known-answer tests
+(`lake exe kat`) and the differential tests against the reference built under the sanitizers
+(`lake exe diff`).

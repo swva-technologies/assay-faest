@@ -165,6 +165,22 @@ and were run locally on the first test of every set. It runs `lake exe crt_table
 messages and all 1,200 verifications were checked locally (in parallel chunks with `KAT_FILES`, `KAT_FIRST` and
 `KAT_SIGN_TESTS`, about 2 h on four cores).
 
+## Differential tests
+
+`lake exe diff` (`scripts/Differential.lean`) compares the model with the reference
+implementation itself on fresh inputs, through Assay's differential runner
+(`Assay.Kat.Differential`). Each case draws a new seed and a message of 0 bytes, of up to 64
+bytes or of up to `DIFF_MAX_MLEN` bytes. Keys and signed messages must be byte-equal, and
+verification must give the reference's verdict on the honest signature, on the rejection
+cases and on random modifications of the signature, the message and the public key.
+`scripts/build_reference.sh` unpacks the reference from the same NIST package as the KATs
+and builds Assay's driver of the NIST API with each parameter set's sources and NIST
+generator, under AddressSanitizer and UBSan. UBSan's alignment check is off, because the
+Keccak code (XKCP's `opt64`) deliberately loads 64-bit lanes from unaligned addresses, which
+x86-64 allows. CI runs two cases of `faest_128f` and `faest_em_128f`. Locally, one case of each
+of the twelve sets, with four random modifications, agreed: keys, signatures and 256 verdicts,
+with no sanitizer report (about 40 minutes on one core).
+
 ## Specification quirks
 
 | Where | Document says | Reference does | The model follows |

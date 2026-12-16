@@ -24,3 +24,9 @@ jobs:
         KAT_SIGN_TESTS=1 KAT_VERIFY_TESTS=1 KAT_REJECT_TESTS=0 lake exe kat &&
         KAT_FILES=faest_128f,faest_em_128f KAT_KEYGEN_TESTS=0 KAT_SIGN_TESTS=0
         KAT_VERIFY_TESTS=0 KAT_REJECT_TESTS=1 lake exe kat
+      # Unpacks the reference from the same NIST package, builds it under
+      # AddressSanitizer and UBSan, and compares the model with it on fresh
+      # random inputs: two cases of the two fastest sets.
+      differential-command: >-
+        ./scripts/build_reference.sh && lake build diff &&
+        DIFF_CASES=2 DIFF_FILES=faest_128f,faest_em_128f lake exe diff
