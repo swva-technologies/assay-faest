@@ -164,4 +164,15 @@ example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modu
         2 ^ p.lambda * 2 ^ (8 * (3 * (p.lambda / 8) + 8))) :=
   catchesNonzero_voleHashChallenge_points hp N
 
+-- The verifier's VOLE is the response that the seeds off the hidden leaves commit to.
+example {p : ParamSet} {t : Crt.Tables} {iv chall3 decom c cMult : ByteArray}
+    {r : VoleReconstruction} (hr : p.voleReconstruct t iv chall3 decom c cMult = some r) :
+    ∃ seeds, p.bavcReconstruct decom (p.decodeChallenge chall3) iv = some (r.h, seeds) ∧
+      r.delta = matMulTbl t.wCrt (slice (bitsOf chall3) 0 (p.lambda - p.wGrind)) p.lambda ∧
+      ∀ seeds' : Array ByteArray,
+        (∀ i < p.tau, ∀ x < 2 ^ p.depth i, x ≠ (p.decodeChallenge chall3)[i]! →
+          seeds[p.leafOffset i + x]! = seeds'[p.leafOffset i + x]!) →
+        (r.qRows, r.qBar) = p.voleResponse t iv chall3 seeds' c cMult :=
+  voleReconstruct_eq_some hr
+
 end FAEST

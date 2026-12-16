@@ -61,6 +61,7 @@ FAEST/
   UniversalHash.lean     The VOLE hash and the degree-7 ZK hash
   WordBits.lean          What the word-level parity, bits, table product and column transpose compute (proofs)
   VoleModel.lean         The small VOLEs are Assay's VOLE; Q = V + u ⊗ Δ' on the rows, the columns and after the CRT lift (proofs)
+  VoleResponse.lean      The verifier's rows and masks depend only on the seeds off the hidden leaves (proofs)
   VoleHashModel.lean     The VOLE hash is Assay's polynomial-evaluation hash, element by element (proofs)
   VoleHashChallenge.lean Challenge bytes are the hash's key; the hash catches nonzero inputs over them (proofs)
   Witness.lean           The extended witness

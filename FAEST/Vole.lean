@@ -226,17 +226,16 @@ structure VoleReconstruction where
   /-- The masks `q_bar_m`. -/
   qBar : Array Nat
 
-/-- The verifier's VOLE reconstruction from `chall_3`, the opening and the corrections
-(`vole_reconstruct`); `none` if the opening is malformed. -/
-def ParamSet.voleReconstruct (p : ParamSet) (t : Tables) (iv chall3 decom c cMult : ByteArray) :
-    Option VoleReconstruction := Id.run do
+/-- The verifier's rows `Q_row[x]` (after the CRT lift) and masks `q_bar_m` for `chall_3`, from
+the leaf seeds (the hidden leaves' seeds unused) and the corrections `c`, `c_mult`: the response
+the seeds commit to at this challenge. -/
+def ParamSet.voleResponse (p : ParamSet) (t : Tables) (iv chall3 : ByteArray)
+    (seeds : Array ByteArray) (c cMult : ByteArray) : Array Nat × Array Nat := Id.run do
   let lam := p.lambda
   let nd := lam - p.wGrind
   let nMultBytes := (p.nMult + 7) / 8
   let hidden := p.decodeChallenge chall3
   let deltaP := slice (bitsOf chall3) 0 nd
-  let delta := matMulTbl t.wCrt deltaP lam
-  let some (h, seeds) := p.bavcReconstruct decom hidden iv | return none
   let qRowsRaw := p.verifierRows iv seeds hidden c
   let cols := columnsOf qRowsRaw p.ellHat
   let rTilde := p.treeResidues t cols
@@ -254,6 +253,15 @@ def ParamSet.voleReconstruct (p : ParamSet) (t : Tables) (iv chall3 decom c cMul
         gates := gates.modify m (· ||| (1 <<< e))
   let qBar := (Array.range nMaskCount).map fun m =>
     matMulTbl t.wTree rTilde[m]! lam ^^^ matMulTbl t.wGate gates[m]! lam
-  return some ⟨delta, h, p.liftColumns t cols, qBar⟩
+  return (p.liftColumns t cols, qBar)
+
+/-- The verifier's VOLE reconstruction from `chall_3`, the opening and the corrections
+(`vole_reconstruct`); `none` if the opening is malformed. -/
+def ParamSet.voleReconstruct (p : ParamSet) (t : Tables) (iv chall3 decom c cMult : ByteArray) :
+    Option VoleReconstruction :=
+  let delta := matMulTbl t.wCrt (slice (bitsOf chall3) 0 (p.lambda - p.wGrind)) p.lambda
+  (p.bavcReconstruct decom (p.decodeChallenge chall3) iv).map fun hs =>
+    let response := p.voleResponse t iv chall3 hs.2 c cMult
+    ⟨delta, hs.1, response.1, response.2⟩
 
 end FAEST
