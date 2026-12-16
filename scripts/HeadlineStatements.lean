@@ -185,4 +185,35 @@ example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false) (iv : Byte
       2 ^ (2 * p.lambda) :=
   card_ambiguousUhash_le hp hem iv i
 
+-- The extractor reads the seeds of an accepted reconstruction back from the known H1 queries.
+example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+    {hash0 hash1 : ByteArray → ByteArray} {known : Set ByteArray}
+    {decom iv h : ByteArray} {hidden : Array ℕ} {seeds : Array ByteArray}
+    (hr : p.bavcReconstructWith hash0 hash1 decom hidden iv = some (h, seeds))
+    (hq : ∀ qs, p.bavcQueries hash0 hash1 decom hidden iv = some qs → ∀ x ∈ qs, x ∈ known)
+    (hsize : ∀ x, (hash1 x).size = p.h1Bytes) (hinj : Set.InjOn hash1 known)
+    (hdecom : p.tau * p.comBytes ≤ decom.size)
+    (hamb : ∀ i < p.tau, ∀ r r' : ByteArray, r.size = p.lambda / 8 → r'.size = p.lambda / 8 →
+      (p.leafCommit r iv (hash0 iv) i).2 = (p.leafCommit r' iv (hash0 iv) i).2 →
+        (p.leafCommit r iv (hash0 iv) i).1 = (p.leafCommit r' iv (hash0 iv) i).1)
+    {i j : ℕ} (hi : i < p.tau) (hj : j < p.width i) (hji : j ≠ hidden[i]!) :
+    p.extractedSeed known hash1 h iv (hash0 iv) i j = some seeds[p.leafOffset i + j]! :=
+  extractedSeed_eq hp hem hr hq hsize hinj hdecom hamb hi hj hji
+
+-- An accepted reconstruction is the extracted response at its challenge.
+example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+    {hash0 hash1 : ByteArray → ByteArray} {known : Set ByteArray} {t : Crt.Tables}
+    {iv chall3 decom c cMult : ByteArray} {r : VoleReconstruction}
+    (hr : p.voleReconstructWith hash0 hash1 t iv chall3 decom c cMult = some r)
+    (hq : ∀ qs, p.bavcQueries hash0 hash1 decom (p.decodeChallenge chall3) iv = some qs →
+      ∀ x ∈ qs, x ∈ known)
+    (hsize : ∀ x, (hash1 x).size = p.h1Bytes) (hinj : Set.InjOn hash1 known)
+    (hdecom : p.tau * p.comBytes ≤ decom.size)
+    (hamb : ∀ i < p.tau, ∀ r r' : ByteArray, r.size = p.lambda / 8 → r'.size = p.lambda / 8 →
+      (p.leafCommit r iv (hash0 iv) i).2 = (p.leafCommit r' iv (hash0 iv) i).2 →
+        (p.leafCommit r iv (hash0 iv) i).1 = (p.leafCommit r' iv (hash0 iv) i).1) :
+    p.extractedResponse t known hash1 r.h iv (hash0 iv) c cMult chall3 =
+      some (r.qRows, r.qBar) :=
+  extractedResponse_eq hp hem hr hq hsize hinj hdecom hamb
+
 end FAEST

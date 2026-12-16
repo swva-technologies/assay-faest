@@ -32,6 +32,8 @@ computes it (`bavc.c` at tag `v3.0.0`):
 * `FAEST.Bavc` — the prover's commitment state.
 * `FAEST.ParamSet.bavcCommit` — the commitment.
 * `FAEST.ParamSet.bavcOpen` — the opening.
+* `FAEST.ParamSet.bavcKeys` — the verifier's keys of the GGM tree from an opening.
+* `FAEST.ParamSet.bavcReconstructWith` — the verifier's reconstruction, the hashes as arguments.
 * `FAEST.ParamSet.bavcReconstruct` — the verifier's reconstruction from an opening.
 -/
 
@@ -140,11 +142,11 @@ def ParamSet.bavcOpen (p : ParamSet) (vc : Bavc) (hidden : Array Nat) : Option B
     let total := p.tau * p.comBytes + p.tOpen * lb
     return some (out ++ ByteArray.mk (Array.replicate (total - out.size) 0))
 
-/-- The verifier's reconstruction from an opening: the commitment `h` and the seeds of the
-leaves (small tree by small tree; the hidden leaves' seeds are empty), or `none` if the opening
-has too few nodes or nonzero padding (`bavc_reconstruct`). -/
-def ParamSet.bavcReconstruct (p : ParamSet) (decom : ByteArray) (hidden : Array Nat)
-    (iv : ByteArray) : Option (ByteArray × Array ByteArray) := Id.run do
+/-- The verifier's keys of the GGM tree from an opening: the unmarked siblings of the hidden
+paths taken from the opening, then every unmarked inner node expanded; `none` if the opening has
+too few nodes or nonzero padding. The keys of the hidden paths stay empty. -/
+def ParamSet.bavcKeys (p : ParamSet) (decom : ByteArray) (hidden : Array Nat)
+    (iv : ByteArray) : Option (Array ByteArray) := Id.run do
   let lb := p.lambda / 8
   let n := 2 * p.leaves - 1
   -- mark the hidden leaves, then their ancestors; take the unmarked siblings from the opening
@@ -169,21 +171,41 @@ def ParamSet.bavcReconstruct (p : ParamSet) (decom : ByteArray) (hidden : Array 
     if !s[i]! then
       let out := p.prg keys[i]! iv i (2 * lb)
       keys := (keys.set! (2 * i + 1) (out.extract 0 lb)).set! (2 * i + 2) (out.extract lb (2 * lb))
-  let uhash := if p.em then ByteArray.empty else p.hash iv 0 (3 * p.lambda / 8)
-  let mut seeds : Array ByteArray := Array.mkEmpty p.leaves
-  let mut hs := ByteArray.empty
-  for i in [0:p.tau] do
-    let mut treeComs := ByteArray.empty
-    for j in [0:p.width i] do
-      let alpha := p.posInTree i j
-      if s[alpha]! then
-        seeds := seeds.push ByteArray.empty
-        treeComs := treeComs ++ decom.extract (i * p.comBytes) ((i + 1) * p.comBytes)
-      else
-        let (sd, com) := p.leafCommit keys[alpha]! iv uhash i
-        seeds := seeds.push sd
-        treeComs := treeComs ++ com
-    hs := hs ++ p.hash treeComs 1 (2 * lb)
-  return some (p.hash hs 1 (2 * lb), seeds)
+  return some keys
+
+/-- The commitments of the small tree `i` as the verifier hashes them: leaf `j`'s commitment
+from its key, the hidden leaf's from the opening. -/
+def ParamSet.treeComs (p : ParamSet) (decom : ByteArray) (hidden : Array Nat)
+    (keys : Array ByteArray) (iv uhash : ByteArray) (i : Nat) : ByteArray :=
+  ((List.range (p.width i)).map fun j =>
+    if j = hidden[i]! then decom.extract (i * p.comBytes) ((i + 1) * p.comBytes)
+    else (p.leafCommit keys[p.posInTree i j]! iv uhash i).2).foldl (· ++ ·) ByteArray.empty
+
+/-- The verifier's leaf seeds, small tree by small tree; the hidden leaves' seeds are empty. -/
+def ParamSet.treeSeeds (p : ParamSet) (hidden : Array Nat) (keys : Array ByteArray)
+    (iv uhash : ByteArray) : Array ByteArray :=
+  ((List.range p.tau).flatMap fun i => (List.range (p.width i)).map fun j =>
+    if j = hidden[i]! then ByteArray.empty
+    else (p.leafCommit keys[p.posInTree i j]! iv uhash i).1).toArray
+
+/-- The verifier's reconstruction from an opening with the hashes `H0` (the leaf hash's key
+`H0(iv)`) and `H1` (the commitments' hash) as functions: the commitment `h` and the seeds of
+the leaves (small tree by small tree; the hidden leaves' seeds are empty), or `none` if the
+opening has too few nodes or nonzero padding. -/
+def ParamSet.bavcReconstructWith (p : ParamSet) (hash0 hash1 : ByteArray → ByteArray)
+    (decom : ByteArray) (hidden : Array Nat) (iv : ByteArray) :
+    Option (ByteArray × Array ByteArray) :=
+  (p.bavcKeys decom hidden iv).map fun keys =>
+    let uhash := if p.em then ByteArray.empty else hash0 iv
+    (hash1 (((List.range p.tau).map fun i =>
+        hash1 (p.treeComs decom hidden keys iv uhash i)).foldl (· ++ ·) ByteArray.empty),
+      p.treeSeeds hidden keys iv uhash)
+
+/-- The verifier's reconstruction from an opening (`bavc_reconstruct`): `bavcReconstructWith`
+with `H0 = SHAKE(· ‖ 0)` to `3λ` bits and `H1 = SHAKE(· ‖ 1)` to `2λ` bits. -/
+def ParamSet.bavcReconstruct (p : ParamSet) (decom : ByteArray) (hidden : Array Nat)
+    (iv : ByteArray) : Option (ByteArray × Array ByteArray) :=
+  p.bavcReconstructWith (fun x => p.hash x 0 (3 * p.lambda / 8))
+    (fun x => p.hash x 1 (2 * (p.lambda / 8))) decom hidden iv
 
 end FAEST
