@@ -124,6 +124,13 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   helpers compute: `parity` is XOR-linear, bit `j` of `matMulTbl` is the parity of table row `j`
   on the input, `bits` lists the set bits, and `columnsOf` transposes. Not yet proved: the
   masks.
+* `VoleHashModel.lean`: `voleHash` runs Assay's Horner loop in five lanes at once (`hornerFold`), so
+  in `F_{2^λ}` output `r` is `sd_r · P(s_0) + P(s_{r+1}) + x_{ℓ'+r}` with `P` the polynomial of
+  the first `ℓ'` inputs, leading first: row `r` of Assay's `polyHash` (`elem_voleHash`). Assay's
+  `catchesNonzero_polyHash` then bounds the keys that send a nonzero input to zero by a
+  `(ℓ' - 1)/2^λ + 2^-4λ` share. The key read from `chall_1` has the 64-bit `s_4` in place of a
+  field element; the bound does not use `s_1, …, s_4`, so it holds for that key space too, once
+  the challenge bytes are mapped to it (not yet done).
 
 ## Verification
 
