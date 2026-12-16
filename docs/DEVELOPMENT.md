@@ -130,6 +130,13 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   `catchesNonzero_polyHash` then bounds the keys that send a nonzero input to zero by a
   `(ℓ' - 1)/2^λ + 2^-4λ` share. The key read from `chall_1` has the 64-bit `s_4` in place of a
   field element; the bound does not use `s_1, …, s_4`, so it holds for that key space too.
+* `VoleResponse.lean`: `voleReconstruct` is `bavcReconstruct` followed by `voleResponse`, the
+  verifier's rows and masks from the leaf seeds (a refactor, bytes unchanged). The verifier's
+  small VOLEs never read the hidden leaf's seed, so the response at a challenge depends only on
+  the seeds off the hidden leaves it names (`voleResponse_congr`): a full list of leaf seeds
+  commits to one response per challenge, and an opening that yields those seeds gives that
+  response (`voleReconstruct_eq_some`). This is the deterministic half of the spec's extractable
+  binding (Lemma 10.19); that an accepted opening yields the extracted seeds is the hash half.
 * `VoleHashChallenge.lean`: the challenge bytes are in bijection with `(sd, s_0)` in the field and
   the last bytes (`challengeKeyEquiv`, from Assay's `byteStringEquivFin` and `elem_bijective`),
   the key the hash reads is that decomposition (`voleHashKey_eq`), and so the bound holds over
