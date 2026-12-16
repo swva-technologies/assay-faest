@@ -175,4 +175,14 @@ example {p : ParamSet} {t : Crt.Tables} {iv chall3 decom c cMult : ByteArray}
         (r.qRows, r.qBar) = p.voleResponse t iv chall3 seeds' c cMult :=
   voleReconstruct_eq_some hr
 
+-- For a fixed IV and tree, few values of uhash make a leaf commitment ambiguous.
+open Classical in
+example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false) (iv : ByteArray) (i : ℕ) :
+    (Finset.univ.filter fun u : {b : ByteArray // b.size = 3 * (p.lambda / 8)} =>
+      ∃ r r' : {b : ByteArray // b.size = p.lambda / 8},
+        (p.leafCommit r.1 iv u.1 i).1 ≠ (p.leafCommit r'.1 iv u.1 i).1 ∧
+          (p.leafCommit r.1 iv u.1 i).2 = (p.leafCommit r'.1 iv u.1 i).2).card ≤
+      2 ^ (2 * p.lambda) :=
+  card_ambiguousUhash_le hp hem iv i
+
 end FAEST

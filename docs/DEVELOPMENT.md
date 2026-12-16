@@ -137,6 +137,13 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   commits to one response per challenge, and an opening that yields those seeds gives that
   response (`voleReconstruct_eq_some`). This is the deterministic half of the spec's extractable
   binding (Lemma 10.19); that an accepted opening yields the extracted seeds is the hash half.
+* `LeafCommitBinding.lean`: FAEST's leaf commitment is `uhash · seed + x` in `F_{2^{3λ}}`
+  (`leafCommit_eq`; the field is Assay's `field384`, `field576` or `field768`, proved
+  irreducible). Two keys with different seeds and one commitment fix `uhash`, so for a fixed IV
+  and tree at most `2^(2λ)` of the `2^(3λ)` values of `uhash` make a commitment ambiguous
+  (`card_ambiguousUhash_le`, from Assay's `card_affineHash_collision_le`): the counting behind
+  the spec's `Fail_uhash`. With `uhash = H0(iv)` a random oracle, that is a `2^-λ` chance per IV
+  and tree.
 * `VoleHashChallenge.lean`: the challenge bytes are in bijection with `(sd, s_0)` in the field and
   the last bytes (`challengeKeyEquiv`, from Assay's `byteStringEquivFin` and `elem_bijective`),
   the key the hash reads is that decomposition (`voleHashKey_eq`), and so the bound holds over
