@@ -151,4 +151,17 @@ example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modu
         2 ^ p.lambda * 2 ^ (8 * (3 * (p.lambda / 8) + 8))) :=
   catchesNonzero_voleHashChallenge hp N
 
+-- The points s_1, ..., s_4 are independent, and with their randomness the share is about 2^-4λ.
+example {p : ParamSet} (hp : p ∈ allParamSets) : Function.Injective p.restPoints :=
+  restPoints_injective hp
+
+example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modulus)]
+    [DecidableEq (AdjoinRoot p.field.modulus)] (N : ℕ) :
+    Assay.Vole.CatchesNonzero (AdjoinRoot p.field.modulus)
+      (fun c : p.Challenge => Assay.Vole.polyHash (N := N)
+        (fun q : Fin 4 → AdjoinRoot p.field.modulus => q) (p.voleHashKey c.1))
+      ((N - 1) * 2 ^ (4 * p.lambda) * (N - 1) ^ 4 +
+        2 ^ p.lambda * 2 ^ (8 * (3 * (p.lambda / 8) + 8))) :=
+  catchesNonzero_voleHashChallenge_points hp N
+
 end FAEST

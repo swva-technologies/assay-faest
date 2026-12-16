@@ -26,6 +26,9 @@ hash does over uniform `(sd, s_0)`, for each value of the remaining bytes.
 * `FAEST.catchesNonzero_voleHashChallenge` — over uniform challenge bytes, a nonzero input is
   sent to zero by at most `(ℓ' - 1) · 2^(4λ) · |R| + 2^λ · |R|` of the `2^(5λ) · |R|` challenges,
   `R` the strings of the last bytes.
+* `FAEST.restPoints_injective`, `FAEST.catchesNonzero_voleHashChallenge_points` — the points
+  `s_1, …, s_4` are independent, so the share is about `(ℓ' - 1)^5 · 2^-(4λ+64) + 2^-4λ`
+  (spec Lemma 4.6).
 -/
 
 @[expose] public section
@@ -189,6 +192,95 @@ theorem catchesNonzero_voleHashChallenge {p : ParamSet} (hp : p ∈ allParamSets
     rw [Fintype.card_congr (p.elemEquiv hp).symm, card_byteString, eight_mul_lambda_div hp]
   have h := Vole.catchesNonzero_comp_equiv (K := AdjoinRoot p.field.modulus)
     (Vole.catchesNonzero_polyHash (N := N) p.restPoints) (p.challengeKeyEquiv hp)
+  rw [hF, card_byteString, ← pow_mul, mul_comm p.lambda 4] at h
+  have hkey : (fun c : p.Challenge => Vole.polyHash (N := N)
+      (fun q : Fin 4 → AdjoinRoot p.field.modulus => q) (p.voleHashKey c.1)) =
+      fun c => Vole.polyHash (N := N) p.restPoints (p.challengeKeyEquiv hp c) := by
+    funext c
+    rw [voleHashKey_eq hp c]
+    rfl
+  rw [hkey]
+  convert h using 2
+
+/-- Byte strings of one length, at most `λ/8` bytes, read as the same field element are equal. -/
+theorem elem_ofLE_injective {p : ParamSet} (hp : p ∈ allParamSets) {b b' : ByteArray}
+    (hs : b.size = b'.size) (hb : b.size ≤ p.lambda / 8)
+    (h : p.field.elem (ofLE b) = p.field.elem (ofLE b')) : b = b' := by
+  -- Both values are below `2^λ`, where reading in the field is injective; then `toLE` inverts.
+  have hlt : ∀ c : ByteArray, c.size ≤ p.lambda / 8 → ofLE c < 2 ^ p.field.bits := fun c hc =>
+    (ofLE_lt c).trans_le (Nat.pow_le_pow_right (by norm_num) (by
+      rw [field_bits, ← eight_mul_lambda_div hp]; omega))
+  have := p.field.elem_inj (field_wellFormed hp) (hlt b hb) (hlt b' (hs ▸ hb)) h
+  rw [← toLE_ofLE b, ← toLE_ofLE b', this, hs]
+
+/-- `8 ≤ λ/8`: the last eight bytes fit in one field element. -/
+theorem eight_le_lambda_div {p : ParamSet} (hp : p ∈ allParamSets) : 8 ≤ p.lambda / 8 := by
+  rcases lambda_cases p hp with h | h | h <;> rw [h] <;> norm_num
+
+/-- **The points are independent**: different last bytes give different points `s_1, …, s_4`. -/
+theorem restPoints_injective {p : ParamSet} (hp : p ∈ allParamSets) :
+    Function.Injective p.restPoints := by
+  -- Each point determines its bytes (`elem_ofLE_injective`), and the four pieces cover the
+  -- string byte by byte.
+  intro r r' h
+  have hB := lambda_div_pos hp
+  have h8 := eight_le_lambda_div hp
+  have hr := r.2
+  have hr' := r'.2
+  have hpiece : ∀ j : ℕ, j < 3 →
+      r.1.extract (j * (p.lambda / 8)) ((j + 1) * (p.lambda / 8)) =
+        r'.1.extract (j * (p.lambda / 8)) ((j + 1) * (p.lambda / 8)) := by
+    intro j hj
+    have hj' := congrFun h ⟨j, by omega⟩
+    simp only [ParamSet.restPoints, hj, ↓reduceIte] at hj'
+    refine elem_ofLE_injective hp (by simp [hr, hr']) ?_ hj'
+    simp only [ByteArray.size_extract]; rw [Nat.succ_mul]; omega
+  have hlast : r.1.extract (3 * (p.lambda / 8)) (3 * (p.lambda / 8) + 8) =
+      r'.1.extract (3 * (p.lambda / 8)) (3 * (p.lambda / 8) + 8) := by
+    have hj' := congrFun h 3
+    simp only [ParamSet.restPoints] at hj'
+    refine elem_ofLE_injective hp (by simp [hr, hr']) ?_ (by simpa using hj')
+    simp only [ByteArray.size_extract]; omega
+  apply Subtype.ext
+  refine byteArray_ext_get! (by rw [hr, hr']) fun k hk => ?_
+  by_cases hk3 : k < 3 * (p.lambda / 8)
+  · -- Byte `k` lies in piece `k / (λ/8)`.
+    set j := k / (p.lambda / 8)
+    have hj : j < 3 := (Nat.div_lt_iff_lt_mul hB).mpr (by linarith)
+    have hle : j * (p.lambda / 8) ≤ k := Nat.div_mul_le_self k (p.lambda / 8)
+    have hik : j * (p.lambda / 8) + (k - j * (p.lambda / 8)) < (j + 1) * (p.lambda / 8) := by
+      have hlt : k < j * (p.lambda / 8) + p.lambda / 8 := Nat.lt_div_mul_add hB
+      rw [Nat.succ_mul]; omega
+    have h1 := byteArray_get!_extract r.1 hik
+    have h2 := byteArray_get!_extract r'.1 hik
+    rw [Nat.add_sub_cancel' hle] at h1 h2
+    rw [← h1, ← h2, hpiece j hj]
+  · -- Byte `k` lies in the last eight bytes.
+    have hik : 3 * (p.lambda / 8) + (k - 3 * (p.lambda / 8)) < 3 * (p.lambda / 8) + 8 := by
+      omega
+    have h1 := byteArray_get!_extract r.1 hik
+    have h2 := byteArray_get!_extract r'.1 hik
+    rw [Nat.add_sub_cancel' (by omega)] at h1 h2
+    rw [← h1, ← h2, hlast]
+
+/-- **The VOLE hash over uniform challenge bytes, with its points' randomness** (spec Lemma 4.6):
+for `N + 4` inputs, a nonzero input vector is sent to zero by at most
+`(N - 1) · 2^(4λ) · (N - 1)^4 + 2^λ · |R|` of the `2^(5λ) · |R|` challenges,
+`|R| = 2^(8 (3 · λ/8 + 8))`: about a `(N - 1)^5 · 2^-(4λ + 64) + 2^-(4λ)` share. -/
+theorem catchesNonzero_voleHashChallenge_points {p : ParamSet} (hp : p ∈ allParamSets)
+    [Fact (Irreducible p.field.modulus)] [DecidableEq (AdjoinRoot p.field.modulus)] (N : ℕ) :
+    Vole.CatchesNonzero (AdjoinRoot p.field.modulus)
+      (fun c : p.Challenge => Vole.polyHash (N := N) (fun q : Fin 4 → AdjoinRoot p.field.modulus => q)
+        (p.voleHashKey c.1))
+      ((N - 1) * 2 ^ (4 * p.lambda) * (N - 1) ^ 4 +
+        2 ^ p.lambda * 2 ^ (8 * (3 * (p.lambda / 8) + 8))) := by
+  -- As `catchesNonzero_voleHashChallenge`, with Assay's bound for injective points.
+  let : Fintype (AdjoinRoot p.field.modulus) := Fintype.ofEquiv _ (p.elemEquiv hp)
+  have hF : Fintype.card (AdjoinRoot p.field.modulus) = 2 ^ p.lambda := by
+    rw [Fintype.card_congr (p.elemEquiv hp).symm, card_byteString, eight_mul_lambda_div hp]
+  have h := Vole.catchesNonzero_comp_equiv (K := AdjoinRoot p.field.modulus)
+    (Vole.catchesNonzero_polyHash_of_injective (N := N) (restPoints_injective hp))
+    (p.challengeKeyEquiv hp)
   rw [hF, card_byteString, ← pow_mul, mul_comm p.lambda 4] at h
   have hkey : (fun c : p.Challenge => Vole.polyHash (N := N)
       (fun q : Fin 4 → AdjoinRoot p.field.modulus => q) (p.voleHashKey c.1)) =
