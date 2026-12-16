@@ -133,7 +133,11 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
 * `VoleHashChallenge.lean`: the challenge bytes are in bijection with `(sd, s_0)` in the field and
   the last bytes (`challengeKeyEquiv`, from Assay's `byteStringEquivFin` and `elem_bijective`),
   the key the hash reads is that decomposition (`voleHashKey_eq`), and so the bound holds over
-  uniform challenge bytes (`catchesNonzero_voleHashChallenge`).
+  uniform challenge bytes (`catchesNonzero_voleHashChallenge`). The points are independent
+  (`restPoints_injective`: each of `s_1, s_2, s_3` and the 64-bit `s_4` fits in `λ` bits, where
+  reading in the field is injective), so Assay's `catchesNonzero_polyHash_of_injective` gives the
+  spec's Lemma 4.6 share, about `(ℓ' - 1)^5 · 2^-(4λ+64) + 2^-4λ`
+  (`catchesNonzero_voleHashChallenge_points`).
 
 ## Verification
 
