@@ -91,4 +91,98 @@ example (p : ParamSet) (hp : p ∈ allParamSets) (b : Nat) (hb : b < 256) :
     p.field.elem (p.byteCombineSq (byteBits b)) = p.field.elem (p.byteCombineBits b) ^ 2 :=
   elem_byteCombineSq hp hb
 
+example (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArray) (i : ℕ)
+    (hs : seeds.size = 2 ^ p.depth i) :
+    Assay.Vole.natBits (p.convertToVole iv seeds i).1 =
+        Assay.Vole.voleU (fun x : Fin (2 ^ p.depth i) => leafString p iv seeds i x) ∧
+      (p.convertToVole iv seeds i).2.size = p.depth i ∧
+      ∀ j : Fin (p.depth i), Assay.Vole.natBits (p.convertToVole iv seeds i).2[(j : ℕ)]! =
+        Assay.Vole.voleV (Assay.Vole.leafLabel _)
+          (fun x : Fin (2 ^ p.depth i) => leafString p iv seeds i x) j :=
+  convertToVole_prover p iv seeds i hs
+
+example (p : ParamSet) (iv : ByteArray) (pseeds vseeds : Array ByteArray) (chall3 c : ByteArray)
+    (i : ℕ) (hi : i < p.tau) (hs : ∀ t < p.tau, p.leafOffset t + p.width t ≤ pseeds.size)
+    (hseeds : ∀ x < 2 ^ p.depth i, x ≠ (p.decodeChallenge chall3)[i]! →
+      vseeds[p.leafOffset i + x]! = pseeds[p.leafOffset i + x]!)
+    (d : ℕ) (hd : d < p.depth i) :
+    Assay.Vole.natBits
+        (p.verifierRows iv vseeds (p.decodeChallenge chall3) c)[∑ t ∈ Finset.range i, p.depth t + d]! =
+      Assay.Vole.natBits (p.smallVoles iv pseeds).2[∑ t ∈ Finset.range i, p.depth t + d]! +
+        Assay.Vole.bitZ ((bitsOf chall3).testBit (∑ t ∈ Finset.range i, p.depth t + d)) •
+          (Assay.Vole.natBits (p.smallVoles iv pseeds).1[i]! +
+            Assay.Vole.natBits (if i = 0 then 0
+              else bitsOf (c.extract ((i - 1) * (p.ell / 8)) (i * (p.ell / 8))))) :=
+  verifierRows_decodeChallenge p iv pseeds vseeds chall3 c i hi hs hseeds d hd
+
+example (p : ParamSet) (hp : p ∈ allParamSets) (t : Crt.Tables) (iv : ByteArray)
+    (pseeds vseeds : Array ByteArray) (chall3 c : ByteArray)
+    (hs : ∀ t < p.tau, p.leafOffset t + p.width t ≤ pseeds.size)
+    (hseeds : ∀ i < p.tau, ∀ x < 2 ^ p.depth i, x ≠ (p.decodeChallenge chall3)[i]! →
+      vseeds[p.leafOffset i + x]! = pseeds[p.leafOffset i + x]!)
+    (hcons : ∀ i < p.tau, ∀ x < p.ell,
+      ((p.smallVoles iv pseeds).1[i]! ^^^ (if i = 0 then 0
+        else bitsOf (c.extract ((i - 1) * (p.ell / 8)) (i * (p.ell / 8))))).testBit x =
+        (p.smallVoles iv pseeds).1[0]!.testBit x)
+    (x : ℕ) (hx : x < p.ell) :
+    (p.liftColumns t (columnsOf (p.verifierRows iv vseeds (p.decodeChallenge chall3) c)
+        p.ellHat))[x]! =
+      (p.liftColumns t (columnsOf (p.smallVoles iv pseeds).2 p.ellHat))[x]! ^^^
+        (if (p.smallVoles iv pseeds).1[0]!.testBit x then
+          matMulTbl t.wCrt (slice (bitsOf chall3) 0 (p.lambda - p.wGrind))
+            (p.lambda - p.wGrind) else 0) :=
+  liftColumns_verifierRows p hp t iv pseeds vseeds chall3 c hs hseeds hcons x hx
+
+-- The VOLE hash is Assay's polynomial-evaluation hash, element by element.
+example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modulus)]
+    (sd : ByteArray) {xs : Array Nat} {N : ℕ} (hN : 1 ≤ N) (hxs : xs.size = N + 4) (r : Fin 4) :
+    p.field.elem (p.voleHash sd xs)[(r : ℕ)]! =
+      Assay.Vole.hashF (Assay.Vole.polyHash (fun q : Fin 4 → AdjoinRoot p.field.modulus => q)
+        (p.voleHashKey sd)) (fun i : Fin (N + 4) => p.field.elem xs[(i : ℕ)]!) r :=
+  elem_voleHash hp sd hN hxs r
+
+-- Over uniform challenge bytes, the VOLE hash sends a nonzero input to zero for few challenges.
+example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modulus)]
+    [DecidableEq (AdjoinRoot p.field.modulus)] (N : ℕ) :
+    Assay.Vole.CatchesNonzero (AdjoinRoot p.field.modulus)
+      (fun c : p.Challenge => Assay.Vole.polyHash (N := N)
+        (fun q : Fin 4 → AdjoinRoot p.field.modulus => q) (p.voleHashKey c.1))
+      ((N - 1) * 2 ^ (4 * p.lambda) * 2 ^ (8 * (3 * (p.lambda / 8) + 8)) +
+        2 ^ p.lambda * 2 ^ (8 * (3 * (p.lambda / 8) + 8))) :=
+  catchesNonzero_voleHashChallenge hp N
+
+-- The points s_1, ..., s_4 are independent, and with their randomness the share is about 2^-4λ.
+example {p : ParamSet} (hp : p ∈ allParamSets) : Function.Injective p.restPoints :=
+  restPoints_injective hp
+
+example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modulus)]
+    [DecidableEq (AdjoinRoot p.field.modulus)] (N : ℕ) :
+    Assay.Vole.CatchesNonzero (AdjoinRoot p.field.modulus)
+      (fun c : p.Challenge => Assay.Vole.polyHash (N := N)
+        (fun q : Fin 4 → AdjoinRoot p.field.modulus => q) (p.voleHashKey c.1))
+      ((N - 1) * 2 ^ (4 * p.lambda) * (N - 1) ^ 4 +
+        2 ^ p.lambda * 2 ^ (8 * (3 * (p.lambda / 8) + 8))) :=
+  catchesNonzero_voleHashChallenge_points hp N
+
+-- The verifier's VOLE is the response that the seeds off the hidden leaves commit to.
+example {p : ParamSet} {t : Crt.Tables} {iv chall3 decom c cMult : ByteArray}
+    {r : VoleReconstruction} (hr : p.voleReconstruct t iv chall3 decom c cMult = some r) :
+    ∃ seeds, p.bavcReconstruct decom (p.decodeChallenge chall3) iv = some (r.h, seeds) ∧
+      r.delta = matMulTbl t.wCrt (slice (bitsOf chall3) 0 (p.lambda - p.wGrind)) p.lambda ∧
+      ∀ seeds' : Array ByteArray,
+        (∀ i < p.tau, ∀ x < 2 ^ p.depth i, x ≠ (p.decodeChallenge chall3)[i]! →
+          seeds[p.leafOffset i + x]! = seeds'[p.leafOffset i + x]!) →
+        (r.qRows, r.qBar) = p.voleResponse t iv chall3 seeds' c cMult :=
+  voleReconstruct_eq_some hr
+
+-- For a fixed IV and tree, few values of uhash make a leaf commitment ambiguous.
+open Classical in
+example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false) (iv : ByteArray) (i : ℕ) :
+    (Finset.univ.filter fun u : {b : ByteArray // b.size = 3 * (p.lambda / 8)} =>
+      ∃ r r' : {b : ByteArray // b.size = p.lambda / 8},
+        (p.leafCommit r.1 iv u.1 i).1 ≠ (p.leafCommit r'.1 iv u.1 i).1 ∧
+          (p.leafCommit r.1 iv u.1 i).2 = (p.leafCommit r'.1 iv u.1 i).2).card ≤
+      2 ^ (2 * p.lambda) :=
+  card_ambiguousUhash_le hp hem iv i
+
 end FAEST

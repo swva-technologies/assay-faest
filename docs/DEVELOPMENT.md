@@ -106,6 +106,52 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   checked by the kernel). The wide fields `F_{2^{3λ}}` of the leaf commitments are not
   identified: no proof uses them. In module files the kernel cannot unfold core's
   `Array.range`, so `byteBits` is written as a literal array.
+* `VoleModel.lean`: the reference's `convert_to_vole` halves its leaf strings level by level;
+  after `j` levels entry `idx` is the sum of the block of `2^j` leaves from `2^j · idx`
+  (`Assay.Vole.blockSum_succ`), so row `v_j` is the sum of the leaves whose bit `j` is set,
+  Assay's `voleV` with leaf `x` labelled by the bits of `x`. The verifier relabels the leaves by
+  `x ↦ x ⊕ δ` and zeroes the hidden one, which gives Assay's `voleQ`
+  (`Assay.Vole.voleV_xorPerm`). Bit strings are numbers with XOR, read as vectors over `ZMod 2`
+  by `Assay.Vole.natBits`. Over all trees (`smallVoles`, `verifierRows`, extracted from
+  `voleCommit` and `voleReconstruct` with the bytes unchanged), the verifier's row `d` of tree
+  `i` is the prover's plus `u_i + c_i` where bit `Σ_{t<i} depth t + d` of `chall_3` is set,
+  provided the verifier holds the prover's seeds off the hidden leaves. With consistent
+  corrections (`u_i + c_i = u_0` on the first `ℓ` bits) column `x` of `Q` is column `x` of `V`
+  plus `Δ'` where bit `x` of `u_0` is set, and after the CRT lift plus `W_CRT Δ'`. The reference
+  lifts the columns to `λ - w_grind` bits only (`vole.c`), while `Δ = W_CRT Δ'` has `λ`; the
+  derived `W_CRT` has zero rows above `λ - w_grind` for every parameter set (checked by
+  evaluation, not yet a theorem), so the two agree. `WordBits.lean` proves what the word-level
+  helpers compute: `parity` is XOR-linear, bit `j` of `matMulTbl` is the parity of table row `j`
+  on the input, `bits` lists the set bits, and `columnsOf` transposes. Not yet proved: the
+  masks.
+* `VoleHashModel.lean`: `voleHash` runs Assay's Horner loop in five lanes at once (`hornerFold`), so
+  in `F_{2^λ}` output `r` is `sd_r · P(s_0) + P(s_{r+1}) + x_{ℓ'+r}` with `P` the polynomial of
+  the first `ℓ'` inputs, leading first: row `r` of Assay's `polyHash` (`elem_voleHash`). Assay's
+  `catchesNonzero_polyHash` then bounds the keys that send a nonzero input to zero by a
+  `(ℓ' - 1)/2^λ + 2^-4λ` share. The key read from `chall_1` has the 64-bit `s_4` in place of a
+  field element; the bound does not use `s_1, …, s_4`, so it holds for that key space too.
+* `VoleResponse.lean`: `voleReconstruct` is `bavcReconstruct` followed by `voleResponse`, the
+  verifier's rows and masks from the leaf seeds (a refactor, bytes unchanged). The verifier's
+  small VOLEs never read the hidden leaf's seed, so the response at a challenge depends only on
+  the seeds off the hidden leaves it names (`voleResponse_congr`): a full list of leaf seeds
+  commits to one response per challenge, and an opening that yields those seeds gives that
+  response (`voleReconstruct_eq_some`). This is the deterministic half of the spec's extractable
+  binding (Lemma 10.19); that an accepted opening yields the extracted seeds is the hash half.
+* `LeafCommitBinding.lean`: FAEST's leaf commitment is `uhash · seed + x` in `F_{2^{3λ}}`
+  (`leafCommit_eq`; the field is Assay's `field384`, `field576` or `field768`, proved
+  irreducible). Two keys with different seeds and one commitment fix `uhash`, so for a fixed IV
+  and tree at most `2^(2λ)` of the `2^(3λ)` values of `uhash` make a commitment ambiguous
+  (`card_ambiguousUhash_le`, from Assay's `card_affineHash_collision_le`): the counting behind
+  the spec's `Fail_uhash`. With `uhash = H0(iv)` a random oracle, that is a `2^-λ` chance per IV
+  and tree.
+* `VoleHashChallenge.lean`: the challenge bytes are in bijection with `(sd, s_0)` in the field and
+  the last bytes (`challengeKeyEquiv`, from Assay's `byteStringEquivFin` and `elem_bijective`),
+  the key the hash reads is that decomposition (`voleHashKey_eq`), and so the bound holds over
+  uniform challenge bytes (`catchesNonzero_voleHashChallenge`). The points are independent
+  (`restPoints_injective`: each of `s_1, s_2, s_3` and the 64-bit `s_4` fits in `λ` bits, where
+  reading in the field is injective), so Assay's `catchesNonzero_polyHash_of_injective` gives the
+  spec's Lemma 4.6 share, about `(ℓ' - 1)^5 · 2^-(4λ+64) + 2^-4λ`
+  (`catchesNonzero_voleHashChallenge_points`).
 
 ## Verification
 
@@ -136,6 +182,22 @@ opening, the next counter) run in CI on `faest_128f` and `faest_em_128f`, the fa
 and were run locally on the first test of every set. It runs `lake exe crt_tables` first. All 1,200 signed
 messages and all 1,200 verifications were checked locally (in parallel chunks with `KAT_FILES`, `KAT_FIRST` and
 `KAT_SIGN_TESTS`, about 2 h on four cores).
+
+## Differential tests
+
+`lake exe diff` (`scripts/Differential.lean`) compares the model with the reference
+implementation itself on fresh inputs, through Assay's differential runner
+(`Assay.Kat.Differential`). Each case draws a new seed and a message of 0 bytes, of up to 64
+bytes or of up to `DIFF_MAX_MLEN` bytes. Keys and signed messages must be byte-equal, and
+verification must give the reference's verdict on the honest signature, on the rejection
+cases and on random modifications of the signature, the message and the public key.
+`scripts/build_reference.sh` unpacks the reference from the same NIST package as the KATs
+and builds Assay's driver of the NIST API with each parameter set's sources and NIST
+generator, under AddressSanitizer and UBSan. UBSan's alignment check is off, because the
+Keccak code (XKCP's `opt64`) deliberately loads 64-bit lanes from unaligned addresses, which
+x86-64 allows. CI runs two cases of `faest_128f` and `faest_em_128f`. Locally, one case of each
+of the twelve sets, with four random modifications, agreed: keys, signatures and 256 verdicts,
+with no sanitizer report (about 40 minutes on one core).
 
 ## Specification quirks
 

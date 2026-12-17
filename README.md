@@ -19,7 +19,8 @@ version: recorded in [`docs/PLAN.md`](docs/PLAN.md).
 | Key generation, signing, verification | all three done (Tested) |
 | CRT multiplication tables | derived in Lean; all eight sets equal the reference's headers (Tested: `lake exe crt_tables`, not a theorem) |
 | Known-answer tests | all 1,200 key pairs and signed messages match, all 1,200 signatures verify, rejection cases are refused (Tested) |
-| Correctness and security theorems | under way: the fields are `GaloisField 2 λ`, and the byte embedding is a field homomorphism (Proved) |
+| Differential tests | on fresh random inputs the model and the reference implementation (built under AddressSanitizer and UBSan) produce the same keys and signed messages and the same verdicts on honest and modified signatures, for all twelve sets (Tested: `lake exe diff`) |
+| Correctness and security theorems | under way: the fields are `GaloisField 2 λ`, and the byte embedding is a field homomorphism; the small VOLEs are Assay's VOLE, and the verifier's VOLE is `Q = V + u · W_CRT Δ'` given the prover's seeds and consistent corrections; the VOLE hash is, element by element, Assay's polynomial-evaluation hash (Proved); over uniform challenge bytes that hash sends a nonzero input to zero for at most a `(ℓ' - 1)/2^λ + 2^-4λ` share of them (Proved). Not yet proved: the masks, the QuickSilver check and the Fiat–Shamir bounds |
 
 Each theorem's status (Proved, Proved under assumption, Statement only, Tested) is in
 [`docs/API_SURFACE.md`](docs/API_SURFACE.md); cite results only with it.
@@ -36,9 +37,12 @@ lake exe crt_tables             # the derived CRT tables against the reference's
 lake exe kat                    # known-answer tests (KAT_KEYGEN_TESTS, KAT_SIGN_TESTS,
                                 #   KAT_VERIFY_TESTS, KAT_REJECT_TESTS, KAT_FIRST,
                                 #   KAT_FILES=<name>,...)
+./scripts/build_reference.sh    # the reference, under ASan and UBSan, into .lake/reference/
+lake exe diff                   # differential tests against it on fresh inputs
 ```
 
 CI runs Assay's shared gates (`assay-gates.yml`) at the Assay commit pinned in
 `lakefile.lean`: the build without warnings, no `sorry`, no `axiom` declarations, manifest
 drift, hypothesis consumption, the axiom audit, the headline statement freeze, the naming
-rule, the CRT table check and the known-answer tests.
+rule, the CRT table check, the known-answer tests and the differential tests against the
+reference.
