@@ -9,6 +9,7 @@ module
 public import FAEST.SboxAlgebra
 public import FAEST.Witness
 public import FAEST.Prover
+import Mathlib.Data.LawfulXor.Basic
 
 /-!
 # The encryption constraints are AES rounds
@@ -300,7 +301,7 @@ theorem val_bitwiseMixColumns {a : Wires} {A : Array UInt8} (ha : a.val = bytesB
   all_goals
     simp only [Nat.zero_add, Nat.reduceAdd, Nat.reduceMod, Nat.add_zero, Nat.zero_xor]
     ac_nf
-    simp only [nat_xor_xor_cancel_left, Nat.xor_self, Nat.xor_zero]
+    simp only [xor_cancel_left, Nat.xor_self, Nat.xor_zero]
 
 /-! ## One round pair's constraints -/
 
