@@ -12,7 +12,11 @@ public import FAEST.FieldAlgebra
 /-!
 # The prover's polynomials
 
-scratch
+The prover represents polynomials in `Δ` as coefficient arrays (`Poly`). This file gives their
+meaning as `Polynomial`s over the field (`Poly.toPolynomial`): addition, scaling, shifting and
+multiplication commute with it, and `Poly.Top F e p v` (degree at most `e`, top coefficient the
+embedded `v`) is closed under those operations. The conjugates of a byte and the products of the
+S-box and MixColumns computations then have known top coefficients.
 -/
 
 @[expose] public section
@@ -25,6 +29,7 @@ open Assay Assay.BinaryField Polynomial
 noncomputable def Poly.toPolynomial (F : BinaryField) (a : Poly) : (AdjoinRoot F.modulus)[X] :=
   ∑ i ∈ Finset.range a.size, C (F.elem a[i]!) * X ^ i
 
+/-- Coefficient `k` of a coefficient array's polynomial is the embedded entry `k`. -/
 theorem Poly.coeff_toPolynomial (F : BinaryField) (a : Poly) (k : ℕ) :
     (a.toPolynomial F).coeff k = F.elem (a.getD k 0) := by
   simp only [Poly.toPolynomial, finsetSum_coeff, coeff_C_mul, coeff_X_pow, mul_ite, mul_one,
@@ -33,6 +38,7 @@ theorem Poly.coeff_toPolynomial (F : BinaryField) (a : Poly) (k : ℕ) :
   · simp [hk, getElem!_pos]
   · simp [BinaryField.elem_zero]
 
+/-- `Poly.add` is addition of polynomials. -/
 theorem Poly.toPolynomial_add (F : BinaryField) (a b : Poly) :
     (a.add b).toPolynomial F = a.toPolynomial F + b.toPolynomial F := by
   ext k
@@ -44,6 +50,7 @@ theorem Poly.toPolynomial_add (F : BinaryField) (a b : Poly) :
     simp [Array.getD, hk, ha, hb, BinaryField.elem_zero]
 
 
+/-- `Poly.scale` is multiplication by the embedded constant. -/
 theorem Poly.toPolynomial_scale {F : BinaryField} (hF : F.WellFormed) (c : ℕ) (a : Poly) :
     (Poly.scale F c a).toPolynomial F = C (F.elem c) * a.toPolynomial F := by
   ext k
@@ -52,6 +59,7 @@ theorem Poly.toPolynomial_scale {F : BinaryField} (hF : F.WellFormed) (c : ℕ) 
   · simp [Array.getD, hk, F.elem_mul hF]
   · simp [Array.getD, hk, BinaryField.elem_zero]
 
+/-- Entry `n` of a shifted array. -/
 theorem Poly.getD_shift (k : ℕ) (a : Poly) (n : ℕ) :
     (Poly.shift k a).getD n 0 = if n < k then 0 else a.getD (n - k) 0 := by
   simp only [Poly.shift, Array.getD_eq_getD_getElem?, Array.getElem?_append, Array.size_replicate]
@@ -59,6 +67,7 @@ theorem Poly.getD_shift (k : ℕ) (a : Poly) (n : ℕ) :
   · simp [h]
   · rfl
 
+/-- `Poly.shift k` is multiplication by `X ^ k`. -/
 theorem Poly.toPolynomial_shift (F : BinaryField) (k : ℕ) (a : Poly) :
     (Poly.shift k a).toPolynomial F = X ^ k * a.toPolynomial F := by
   ext n
@@ -70,9 +79,11 @@ theorem Poly.toPolynomial_shift (F : BinaryField) (k : ℕ) (a : Poly) :
   · omega
 
 
+/-- The empty array is the zero polynomial. -/
 theorem Poly.toPolynomial_empty (F : BinaryField) : Poly.toPolynomial F #[] = 0 := by
   simp [Poly.toPolynomial]
 
+/-- Entry `n` after XOR-ing `v` into entry `m`. -/
 theorem Poly.getD_modify (out : Poly) (m v n : ℕ) :
     (out.modify m (· ^^^ v)).getD n 0 =
       if n = m ∧ m < out.size then out.getD n 0 ^^^ v else out.getD n 0 := by
@@ -84,6 +95,7 @@ theorem Poly.getD_modify (out : Poly) (m v n : ℕ) :
   · simp [Array.getElem?_eq_none (Nat.le_of_not_lt h)]
     omega
 
+/-- XOR-ing `v` into entry `m` adds `v X^m`. -/
 theorem Poly.toPolynomial_modify (F : BinaryField) (out : Poly) {m : ℕ} (hm : m < out.size)
     (v : ℕ) :
     Poly.toPolynomial F (out.modify m (· ^^^ v)) = Poly.toPolynomial F out + C (F.elem v) * X ^ m := by
@@ -94,6 +106,7 @@ theorem Poly.toPolynomial_modify (F : BinaryField) (out : Poly) {m : ℕ} (hm : 
   · subst hn; simp [hm, BinaryField.elem_xor]
   · simp [hn]
 
+/-- The inner loop of `Poly.mul`: it adds `a_i b_j X^{i+j}` for each `j < n`. -/
 theorem Poly.mul_inner (F : BinaryField) (a b : Poly) (i : ℕ) :
     ∀ (n : ℕ) (out : Poly), (∀ j < n, i + j < out.size) →
       ((List.range' 0 n).foldl (fun o j => o.modify (i + j) (· ^^^ F.mul a[i]! b[j]!)) out).size
@@ -111,6 +124,8 @@ theorem Poly.mul_inner (F : BinaryField) (a b : Poly) (i : ℕ) :
     simp
 
 
+/-- The outer loop of `Poly.mul`: after `m` rows it holds the product of the first `m`
+coefficients of `a` with `b`. -/
 theorem Poly.mul_outer (F : BinaryField) (a b : Poly) (hb : 0 < b.size) :
     ∀ (m : ℕ) (out : Poly), m ≤ a.size → out.size = a.size + b.size - 1 →
       ((List.range' 0 m).foldl (fun o i => (List.range' 0 b.size).foldl
@@ -129,6 +144,7 @@ theorem Poly.mul_outer (F : BinaryField) (a b : Poly) (hb : 0 < b.size) :
     rw [hp', hp, Finset.sum_range_succ, add_assoc]
     simp
 
+/-- An array of zeros is the zero polynomial. -/
 theorem Poly.toPolynomial_replicate (F : BinaryField) (n : ℕ) :
     Poly.toPolynomial F (Array.replicate n 0) = 0 := by
   ext k
@@ -139,6 +155,7 @@ theorem Poly.toPolynomial_replicate (F : BinaryField) (n : ℕ) :
 /-- `pure` in `Id` is the value. -/
 theorem id_pure_eq {α : Type} (x : α) : (pure x : Id α) = x := rfl
 
+/-- **`Poly.mul` is multiplication of polynomials.** -/
 theorem Poly.toPolynomial_mul {F : BinaryField} (hF : F.WellFormed) (a b : Poly) :
     Poly.toPolynomial F (Poly.mul F a b) = Poly.toPolynomial F a * Poly.toPolynomial F b := by
   -- The double loop adds `a_i b_j X^(i+j)` to a zero array for every pair `(i, j)`.
@@ -164,12 +181,15 @@ polynomial of a constraint term of degree `e` whose value on the witness is `v`.
 def Poly.Top (F : BinaryField) (e : ℕ) (p : Poly) (v : ℕ) : Prop :=
   (Poly.toPolynomial F p).natDegree ≤ e ∧ (Poly.toPolynomial F p).coeff e = F.elem v
 
+/-- `Poly.Top` is closed under addition, with the XOR of the top values. -/
 theorem Poly.Top.add {F : BinaryField} {e : ℕ} {p q : Poly} {v w : ℕ} (hp : p.Top F e v)
     (hq : q.Top F e w) : (p.add q).Top F e (v ^^^ w) := by
   refine ⟨?_, ?_⟩
   · rw [Poly.toPolynomial_add]; exact natDegree_add_le_of_degree_le hp.1 hq.1
   · rw [Poly.toPolynomial_add, coeff_add, hp.2, hq.2, BinaryField.elem_xor]
 
+/-- `Poly.Top` is closed under multiplication, with the product of the top values and the sum of
+the degrees. -/
 theorem Poly.Top.mul {F : BinaryField} (hF : F.WellFormed) {e f : ℕ} {p q : Poly} {v w : ℕ}
     (hp : p.Top F e v) (hq : q.Top F f w) : (Poly.mul F p q).Top F (e + f) (F.mul v w) := by
   refine ⟨?_, ?_⟩
@@ -177,12 +197,14 @@ theorem Poly.Top.mul {F : BinaryField} (hF : F.WellFormed) {e f : ℕ} {p q : Po
   · rw [Poly.toPolynomial_mul hF, coeff_mul_add_eq_of_natDegree_le hp.1 hq.1, hp.2, hq.2,
       F.elem_mul hF]
 
+/-- `Poly.Top` is closed under scaling by a constant. -/
 theorem Poly.Top.scale {F : BinaryField} (hF : F.WellFormed) {e : ℕ} {p : Poly} {v : ℕ}
     (c : ℕ) (hp : p.Top F e v) : (Poly.scale F c p).Top F e (F.mul c v) := by
   refine ⟨?_, ?_⟩
   · rw [Poly.toPolynomial_scale hF]; exact (natDegree_C_mul_le _ _).trans hp.1
   · rw [Poly.toPolynomial_scale hF, coeff_C_mul, hp.2, F.elem_mul hF]
 
+/-- `Poly.Top` is closed under shifting, which raises the degree. -/
 theorem Poly.Top.shift {F : BinaryField} {e : ℕ} {p : Poly} {v : ℕ} (k : ℕ) (hp : p.Top F e v) :
     (Poly.shift k p).Top F (k + e) v := by
   refine ⟨?_, ?_⟩
@@ -192,6 +214,7 @@ theorem Poly.Top.shift {F : BinaryField} {e : ℕ} {p : Poly} {v : ℕ} (k : ℕ
       hp.2]
 
 
+/-- A pair `[t, v]` (tag and bit) has degree one and top value `v`. -/
 theorem Poly.top_pair (F : BinaryField) (t v : ℕ) : Poly.Top F 1 #[t, v] v := by
   have h : Poly.toPolynomial F #[t, v] = C (F.elem t) + C (F.elem v) * X := by
     simp [Poly.toPolynomial, Finset.sum_range_succ]
@@ -202,6 +225,7 @@ theorem Poly.top_pair (F : BinaryField) (t v : ℕ) : Poly.Top F 1 #[t, v] v := 
 /-- The values of the conjugates `x, x^2, …, x^{128}` of `v`. -/
 def conjValue (F : BinaryField) (v : ℕ) (i : ℕ) : ℕ := (fun x => F.mul x x)^[i] v
 
+/-- The loop of `conjugates`: each step squares the bits and records the next conjugate. -/
 theorem conjugates_loop (ctx : ProverCtx) :
     ∀ (n : ℕ) (tags : Array ℕ) (v : ℕ) (out : Array Poly),
       (List.range' 0 n).foldl (fun (s : Array ℕ × ℕ × Array Poly) _ =>
@@ -230,6 +254,7 @@ theorem conjugates_eq (ctx : ProverCtx) (w : Wires) (j : ℕ) :
   simp
 
 
+/-- Conjugate `i` of a byte has degree one and top value the `i`-th conjugate of its embedding. -/
 theorem top_conjugates (ctx : ProverCtx) (w : Wires) (j : ℕ) {i : ℕ} (hi : i < 8) :
     Poly.Top ctx.F 1 (ctx.conjugates w j)[i]!
       (conjValue ctx.F (ctx.bc (w.val.extract (8 * j) (8 * j + 8))) i) := by
@@ -241,10 +266,12 @@ theorem top_conjugates (ctx : ProverCtx) (w : Wires) (j : ℕ) {i : ℕ} (hi : i
   exact Poly.top_pair _ _ _
 
 
+/-- Entry `k` of `(range n).map f` is `f k`. -/
 theorem getElem!_map_range {α : Type} [Inhabited α] (f : ℕ → α) {n k : ℕ} (hk : k < n) :
     ((Array.range n).map f)[k]! = f k := by
   rw [getElem!_pos _ k (by simpa using hk), Array.getElem_map, Array.getElem_range]
 
+/-- A constant has degree zero and top value itself. -/
 theorem Poly.top_const (F : BinaryField) (c : ℕ) : Poly.Top F 0 #[c] c := by
   have h : Poly.toPolynomial F #[c] = C (F.elem c) := by simp [Poly.toPolynomial]
   exact ⟨by rw [h]; simp, by rw [h]; simp⟩
@@ -293,6 +320,8 @@ theorem top_sbox (ctx : ProverCtx) (hF : ctx.F.WellFormed) (w : Wires) (j : ℕ)
 def invSboxValue (F : BinaryField) (y : ℕ → ℕ) : ℕ :=
   (List.range' 2 6).foldl (fun b i => F.mul b (y i)) (y 1)
 
+/-- A fold of products of degree-one polynomials has the sum of the degrees and the product of the
+top values. -/
 theorem top_foldl_mul {F : BinaryField} (hF : F.WellFormed) (ys : ℕ → Poly) (yv : ℕ → ℕ)
     (hy : ∀ i, 1 ≤ i → i < 8 → Poly.Top F 1 (ys i) (yv i)) :
     ∀ (n : ℕ) (b : Poly) (bv e : ℕ), 2 + n ≤ 8 → Poly.Top F e b bv →

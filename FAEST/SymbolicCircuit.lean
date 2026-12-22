@@ -13,7 +13,12 @@ public import Assay.Vole.QuickSilver
 /-!
 # The constraint system as multivariate polynomials
 
-scratch
+The executable constraints are polynomials in `Δ` whose coefficients come from the witness's VOLE
+tags and bits. This file runs the same circuit on multivariate polynomials in the witness's bits
+and shows, relation by relation (`GRel`, `LRel`, `WRel`, `PRel`, `CRel`), that each executable
+constraint is QuickSilver's check polynomial (`Assay.Vole.checkPoly`) of a polynomial of degree at
+most 2 or 7 in the bits. The result is `constraintPolys`, the one-way function's constraint
+polynomials, and `toPolynomial_owfConstraintList`.
 -/
 
 @[expose] public section
@@ -145,42 +150,52 @@ def LRel (t v : ℕ) (ℓ : MvPolynomial σ (AdjoinRoot F.modulus)) : Prop :=
 
 variable {F T V}
 
+/-- `GRel` is closed under addition. -/
 theorem GRel.add {t v t' v' : AdjoinRoot F.modulus} {ℓ ℓ' : MvPolynomial σ (AdjoinRoot F.modulus)}
     (h : GRel F T V t v ℓ) (h' : GRel F T V t' v' ℓ') : GRel F T V (t + t') (v + v') (ℓ + ℓ') :=
   ⟨(MvPolynomial.totalDegree_add _ _).trans (max_le h.1 h'.1), by
     rw [Vole.checkPoly_add, h.2, h'.2]; simp only [line, map_add]; ring⟩
 
+/-- `GRel` holds at zero. -/
 theorem GRel.zero : GRel F T V 0 0 (0 : MvPolynomial σ (AdjoinRoot F.modulus)) :=
   ⟨by simp, by rw [← MvPolynomial.C_0, Vole.checkPoly_C]; simp [line]⟩
 
+/-- `GRel` is closed under scaling by a field element. -/
 theorem GRel.smul (c : AdjoinRoot F.modulus) {t v : AdjoinRoot F.modulus}
     {ℓ : MvPolynomial σ (AdjoinRoot F.modulus)} (h : GRel F T V t v ℓ) :
     GRel F T V (c * t) (c * v) (MvPolynomial.C c * ℓ) :=
   ⟨(MvPolynomial.totalDegree_mul _ _).trans (by simpa using h.1), by
     rw [Vole.checkPoly_C_mul, h.2]; simp only [line, map_mul]; ring⟩
 
+/-- `GRel` holds at a constant, with zero tag. -/
 theorem GRel.const (c : AdjoinRoot F.modulus) :
     GRel F T V 0 c (MvPolynomial.C c : MvPolynomial σ (AdjoinRoot F.modulus)) :=
   ⟨by simp, by rw [Vole.checkPoly_C]; simp [line]⟩
 
+/-- `GRel` holds at a variable, with its tag and value. -/
 theorem GRel.var (i : σ) : GRel F T V (T i) (V i) (MvPolynomial.X i) :=
   ⟨by simp [MvPolynomial.totalDegree_X], Vole.checkPoly_X i T V⟩
 
+/-- The XOR of two bits is a bit. -/
 theorem bit_xor_le {a b : ℕ} (ha : a ≤ 1) (hb : b ≤ 1) : a ^^^ b ≤ 1 := by
   interval_cases a <;> interval_cases b <;> decide
 
+/-- `LRel` is closed under XOR, as addition of forms. -/
 theorem LRel.add {t v t' v' : ℕ} {ℓ ℓ' : MvPolynomial σ (AdjoinRoot F.modulus)}
     (h : LRel F T V t v ℓ) (h' : LRel F T V t' v' ℓ') :
     LRel F T V (t ^^^ t') (v ^^^ v') (ℓ + ℓ') := by
   refine ⟨?_, bit_xor_le h.2 h'.2⟩
   rw [elem_xor, elem_xor]; exact h.1.add h'.1
 
+/-- `LRel` holds at zero. -/
 theorem LRel.zero : LRel F T V 0 0 (0 : MvPolynomial σ (AdjoinRoot F.modulus)) :=
   ⟨by rw [elem_zero]; exact GRel.zero, le_of_eq rfl |>.trans (Nat.zero_le _)⟩
 
+/-- `LRel` holds at the default entries. -/
 theorem LRel.default : LRel F T V default default
     (default : MvPolynomial σ (AdjoinRoot F.modulus)) := LRel.zero
 
+/-- `LRel` holds at a constant bit, with zero tag. -/
 theorem LRel.const {b : ℕ} (hb : b ≤ 1) :
     LRel F T V 0 b (MvPolynomial.C (F.elem b) : MvPolynomial σ (AdjoinRoot F.modulus)) :=
   ⟨by rw [elem_zero]; exact GRel.const _, hb⟩
@@ -202,6 +217,7 @@ def WRel (w : Wires) (s : Array (MvPolynomial σ (AdjoinRoot F.modulus))) : Prop
   w.val.size = s.size ∧ w.tag.size = s.size ∧ ∀ i : ℕ, LRel F T V w.tag[i]! w.val[i]! s[i]!
 
 
+/-- `WRel` is preserved by extraction. -/
 theorem WRel.extract {w : Wires} {s : Array (MvPolynomial σ (AdjoinRoot F.modulus))} (h : WRel F T V w s) (off n : ℕ) :
     WRel F T V (w.extract off n) (SWires.extract s off n) := by
   refine ⟨by simp [Wires.extract, SWires.extract, h.1], by simp [Wires.extract, SWires.extract, h.2.1],
@@ -211,6 +227,7 @@ theorem WRel.extract {w : Wires} {s : Array (MvPolynomial σ (AdjoinRoot F.modul
   · exact h.2.2 _
   · exact LRel.default
 
+/-- `WRel` is preserved by appending. -/
 theorem WRel.append {a b : Wires} {s s' : Array (MvPolynomial σ (AdjoinRoot F.modulus))} (h : WRel F T V a s) (h' : WRel F T V b s') :
     WRel F T V (a.append b) (s ++ s') := by
   refine ⟨by simp [Wires.append, h.1, h'.1], by simp [Wires.append, h.2.1, h'.2.1], fun i => ?_⟩
@@ -219,6 +236,7 @@ theorem WRel.append {a b : Wires} {s s' : Array (MvPolynomial σ (AdjoinRoot F.m
   · exact h.2.2 _
   · exact h'.2.2 _
 
+/-- `WRel` is preserved by XOR. -/
 theorem WRel.xor {a b : Wires} {s s' : Array (MvPolynomial σ (AdjoinRoot F.modulus))} (h : WRel F T V a s) (h' : WRel F T V b s') :
     WRel F T V (a.xor b) (SWires.xor s s') := by
   refine ⟨by simp [Wires.xor, SWires.xor, h.1], by simp [Wires.xor, SWires.xor, h.2.1], fun i => ?_⟩
@@ -227,6 +245,7 @@ theorem WRel.xor {a b : Wires} {s s' : Array (MvPolynomial σ (AdjoinRoot F.modu
   · exact (h.2.2 i).add (h'.2.2 i)
   · exact LRel.default
 
+/-- `WRel` is preserved by adding constant bits. -/
 theorem WRel.addConst {w : Wires} {s : Array (MvPolynomial σ (AdjoinRoot F.modulus))} (h : WRel F T V w s) {bits : Array ℕ}
     (hb : ∀ i, bits.getD i 0 ≤ 1) : WRel F T V (w.addConst bits) (SWires.addConst F s bits) := by
   refine ⟨by simp [Wires.addConst, SWires.addConst, h.1],
@@ -239,6 +258,7 @@ theorem WRel.addConst {w : Wires} {s : Array (MvPolynomial σ (AdjoinRoot F.modu
     rw [getElem!_neg w.val i (by rw [h.1]; omega), getElem!_neg s i (by omega)] at h0
     exact h0
 
+/-- `WRel` is preserved by linear maps given by rows of indices. -/
 theorem WRel.linear {w : Wires} {s : Array (MvPolynomial σ (AdjoinRoot F.modulus))} (h : WRel F T V w s) (rows : Array (List ℕ)) :
     WRel F T V (w.linear rows) (SWires.linear s rows) := by
   refine ⟨by simp [Wires.linear, SWires.linear], by simp [Wires.linear, SWires.linear], fun i => ?_⟩
@@ -247,6 +267,7 @@ theorem WRel.linear {w : Wires} {s : Array (MvPolynomial σ (AdjoinRoot F.modulu
   · exact LRel.foldl _ _ _ (fun k => h.2.2 k) _ LRel.zero
   · exact LRel.default
 
+/-- `WRel` holds at constant bits. -/
 theorem WRel.const {bits : Array ℕ} (hb : ∀ i, bits.getD i 0 ≤ 1) :
     WRel F T V (Wires.const bits) (SWires.const F σ bits) := by
   refine ⟨by simp [Wires.const, SWires.const], by simp [Wires.const, SWires.const], fun i => ?_⟩
@@ -260,6 +281,7 @@ theorem WRel.const {bits : Array ℕ} (hb : ∀ i, bits.getD i 0 ≤ 1) :
     exact this
   · rw [getElem!_neg _ i (by simpa using hi), getElem!_neg _ i hi]; exact LRel.default
 
+/-- `WRel` holds at the wires of a byte array, as constants. -/
 theorem WRel.ofBytes (b : ByteArray) :
     WRel F T V (Wires.ofBytes b) (SWires.const F σ ((Array.range (8 * b.size)).map fun i =>
       (b.get! (i / 8)).toNat >>> (i % 8) % 2)) :=
@@ -288,6 +310,7 @@ variable {F : BinaryField} [Fact (Irreducible F.modulus)] {σ : Type}
   {T V : σ → AdjoinRoot F.modulus}
 
 
+/-- `WRel` is preserved by the bitwise inverse affine map. -/
 theorem WRel.invAffine {w : Wires} {s : Array (MvPolynomial σ (AdjoinRoot F.modulus))}
     (h : WRel F T V w s) (n : ℕ) : WRel F T V (FAEST.invAffine w n) (SWires.invAffine F s n) :=
   (h.linear _).addConst fun i => by
@@ -296,10 +319,12 @@ theorem WRel.invAffine {w : Wires} {s : Array (MvPolynomial σ (AdjoinRoot F.mod
     · exact Nat.le_of_lt_succ (Nat.mod_lt _ (by omega))
     · exact Nat.zero_le _
 
+/-- `WRel` is preserved by byte permutations. -/
 theorem WRel.permuteBytes {w : Wires} {s : Array (MvPolynomial σ (AdjoinRoot F.modulus))}
     (h : WRel F T V w s) (n : ℕ) (perm : ℕ → ℕ) :
     WRel F T V (w.permuteBytes n perm) (SWires.permuteBytes s n perm) := h.linear _
 
+/-- `WRel` is preserved by the bitwise MixColumns. -/
 theorem WRel.bitwiseMixColumns {w : Wires} {s : Array (MvPolynomial σ (AdjoinRoot F.modulus))}
     (h : WRel F T V w s) (nst : ℕ) :
     WRel F T V (FAEST.bitwiseMixColumns w nst) (SWires.bitwiseMixColumns s nst) := h.linear _
@@ -341,18 +366,21 @@ noncomputable def keyexpBackwardS {σ : Type}
 variable {p} [Fact (Irreducible p.field.modulus)] {σ : Type}
   {T V : σ → AdjoinRoot p.field.modulus}
 
+/-- `byteBits` has bit entries. -/
 theorem getD_byteBits_le (b i : ℕ) : (byteBits b).getD i 0 ≤ 1 := by
   rw [getD_zero_eq]
   by_cases hi : i < 8
   · interval_cases i <;> simp [byteBits] <;> omega
   · rw [getElem!_neg _ i (by simp [byteBits]; omega)]; exact Nat.zero_le _
 
+/-- `WRel` holds at empty wires. -/
 theorem WRel.empty : WRel p.field T V ⟨#[], #[]⟩
     (#[] : Array (MvPolynomial σ (AdjoinRoot p.field.modulus))) :=
   ⟨rfl, rfl, fun i => by
     rw [getElem!_neg _ i (by simp), getElem!_neg _ i (by simp)]
     exact LRel.default⟩
 
+/-- `WRel` is preserved by `keyexpForward`. -/
 theorem _root_.FAEST.WRel.keyexpForward {w : Wires} {s : Array (MvPolynomial σ (AdjoinRoot p.field.modulus))}
     (h : WRel p.field T V w s) : WRel p.field T V (p.keyexpForward w) (p.keyexpForwardS s) := by
   -- The same loop on both sides, with the same word positions.
@@ -368,6 +396,7 @@ theorem _root_.FAEST.WRel.keyexpForward {w : Wires} {s : Array (MvPolynomial σ 
   · exact ⟨hxy.append (h.extract _ _), rfl⟩
   · exact ⟨hxy.append ((hxy.extract _ _).xor (hxy.extract _ _)), rfl⟩
 
+/-- `WRel` is preserved by `keyexpBackward`. -/
 theorem _root_.FAEST.WRel.keyexpBackward {x k : Wires}
     {s t : Array (MvPolynomial σ (AdjoinRoot p.field.modulus))}
     (hx : WRel p.field T V x s) (hk : WRel p.field T V k t) :
@@ -402,11 +431,13 @@ def PRel (e : ℕ) (P : Poly) (g : MvPolynomial σ (AdjoinRoot F.modulus)) : Pro
 
 variable {F T V}
 
+/-- `PRel` is closed under addition at the same degree. -/
 theorem PRel.add {e : ℕ} {P Q : Poly} {g h : MvPolynomial σ (AdjoinRoot F.modulus)}
     (hP : PRel F T V e P g) (hQ : PRel F T V e Q h) : PRel F T V e (P.add Q) (g + h) :=
   ⟨by rw [Poly.toPolynomial_add, hP.1, hQ.1, Vole.checkPoly_add],
    (MvPolynomial.totalDegree_add _ _).trans (max_le hP.2 hQ.2)⟩
 
+/-- `PRel` is closed under multiplication, adding the degrees. -/
 theorem PRel.mul (hF : F.WellFormed) {e f : ℕ} {P Q : Poly}
     {g h : MvPolynomial σ (AdjoinRoot F.modulus)}
     (hP : PRel F T V e P g) (hQ : PRel F T V f Q h) :
@@ -414,29 +445,35 @@ theorem PRel.mul (hF : F.WellFormed) {e f : ℕ} {P Q : Poly}
   ⟨by rw [Poly.toPolynomial_mul hF, hP.1, hQ.1, Vole.checkPoly_mul hP.2 hQ.2],
    (MvPolynomial.totalDegree_mul _ _).trans (add_le_add hP.2 hQ.2)⟩
 
+/-- `PRel` is closed under scaling by a constant. -/
 theorem PRel.scale (hF : F.WellFormed) {e : ℕ} {P : Poly}
     {g : MvPolynomial σ (AdjoinRoot F.modulus)} (c : ℕ) (hP : PRel F T V e P g) :
     PRel F T V e (Poly.scale F c P) (MvPolynomial.C (F.elem c) * g) :=
   ⟨by rw [Poly.toPolynomial_scale hF, hP.1, Vole.checkPoly_C_mul],
    (MvPolynomial.totalDegree_mul _ _).trans (by simpa using hP.2)⟩
 
+/-- `PRel` is closed under shifting, raising the degree. -/
 theorem PRel.shift {e : ℕ} {P : Poly} {g : MvPolynomial σ (AdjoinRoot F.modulus)} (k : ℕ)
     (hP : PRel F T V e P g) : PRel F T V (e + k) (Poly.shift k P) g :=
   ⟨by rw [Poly.toPolynomial_shift, hP.1, add_comm e k, Vole.checkPoly_raise hP.2],
    hP.2.trans (by omega)⟩
 
+/-- `PRel` holds at a constant, of degree zero. -/
 theorem PRel.const (c : ℕ) :
     PRel F T V 0 #[c] (MvPolynomial.C (F.elem c) : MvPolynomial σ (AdjoinRoot F.modulus)) :=
   ⟨by rw [Vole.checkPoly_C]; simp [Poly.toPolynomial], by simp⟩
 
+/-- `PRel` holds at a tag-bit pair, of degree one. -/
 theorem PRel.pair {t v : ℕ} {g : MvPolynomial σ (AdjoinRoot F.modulus)}
     (h : GRel F T V (F.elem t) (F.elem v) g) : PRel F T V 1 #[t, v] g :=
   ⟨by rw [h.2]; simp [Poly.toPolynomial, Finset.sum_range_succ, line, add_comm], h.1⟩
 
+/-- `PRel` holds at a wire's pair, of degree one. -/
 theorem PRel.wire {w : Wires} {s : Array (MvPolynomial σ (AdjoinRoot F.modulus))}
     (h : WRel F T V w s) (i : ℕ) : PRel F T V 1 (w.poly i) s[i]! :=
   PRel.pair (h.2.2 i).1
 
+/-- `GRel` is preserved by a fold of additions. -/
 theorem GRel.foldl {ι : Type} (ts vs : ι → ℕ) (ls : ι → MvPolynomial σ (AdjoinRoot F.modulus))
     (h : ∀ i, GRel F T V (F.elem (ts i)) (F.elem (vs i)) (ls i)) (r : List ι) {t v : ℕ}
     {ℓ : MvPolynomial σ (AdjoinRoot F.modulus)} (h0 : GRel F T V (F.elem t) (F.elem v) ℓ) :
@@ -581,6 +618,7 @@ noncomputable def owfConstraintsS {σ : Type}
 variable {p} [Fact (Irreducible p.field.modulus)] {σ : Type}
   {T V : σ → AdjoinRoot p.field.modulus}
 
+/-- `LRel` is preserved by squaring the bits of a byte. -/
 theorem lrel_sqBits {t v : Array ℕ} {s : Array (MvPolynomial σ (AdjoinRoot p.field.modulus))}
     (h : ∀ k : ℕ, LRel p.field T V t[k]! v[k]! s[k]!) (k : ℕ) :
     LRel p.field T V (sqBits t)[k]! (sqBits v)[k]! (p.sqBitsS s)[k]! := by
@@ -599,6 +637,7 @@ theorem lrel_sqBits {t v : Array ℕ} {s : Array (MvPolynomial σ (AdjoinRoot p.
       getElem!_neg _ k (by simp [sqBitsS]; omega)]
     exact LRel.default
 
+/-- `GRel` holds at the byte combination of bits that satisfy `LRel`. -/
 theorem grel_bc (hF : p.field.WellFormed) {t v : Array ℕ}
     {s : Array (MvPolynomial σ (AdjoinRoot p.field.modulus))}
     (h : ∀ k : ℕ, LRel p.field T V t[k]! v[k]! s[k]!) :
@@ -611,6 +650,7 @@ theorem grel_bc (hF : p.field.WellFormed) {t v : Array ℕ}
   rw [BinaryField.elem_mul _ hF, BinaryField.elem_mul _ hF, mul_comm (p.field.elem t[k]!), mul_comm (p.field.elem v[k]!)]
   exact (h k).1.smul _
 
+/-- Squaring bits keeps them bits. -/
 theorem bits_sqBits {xs : Array ℕ} (h : ∀ k : ℕ, xs[k]! ≤ 1) (k : ℕ) : (sqBits xs)[k]! ≤ 1 := by
   -- Each output is an XOR of bits.
   by_cases hk : k < 8
@@ -635,11 +675,13 @@ theorem byteBits_of_bits {xs : Array ℕ} (h : ∀ k : ℕ, xs[k]! ≤ 1) (k : �
   interval_cases k <;>
     simp only [byteBits, Nat.shiftRight_eq_div_pow] <;> simp <;> omega
 
+/-- The byte combination reads only the first eight entries. -/
 theorem bc_congr (ctx : ProverCtx) {xs ys : Array ℕ} (h : ∀ k < 8, xs[k]! = ys[k]!) :
     ctx.bc xs = ctx.bc ys := by
   unfold ProverCtx.bc
   exact List.foldl_ext _ _ _ fun acc i hi => by rw [h i (List.mem_range.1 hi)]
 
+/-- Squaring bits reads only the first eight entries. -/
 theorem sqBits_congr {xs ys : Array ℕ} (h : ∀ k < 8, xs[k]! = ys[k]!) : sqBits xs = sqBits ys := by
   simp only [sqBits, h 0 (by omega), h 1 (by omega), h 2 (by omega), h 3 (by omega),
     h 4 (by omega), h 5 (by omega), h 6 (by omega), h 7 (by omega)]
@@ -658,6 +700,7 @@ theorem elem_bc_sqBits (hp : p ∈ allParamSets) {xs : Array ℕ} (h : ∀ k : �
   rw [sqBits_congr hbb, bc_congr _ hbb]
   exact elem_byteCombineSq hp hb256
 
+/-- `conjValue v i` is the `2^i`-th power of `v`. -/
 theorem elem_conjValue (hF : p.field.WellFormed) (v i : ℕ) :
     p.field.elem (conjValue p.field v i) = p.field.elem v ^ (2 ^ i) := by
   -- One squaring per step.
@@ -667,6 +710,8 @@ theorem elem_conjValue (hF : p.field.WellFormed) (v i : ℕ) :
     simp only [conjValue, Function.iterate_succ_apply'] at ih ⊢
     rw [BinaryField.elem_mul _ hF, ih, ← sq, ← pow_mul, pow_succ]
 
+/-- The byte combination of the `i`-fold squared bits is the `i`-th conjugate of the byte
+combination. -/
 theorem elem_bc_iterate_sqBits (hp : p ∈ allParamSets) {xs : Array ℕ} (h : ∀ k : ℕ, xs[k]! ≤ 1)
     (i : ℕ) :
     p.field.elem (p.proverCtx.bc (sqBits^[i] xs)) =
@@ -679,6 +724,7 @@ theorem elem_bc_iterate_sqBits (hp : p ∈ allParamSets) {xs : Array ℕ} (h : �
     rw [Function.iterate_succ_apply, ih (bits_sqBits h), elem_bc_sqBits hp h, ← pow_mul,
       pow_succ']
 
+/-- `LRel` is preserved by iterated squaring of bits. -/
 theorem lrel_iterate_sqBits {t v : Array ℕ} {s : Array (MvPolynomial σ (AdjoinRoot p.field.modulus))}
     (h : ∀ k : ℕ, LRel p.field T V t[k]! v[k]! s[k]!) (i : ℕ) (k : ℕ) :
     LRel p.field T V (sqBits^[i] t)[k]! (sqBits^[i] v)[k]! (p.sqBitsS^[i] s)[k]! := by
@@ -734,6 +780,7 @@ theorem prel_sbox (hp : p ∈ allParamSets) {w : Wires}
     (((g3.mul hF e4).add (g4.mul hF e3)).mul hF (e1.mul hF e2))).add
     ((PRel.const _).shift 7)
 
+/-- `PRel` is preserved by a fold of products. -/
 theorem prel_foldl_mul {F : BinaryField} [Fact (Irreducible F.modulus)]
     {T V : σ → AdjoinRoot F.modulus} (hF : F.WellFormed) (ys : ℕ → Poly)
     (gs : ℕ → MvPolynomial σ (AdjoinRoot F.modulus))
@@ -786,6 +833,7 @@ the check polynomial of the form at that degree. -/
 def CRel (c : Constraint) (d : Bool × MvPolynomial σ (AdjoinRoot F.modulus)) : Prop :=
   c.1 = d.1 ∧ PRel F T V (if c.1 then 7 else 2) c.2 d.2
 
+/-- `PRel` holds at the default entries. -/
 theorem PRel.default {e : ℕ} :
     PRel F T V e default (default : MvPolynomial σ (AdjoinRoot F.modulus)) :=
   ⟨by rw [show (Inhabited.default : Poly) = #[] from rfl, Poly.toPolynomial_empty,
@@ -793,12 +841,15 @@ theorem PRel.default {e : ℕ} :
         (MvPolynomial.C_0).symm, Vole.checkPoly_C]; simp, by simp [show
       (Inhabited.default : MvPolynomial σ (AdjoinRoot F.modulus)) = 0 from rfl]⟩
 
+/-- `CRel` holds at a degree-2 constraint whose polynomial satisfies `PRel` at degree 2. -/
 theorem CRel.deg2 {P : Poly} {g : MvPolynomial σ (AdjoinRoot F.modulus)} (h : PRel F T V 2 P g) :
     CRel F T V (false, P) (false, g) := ⟨rfl, h⟩
 
+/-- `CRel` holds at a degree-7 constraint whose polynomial satisfies `PRel` at degree 7. -/
 theorem CRel.deg7 {P : Poly} {g : MvPolynomial σ (AdjoinRoot F.modulus)} (h : PRel F T V 7 P g) :
     CRel F T V (true, P) (true, g) := ⟨rfl, h⟩
 
+/-- `List.Forall₂ CRel` is preserved by appending a related pair. -/
 theorem forall2_snoc {l : List Constraint} {m : List (Bool × MvPolynomial σ (AdjoinRoot F.modulus))}
     (h : List.Forall₂ (CRel F T V) l m) {c : Constraint}
     {d : Bool × MvPolynomial σ (AdjoinRoot F.modulus)} (hcd : CRel F T V c d) :
@@ -812,6 +863,8 @@ namespace ParamSet
 variable {p : ParamSet} [Fact (Irreducible p.field.modulus)] {σ : Type}
   {T V : σ → AdjoinRoot p.field.modulus}
 
+/-- The key schedule's constraints run on wires and on forms are related by `CRel`, constraint by
+constraint. -/
 theorem forall2_expkeyConstraints (hp : p ∈ allParamSets) {w : Wires}
     {s : Array (MvPolynomial σ (AdjoinRoot p.field.modulus))} (h : WRel p.field T V w s)
     {z : List Constraint} {z' : List (Bool × MvPolynomial σ (AdjoinRoot p.field.modulus))}
@@ -845,6 +898,7 @@ theorem forall2_expkeyConstraints (hp : p ∈ allParamSets) {w : Wires}
     exact forall2_snoc (forall2_snoc hx'y' (CRel.deg2 c1)) (CRel.deg2 c2)
   · exact hk
 
+/-- `PRel` at an entry of `(range n).map`. -/
 theorem prel_getElem!_map_range {e : ℕ} {f : ℕ → Poly}
     {g : ℕ → MvPolynomial σ (AdjoinRoot p.field.modulus)} {n : ℕ}
     (h : ∀ i < n, PRel p.field T V e (f i) (g i)) (i : ℕ) :
@@ -854,6 +908,8 @@ theorem prel_getElem!_map_range {e : ℕ} {f : ℕ → Poly}
   · exact h i hi
   · exact PRel.default
 
+/-- The encryption constraints run on wires and on forms are related by `CRel`, constraint by
+constraint. -/
 theorem forall2_encConstraints (hp : p ∈ allParamSets) {input output w k : Wires}
     {si so sw sk : Array (MvPolynomial σ (AdjoinRoot p.field.modulus))}
     (hi : WRel p.field T V input si) (ho : WRel p.field T V output so)
@@ -904,6 +960,8 @@ theorem forall2_encConstraints (hp : p ∈ allParamSets) {input output w k : Wir
     simp only [ConstraintSink.collect]
     exact forall2_snoc hx'y' (CRel.deg7 ((prel_invSbox hp hs j).add (hst7 j)))
 
+/-- The one-way function's constraints run on wires and on forms are related by `CRel`, constraint
+by constraint. -/
 theorem forall2_owfConstraints (hp : p ∈ allParamSets) {w : Wires}
     {s : Array (MvPolynomial σ (AdjoinRoot p.field.modulus))} (h : WRel p.field T V w s)
     (owfIn owfOut : ByteArray) :
@@ -1007,6 +1065,8 @@ theorem wrel_witnessForms {w : Wires} (hv : w.val.size = p.ell) (ht : w.tag.size
       getElem!_neg _ i (by simpa [witnessForms] using hi)]
     exact LRel.default
 
+/-- The executable constraint list and `constraintPolyList` are related by `CRel`, constraint by
+constraint. -/
 theorem forall2_constraintPolyList (hp : p ∈ allParamSets) {w : Wires} (hv : w.val.size = p.ell)
     (ht : w.tag.size = p.ell) (hb : ∀ i : ℕ, w.val[i]! ≤ 1) (owfIn owfOut : ByteArray) :
     List.Forall₂ (CRel p.field (fun i : Fin p.ell => p.field.elem w.tag[i.1]!)

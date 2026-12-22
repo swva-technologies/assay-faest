@@ -201,15 +201,35 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   values plus `Σ_{i<6} q̄_i Δ^i` (`elem_verifyOwf_eq_iff`), which on keys `q̄_i = v̄_i + ū_i Δ`
   is the mask polynomial at `Δ` (`sum_masks_eq_eval_maskPoly`). That is
   `Assay.Vole.ResponseAccepts`'s check, once each constraint value is the constraint as a
-  polynomial in the keys, which the one-way function's circuit (milestone F5.2) provides.
+  polynomial in the keys, which the one-way function's circuit (milestone F5.2) provides
+  (`SymbolicCircuit.lean`, below).
 * `FiatShamirBound.lean`: Assay's `responseGames` with FAEST's VOLE hash family, ZK-hash
   batching and masks; `prEvent_nmaExperiment_faest_le` is Assay's EUF-NMA bound for them, for
   any constraints of degree at most seven and any injective key map, and `responseError_faest`
   gives the round errors: `|X|³ n₀ / 2^(8λ+64)` (about `|X|³ · 2^-4λ`, the spec's
   Lemma 10.26 with `ε_v`), `2^-λ + n (n - 1) / 2^(λ+64)` (both of the ZK hash's points
-  counted, `batchesNonzero_zkBatch_exceptions`; the spec's ZK-hash term), `7 / |X|`. Still to do: the constraints as FAEST's (F5.2), `Δ` injective on the
+  counted, `batchesNonzero_zkBatch_exceptions`; the spec's ZK-hash term), `7 / |X|`. The constraints are FAEST's
+  through `constraintPolys` (below). Still to do: `Δ` injective on the
   challenges, and the composition with `prEvent_bindingBreak_le` and the byte-level
   signatures.
+* The one-way function's circuit (F5.2). `ProverAlgebra.lean` reads the prover's coefficient
+  arrays as polynomials in `Δ` (`Poly.toPolynomial`; `Poly.Top F e p v`: degree at most `e`, top
+  coefficient the embedded `v`). `SboxAlgebra.lean` evaluates the S-box polynomials on embedded
+  bytes through structural mirrors of VCVio's byte arithmetic that the kernel reduces
+  (`elem_sboxValue`: the S-box polynomial is the embedded `S(x)`, checked on a basis of the
+  affine map's linear part; `elem_invSboxValue_eq_iff`). `OwfCircuit.lean` reads the encryption
+  constraints on bytes (`round_holds_iff`, `encConstraints_holds`, `encConstraints_sound`) and
+  `KeySchedule.lean` the key schedule's (`expkeyConstraints_holds_iff`, `keySchedule_iff`: the
+  witness's S-box words are those of the AES schedule of its key). `SymbolicCircuit.lean` runs the
+  circuit on multivariate polynomials in the witness bits: each executable constraint is
+  `Assay.Vole.checkPoly` of `constraintPolys x y j`, of degree `constraintDegree` (2 or 7)
+  (`toPolynomial_owfConstraintList`). `OwfConstraints.lean` closes the link: the constraints hold
+  on wires of bits exactly when every constraint polynomial vanishes there
+  (`owfConstraints_holds_iff_eval`); a binary witness where they vanish holds a key `witnessKey w`
+  with `owf (witnessKey w) x = y` (`owf_witnessKey`, FAEST-λ with one or two blocks and FAEST-EM);
+  the bits of the extended witness of an accepted key satisfy them for `y = owf k x`
+  (`satisfies_extendedBits`). Keygen's rejection of keys whose first byte has both low bits set
+  is what makes the first degree-two constraint (`k_0 k_1 = 0`) hold.
 
 ## Verification
 

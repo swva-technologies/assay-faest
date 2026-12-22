@@ -11,9 +11,15 @@ public import FAEST.Witness
 public import FAEST.Prover
 
 /-!
-# The one-way function's constraints vanish on the honest witness
+# The encryption constraints are AES rounds
 
-scratch
+The one-way function's encryption constraints (`encConstraints`) read on bytes, for one block:
+the bit-level wire operations (XOR, extraction, byte permutation, the inverse affine map, the
+bitwise MixColumns) compute their byte-level counterparts; a round's S-box constraint holds
+exactly when the witness's state is the AES state (`round_holds_iff`); the constraints hold on the
+honest states (`encConstraints_holds`) and, conversely, force the output to be AES of the input
+(`encConstraints_sound`). It also records the witness's states (`data_recordedStates`) and the AES
+key schedule's recurrence (`expandKey_spec_aux`).
 -/
 
 @[expose] public section
@@ -48,6 +54,8 @@ def encStep {σ : Type} (p : ParamSet) (ctx : ProverCtx) (sink : ConstraintSink 
   let z := encSboxes ctx sink zs.1 s st7 nb
   if !last then (z, (bitwiseMixColumns sTilde nst).xor (rk (2 * r + 2))) else (z, state)
 
+/-- The encryption constraints as a fold of `encStep` over the round pairs, after the S-boxes of
+the last state. -/
 theorem encConstraints_eq {σ : Type} (p : ParamSet) (ctx : ProverCtx) (sink : ConstraintSink σ)
     (z : σ) (input output w k : Wires) :
     p.encConstraints ctx sink z input output w k =
@@ -64,16 +72,20 @@ theorem encConstraints_eq {σ : Type} (p : ParamSet) (ctx : ProverCtx) (sink : C
 def bytesBits (B : Array UInt8) : Array ℕ :=
   (Array.range (8 * B.size)).map fun i => (B[i / 8]!.toNat >>> (i % 8)) % 2
 
+/-- Bit `i` of an XOR is the XOR of the bits `i`. -/
 theorem bit_xor (a b i : ℕ) : ((a ^^^ b) >>> i) % 2 = (a >>> i) % 2 ^^^ (b >>> i) % 2 := by
   rw [Nat.shiftRight_xor_distrib, show (2 : ℕ) = 2 ^ 1 from rfl, Nat.xor_mod_two_pow]
 
+/-- `bytesBits B` has eight bits per byte. -/
 theorem size_bytesBits (B : Array UInt8) : (bytesBits B).size = 8 * B.size := by
   simp [bytesBits]
 
+/-- Bit `i` of `bytesBits B` is bit `i % 8` of byte `i / 8`. -/
 theorem getElem!_bytesBits (B : Array UInt8) {i : ℕ} (hi : i < 8 * B.size) :
     (bytesBits B)[i]! = (B[i / 8]!.toNat >>> (i % 8)) % 2 := by
   rw [bytesBits, getElem!_map_range _ hi]
 
+/-- Two arrays of naturals of the same size that agree under `getElem!` below it are equal. -/
 theorem getElem!_eq_of_ext {a b : Array ℕ} (hs : a.size = b.size)
     (h : ∀ i < a.size, a[i]! = b[i]!) : a = b := by
   apply Array.ext hs
@@ -81,6 +93,7 @@ theorem getElem!_eq_of_ext {a b : Array ℕ} (hs : a.size = b.size)
   have := h i h1
   rwa [getElem!_pos a i h1, getElem!_pos b i h2] at this
 
+/-- The eight bits of byte `j` are `byteBits` of that byte. -/
 theorem extract_bytesBits_byte (B : Array UInt8) {j : ℕ} (hj : j < B.size) :
     (bytesBits B).extract (8 * j) (8 * j + 8) = byteBits B[j]!.toNat := by
   apply getElem!_eq_of_ext (by simp [size_bytesBits, byteBits]; omega)
@@ -90,6 +103,7 @@ theorem extract_bytesBits_byte (B : Array UInt8) {j : ℕ} (hj : j < B.size) :
     Array.getElem_extract, ← getElem!_pos, getElem!_bytesBits _ (by omega)]
   rw [show (8 * j + i) / 8 = j by omega, show (8 * j + i) % 8 = i by omega]
 
+/-- The bits of a byte range, when it lies within `B`. -/
 theorem extract_bytesBits (B : Array UInt8) {o n : ℕ} (h : o + n ≤ B.size) :
     (bytesBits B).extract (8 * o) (8 * o + 8 * n) = bytesBits (B.extract o (o + n)) := by
   apply getElem!_eq_of_ext (by simp [size_bytesBits]; omega)
@@ -104,6 +118,7 @@ theorem extract_bytesBits (B : Array UInt8) {o n : ℕ} (h : o + n ≤ B.size) :
 /-- The bytewise XOR. -/
 def xorBytes (A B : Array UInt8) : Array UInt8 := (Array.range A.size).map fun i => A[i]! ^^^ B[i]!
 
+/-- The bitwise XOR of the bits of `A` and `B` is the bits of `xorBytes A B`. -/
 theorem xor_bytesBits (A B : Array UInt8) (h : A.size = B.size) :
     (Array.range (bytesBits A).size).map (fun i => (bytesBits A)[i]! ^^^ (bytesBits B)[i]!) =
       bytesBits (xorBytes A B) := by
@@ -116,15 +131,19 @@ theorem xor_bytesBits (A B : Array UInt8) (h : A.size = B.size) :
 
 /-! ## Wire operations on byte encodings -/
 
+/-- The wires of a byte array carry its bits. -/
 theorem val_ofBytes (b : ByteArray) : (Wires.ofBytes b).val = bytesBits b.data := by
   unfold Wires.ofBytes Wires.const bytesBits
   rfl
 
+/-- The XOR of wires carrying the bits of byte arrays of the same size carries the bits of their
+XOR. -/
 theorem val_xor {a b : Wires} {A B : Array UInt8} (ha : a.val = bytesBits A)
     (hb : b.val = bytesBits B) (h : A.size = B.size) :
     (a.xor b).val = bytesBits (xorBytes A B) := by
   simp only [Wires.xor, ha, hb]; exact xor_bytesBits A B h
 
+/-- Adding the bits of `C` to wires carrying the bits of `A` gives the bits of `xorBytes A C`. -/
 theorem val_addConst {a : Wires} {A C : Array UInt8} (ha : a.val = bytesBits A)
     (h : A.size = C.size) :
     (a.addConst (bytesBits C)).val = bytesBits (xorBytes A C) := by
@@ -135,6 +154,8 @@ theorem val_addConst {a : Wires} {A C : Array UInt8} (ha : a.val = bytesBits A)
   rw [Array.getD_eq_getD_getElem?, getElem!_pos (bytesBits C) i (by simp [size_bytesBits, size_bytesBits] at hi ⊢; omega)]
   simp [getElem?_pos (bytesBits C) i (by simp [size_bytesBits] at hi ⊢; omega)]
 
+/-- Wires carrying the bits of `A`, restricted to whole bytes within `A`, carry the bits of those
+bytes. -/
 theorem val_extract {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A) {o n : ℕ}
     (h : o + n ≤ A.size) :
     (a.extract (8 * o) (8 * n)).val = bytesBits (A.extract o (o + n)) := by
@@ -144,6 +165,8 @@ theorem val_extract {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A) {o 
 def permBytes (A : Array UInt8) (n : ℕ) (perm : ℕ → ℕ) : Array UInt8 :=
   (Array.range n).map fun j => A[perm j]!
 
+/-- Permuting the bytes of wires that carry the bits of `A` carries the bits of the permuted
+bytes. -/
 theorem val_permuteBytes {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A) {n : ℕ}
     {perm : ℕ → ℕ} (hp : ∀ j < n, perm j < A.size) :
     (a.permuteBytes n perm).val = bytesBits (permBytes A n perm) := by
@@ -161,12 +184,15 @@ theorem val_permuteBytes {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A
     show (8 * perm (i / 8) + i % 8) % 8 = i % 8 by omega]
 
 
+/-- The bitwise inverse affine map agrees with `invAffineByte` on every byte (checked by the
+kernel). -/
 theorem invAffine_bits_all : (List.range 256).all (fun b => (List.range 8).all fun k =>
     (((0 ^^^ (b >>> ((k + 7) % 8)) % 2) ^^^ (b >>> ((k + 5) % 8)) % 2) ^^^
       (b >>> ((k + 2) % 8)) % 2) ^^^ (5 >>> k) % 2 ==
       ((invAffineByte b.toUInt8).toNat >>> k) % 2) = true := by
   decide +kernel
 
+/-- Bit `k` of `invAffineByte b`, as the circuit computes it. -/
 theorem invAffine_bits (b : UInt8) {k : ℕ} (hk : k < 8) :
     (((0 ^^^ (b.toNat >>> ((k + 7) % 8)) % 2) ^^^ (b.toNat >>> ((k + 5) % 8)) % 2) ^^^
       (b.toNat >>> ((k + 2) % 8)) % 2) ^^^ (5 >>> k) % 2 = ((invAffineByte b).toNat >>> k) % 2 := by
@@ -174,6 +200,7 @@ theorem invAffine_bits (b : UInt8) {k : ℕ} (hk : k < 8) :
   have h' := List.all_eq_true.1 h k (List.mem_range.2 hk)
   simpa using h'
 
+/-- `invAffine` on wires carrying the bits of `A` carries the bits of `A.map invAffineByte`. -/
 theorem val_invAffine {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A) {n : ℕ}
     (hn : A.size = n) : (invAffine a n).val = bytesBits (A.map invAffineByte) := by
   apply getElem!_eq_of_ext (by simp [invAffine, Wires.addConst, Wires.linear, size_bytesBits, hn])
@@ -204,11 +231,14 @@ def xtList : ℕ → List ℕ
   | 4 => [3, 7]
   | k => [k - 1]
 
+/-- Each bit of `xtime b` is the XOR of the bits of `b` listed by `xtList` (checked on every
+byte). -/
 theorem xtime_bits_all : (List.range 256).all (fun b => (List.range 8).all fun k =>
     ((xtime b.toUInt8).toNat >>> k) % 2 ==
       (xtList k).foldl (fun acc t => acc ^^^ (b >>> t) % 2) 0) = true := by
   decide +kernel
 
+/-- Bit `k` of `xtime b` as the XOR of the bits of `b` that `xtList k` lists. -/
 theorem xtime_bits (b : UInt8) {k : ℕ} (hk : k < 8) :
     (xtList k).foldl (fun acc t => acc ^^^ (b.toNat >>> t) % 2) 0 = ((xtime b).toNat >>> k) % 2 := by
   have h := List.all_eq_true.1 xtime_bits_all b.toNat (List.mem_range.2 b.toNat_lt)
@@ -227,6 +257,7 @@ def mixRows (nst : ℕ) : Array (List ℕ) :=
     [a r, a 0, a 1, a 2, a 3] ++ (xtList k).map (fun t => 32 * col + 8 * r + t) ++
       (xtList k).map (fun t => 32 * col + 8 * ((r + 1) % 4) + t)
 
+/-- `bitwiseMixColumns` is the linear map of the rows `mixRows`. -/
 theorem bitwiseMixColumns_eq (w : Wires) (nst : ℕ) :
     bitwiseMixColumns w nst = w.linear (mixRows nst) := by
   unfold bitwiseMixColumns mixRows
@@ -236,9 +267,11 @@ theorem bitwiseMixColumns_eq (w : Wires) (nst : ℕ) :
   generalize i % 8 = k
   rcases k with _ | _ | _ | _ | _ | k <;> rfl
 
+/-- XOR with the same number twice cancels. -/
 theorem xor_xor_cancel_left (x y : ℕ) : x ^^^ (x ^^^ y) = y := by
   rw [← Nat.xor_assoc, Nat.xor_self, Nat.zero_xor]
 
+/-- A fold of XORs from `a` is `a` XOR the fold from `0`. -/
 theorem foldl_xor_init (f : ℕ → ℕ) (l : List ℕ) (a : ℕ) :
     l.foldl (fun x y => x ^^^ f y) a = a ^^^ l.foldl (fun x y => x ^^^ f y) 0 := by
   induction l generalizing a with
@@ -246,9 +279,12 @@ theorem foldl_xor_init (f : ℕ → ℕ) (l : List ℕ) (a : ℕ) :
   | cons t l ih => rw [List.foldl_cons, List.foldl_cons, ih, ih (0 ^^^ f t), Nat.zero_xor,
       Nat.xor_assoc]
 
+/-- `xtList k` lists bit positions below 8. -/
 theorem lt_of_mem_xtList {k t : ℕ} (hk : k < 8) (ht : t ∈ xtList k) : t < 8 := by
   interval_cases k <;> simp [xtList] at ht <;> omega
 
+/-- `bitwiseMixColumns` on wires carrying the bits of a state carries the bits of `mixColumns` of
+it. -/
 theorem val_bitwiseMixColumns {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A) {nst : ℕ}
     (hn : A.size = 4 * nst) : (bitwiseMixColumns a nst).val = bytesBits (mixColumns A) := by
   rw [bitwiseMixColumns_eq]
@@ -288,12 +324,15 @@ theorem val_bitwiseMixColumns {a : Wires} {A : Array UInt8} (ha : a.val = bytesB
 
 /-! ## One round pair's constraints -/
 
+/-- `Poly.Top` depends on the top value only through its field element. -/
 theorem Poly.Top.congr {F : BinaryField} {e : ℕ} {p : Poly} {v v' : ℕ} (h : F.elem v = F.elem v')
     (hp : p.Top F e v) : p.Top F e v' := ⟨hp.1, hp.2.trans h⟩
 
 /-- The index of the state byte that ShiftRows moves to position `i`. -/
 def shiftRowsIndex (s : Shape) (i : ℕ) : ℕ := i % 4 + 4 * ((i / 4 + s.shiftOffset (i % 4)) % s.nb)
 
+/-- The cipher's shape for every parameter set: `N_b = N_st`, its rounds, and the ShiftRows index
+facts the circuit uses. -/
 theorem cipher_facts : ∀ p ∈ allParamSets, p.cipher.nb = p.nst ∧ p.cipher.rounds = p.rounds ∧
     (∀ i < 4 * p.nst, shiftSource p.nst (i / 4) (i % 4) = shiftRowsIndex p.cipher i ∧
       shiftRowsIndex p.cipher i < 4 * p.nst ∧
@@ -301,26 +340,31 @@ theorem cipher_facts : ∀ p ∈ allParamSets, p.cipher.nb = p.nst ∧ p.cipher.
       shiftRowsIndex p.cipher (invShiftSource p.nst (i / 4) (i % 4)) = i) := by
   decide +kernel
 
+/-- Byte `i` of `shiftRows` reads byte `shiftRowsIndex s i` of the state. -/
 theorem getElem!_shiftRows (s : Shape) (st : Array UInt8) {i : ℕ} (hi : i < s.blockBytes) :
     (shiftRows s st)[i]! = st[shiftRowsIndex s i]! := by
   rw [shiftRows, getElem!_map_range _ hi]; rfl
 
+/-- The byte combination of the eight bits of byte `j` is `byteCombineBits` of that byte. -/
 theorem bc_extract {p : ParamSet} {v : Array ℕ} {B : Array UInt8} (hv : v = bytesBits B) {j : ℕ}
     (hj : j < B.size) : p.proverCtx.bc (v.extract (8 * j) (8 * j + 8)) = p.byteCombineBits B[j]!.toNat := by
   rw [hv, extract_bytesBits_byte B hj]; rfl
 
+/-- The byte embedding is additive. -/
 theorem elem_bcb_xor {p : ParamSet} (hp : p ∈ allParamSets) (a b : UInt8) :
     p.field.elem (p.byteCombineBits (a ^^^ b).toNat) =
       p.field.elem (p.byteCombineBits a.toNat) + p.field.elem (p.byteCombineBits b.toNat) := by
   rw [elem_byteCombineBits hp (toNat_lt_256 _), elem_byteCombineBits hp (toNat_lt_256 _),
     elem_byteCombineBits hp (toNat_lt_256 _), UInt8.toNat_xor, field8.elem_xor, map_add]
 
+/-- The byte embedding maps `xtime` to multiplication by the image of `2`. -/
 theorem elem_bcb_xtime {p : ParamSet} (hp : p ∈ allParamSets) (a : UInt8) :
     p.field.elem (p.byteCombineBits (xtime a).toNat) =
       p.field.elem (p.byteCombineBits a.toNat) * p.field.elem (p.byteCombineBits 2) := by
   rw [elem_byteCombineBits hp (toNat_lt_256 _), elem_byteCombineBits hp (toNat_lt_256 _),
     elem_byteCombineBits hp (by decide), elem_xtime, map_mul]
 
+/-- The prover's power `pw[1]` is the image of the byte `2`. -/
 theorem elem_pw_one {p : ParamSet} (hp : p ∈ allParamSets) :
     p.field.elem p.proverCtx.pw[1]! = p.field.elem (p.byteCombineBits 2) := by
   have hF := field_wellFormed hp
@@ -329,12 +373,15 @@ theorem elem_pw_one {p : ParamSet} (hp : p ∈ allParamSets) :
     BinaryField.elem_one, ParamSet.proverCtx]
 
 
+/-- The field has characteristic two. -/
 theorem two_eq_zero_field (p : ParamSet) : (2 : AdjoinRoot p.field.modulus) = 0 := by
   have h : ((2 : ZMod 2) : ZMod 2) = 0 := rfl
   have := congrArg (algebraMap (ZMod 2) (AdjoinRoot p.field.modulus)) h
   rw [map_ofNat, map_zero] at this
   exact this
 
+/-- **The MixColumns polynomial's value** is the embedded byte of `mixColumns` when its inputs are
+the embedded bytes of the state. -/
 theorem elem_mixValue {p : ParamSet} (hp : p ∈ allParamSets) (sv : ℕ → ℕ) (SR : Array UInt8)
     (hsv : ∀ i, i < SR.size → p.field.elem (sv i) = p.field.elem (p.byteCombineBits SR[i]!.toNat))
     (hs : SR.size % 4 = 0) {j : ℕ} (hj : j < SR.size) :
@@ -349,10 +396,12 @@ theorem elem_mixValue {p : ParamSet} (hp : p ∈ allParamSets) (sv : ℕ → ℕ
     two_eq_zero_field p
 
 
+/-- Byte `i` of `subBytes` is the S-box of byte `i`. -/
 theorem getElem!_subBytes (st : Array UInt8) {i : ℕ} (hi : i < st.size) :
     (subBytes st)[i]! = sub st[i]! := by
   rw [subBytes, getElem!_pos _ i (by simpa using hi), Array.getElem_map, getElem!_pos st i hi]
 
+/-- Byte `i` of `addRoundKey` is the state's byte XOR the round key's. -/
 theorem getElem!_addRoundKey (s : Shape) (w st : Array UInt8) (r : ℕ) {i : ℕ}
     (hi : i < s.blockBytes) : (addRoundKey s w r st)[i]! = st[i]! ^^^ w[s.blockBytes * r + i]! := by
   rw [addRoundKey, getElem!_map_range _ hi]
@@ -451,6 +500,7 @@ theorem Poly.Top.zero_iff {F : BinaryField} {e : ℕ} {c : Poly} {v : ℕ} (h : 
   rw [show (0 : AdjoinRoot F.modulus) = F.elem 0 from F.elem_zero.symm]
   exact ⟨fun h0 => h.2.symm.trans h0.2, fun hv => ⟨h.1, h.2.trans hv⟩⟩
 
+/-- In characteristic two, `a + b = 0` exactly when `a = b`. -/
 theorem add_eq_zero_iff_field {p : ParamSet} (a b : AdjoinRoot p.field.modulus) :
     a + b = 0 ↔ a = b := by
   constructor
@@ -551,6 +601,8 @@ its degree `d` and a zero coefficient of `Δ^d`. -/
 def holdsSink (F : BinaryField) : ConstraintSink Prop :=
   ⟨fun z c => z ∧ Poly.Top F 2 c 0, fun z c => z ∧ Poly.Top F 7 c 0⟩
 
+/-- The S-box constraints of a state hold when each S-box polynomial plus its witness term has
+zero top coefficient. -/
 theorem encSboxes_holds {ctx : ProverCtx} {z : Prop} {s : Wires} {st7 : Array Poly} {nb : ℕ}
     (hz : z) (h : ∀ j < nb, Poly.Top ctx.F 7 ((ctx.invSbox s j).add st7[j]!) 0) :
     encSboxes ctx (holdsSink ctx.F) z s st7 nb := by
@@ -571,10 +623,12 @@ def aesState (s : Shape) (W x : Array UInt8) : ℕ → Array UInt8
   | 0 => addRoundKey s W 0 x
   | r + 1 => addRoundKey s W (r + 1) (mixColumns (shiftRows s (subBytes (aesState s W x r))))
 
+/-- `aesState` has the cipher's block size. -/
 theorem size_aesState (s : Shape) (W x : Array UInt8) (r : ℕ) :
     (aesState s W x r).size = s.blockBytes := by
   cases r <;> simp [aesState, addRoundKey]
 
+/-- `encryptWithSchedule` as the last round applied to `aesState` before it. -/
 theorem encryptWithSchedule_eq (s : Shape) (W : Array UInt8) (block : ByteArray) :
     encryptWithSchedule s W block = ⟨addRoundKey s W s.rounds (shiftRows s (subBytes
       (aesState s W ((Array.range s.blockBytes).map fun i => block.get! i) (s.rounds - 1))))⟩ := by
@@ -590,6 +644,7 @@ theorem encryptWithSchedule_eq (s : Shape) (W : Array UInt8) (block : ByteArray)
   rw [← key]
   rfl
 
+/-- XOR with the round key extracted from the schedule is `addRoundKey`, on bytes. -/
 theorem xorBytes_extract (s : Shape) {X W : Array UInt8} (hX : X.size = s.blockBytes) {r : ℕ}
     (hW : s.blockBytes * r + s.blockBytes ≤ W.size) :
     xorBytes X (W.extract (s.blockBytes * r) (s.blockBytes * r + s.blockBytes)) =
@@ -601,6 +656,7 @@ theorem xorBytes_extract (s : Shape) {X W : Array UInt8} (hX : X.size = s.blockB
   rw [getElem!_pos (W.extract _ _) i (by simp; omega), Array.getElem_extract,
     ← getElem!_pos]
 
+/-- XOR of `addRoundKey` with the same round key cancels it. -/
 theorem xorBytes_addRoundKey (s : Shape) {Y W : Array UInt8} (hY : Y.size = s.blockBytes) {r : ℕ}
     (hW : s.blockBytes * r + s.blockBytes ≤ W.size) :
     xorBytes (addRoundKey s W r Y) (W.extract (s.blockBytes * r) (s.blockBytes * r + s.blockBytes)) =
@@ -613,8 +669,10 @@ theorem xorBytes_addRoundKey (s : Shape) {Y W : Array UInt8} (hY : Y.size = s.bl
   rw [UInt8.xor_assoc, UInt8.xor_self, UInt8.xor_zero]
 
 
+/-- Every parameter set's number of rounds is even and at least 4. -/
 theorem rounds_facts : ∀ p ∈ allParamSets, p.rounds % 2 = 0 ∧ 4 ≤ p.rounds := by decide
 
+/-- The wires of round key `i` carry the bits of its bytes in the schedule. -/
 theorem val_rk {k : Wires} {W : Array UInt8} (hk : k.val = bytesBits W) (p : ParamSet) {i : ℕ}
     (hW : 4 * p.nst * i + 4 * p.nst ≤ W.size) :
     (k.extract (32 * p.nst * i) (32 * p.nst)).val =
@@ -723,6 +781,8 @@ theorem encConstraints_holds {p : ParamSet} (hp : p ∈ allParamSets) {z : Prop}
 
 /-! ## Soundness of one block -/
 
+/-- The S-box constraints of a state, when they hold, give the start and each S-box polynomial's
+top coefficient zero. -/
 theorem encSboxes_sound {ctx : ProverCtx} {z : Prop} {s : Wires} {st7 : Array Poly} {nb : ℕ}
     (h : encSboxes ctx (holdsSink ctx.F) z s st7 nb) :
     z ∧ ∀ j < nb, Poly.Top ctx.F 7 ((ctx.invSbox s j).add st7[j]!) 0 := by
@@ -744,6 +804,7 @@ theorem encSboxes_sound {ctx : ProverCtx} {z : Prop} {s : Wires} {st7 : Array Po
       · exact hj
       · exact hl t ht⟩
 
+/-- `invShiftSource` inverts `shiftRowsIndex` (checked for every parameter set). -/
 theorem invShift_shiftRowsIndex : ∀ p ∈ allParamSets, ∀ i < 4 * p.nst,
     invShiftSource p.nst (shiftRowsIndex p.cipher i / 4) (shiftRowsIndex p.cipher i % 4) = i := by
   decide +kernel
@@ -765,6 +826,7 @@ theorem eq_shiftRows_subBytes {p : ParamSet} (hp : p ∈ allParamSets) {S A : Ar
   have := h _ (hidx i h1).2.1
   rwa [invShift_shiftRowsIndex p hp i h1] at this
 
+/-- `addRoundKey` after XOR with the same round key is the identity. -/
 theorem addRoundKey_xorBytes (s : Shape) {Y W : Array UInt8} (hY : Y.size = s.blockBytes) {r : ℕ}
     (hW : s.blockBytes * r + s.blockBytes ≤ W.size) :
     addRoundKey s W r (xorBytes Y (W.extract (s.blockBytes * r) (s.blockBytes * r + s.blockBytes))) =
@@ -841,6 +903,7 @@ theorem encStep_sound {p : ParamSet} (hp : p ∈ allParamSets) {output w k : Wir
       xorBytes_extract _ (by simp [mixColumns, shiftRows]) (by rw [hbb]; exact hWr _ (by omega))]
     rfl
 
+/-- A step of the encryption constraints that holds starts from a condition that holds. -/
 theorem encStep_fst {p : ParamSet} {output w k : Wires} {zs : Prop × Wires} {r : ℕ}
     (h : (encStep p p.proverCtx (holdsSink p.field) output w k zs r).1) : zs.1 := by
   unfold encStep at h
@@ -918,6 +981,7 @@ def recordStep (s : Shape) (sched : Array UInt8) (acc : Array UInt8 × ByteArray
   if round % 2 = 0 then (addRoundKey s sched round (mixColumns sr), acc.2 ++ ⟨sr⟩)
   else (addRoundKey s sched round (mixColumns sr), acc.2)
 
+/-- `recordedStates` as a fold of `recordStep` over the rounds. -/
 theorem recordedStates_eq (s : Shape) (sched : Array UInt8) (block : ByteArray) :
     recordedStates s sched block = ((List.range' 1 (s.rounds - 1)).foldl (recordStep s sched)
       (addRoundKey s sched 0 ((Array.range s.blockBytes).map fun i => block.get! i),
@@ -934,12 +998,14 @@ def concatBlocks (f : ℕ → Array UInt8) : ℕ → Array UInt8
   | 0 => #[]
   | n + 1 => concatBlocks f n ++ f n
 
+/-- The size of `concatBlocks` of blocks of size `b`. -/
 theorem size_concatBlocks {f : ℕ → Array UInt8} {b : ℕ} (h : ∀ q, (f q).size = b) (n : ℕ) :
     (concatBlocks f n).size = b * n := by
   induction n with
   | zero => rfl
   | succ n ih => simp [concatBlocks, ih, h, Nat.mul_succ]
 
+/-- Byte `i` of block `q` of `concatBlocks`. -/
 theorem getElem!_concatBlocks {f : ℕ → Array UInt8} {b : ℕ} (h : ∀ q, (f q).size = b) {n q i : ℕ}
     (hq : q < n) (hi : i < b) : (concatBlocks f n)[b * q + i]! = (f q)[i]! := by
   induction n with
@@ -953,6 +1019,7 @@ theorem getElem!_concatBlocks {f : ℕ → Array UInt8} {b : ℕ} (h : ∀ q, (f
     · rw [Array.getElem?_append_right (by rw [size_concatBlocks h]; exact Nat.le_add_right _ _),
         size_concatBlocks h, Nat.add_sub_cancel_left]
 
+/-- Block `q` of `concatBlocks`, extracted. -/
 theorem extract_concatBlocks {f : ℕ → Array UInt8} {b : ℕ} (h : ∀ q, (f q).size = b) {n q : ℕ}
     (hq : q < n) : (concatBlocks f n).extract (b * q) (b * q + b) = f q := by
   have hle : b * q + b ≤ b * n := by
@@ -962,6 +1029,8 @@ theorem extract_concatBlocks {f : ℕ → Array UInt8} {b : ℕ} (h : ∀ q, (f 
   rw [h] at h2
   rw [Array.getElem_extract, ← getElem!_pos, ← getElem!_pos (f q) i, getElem!_concatBlocks h hq h2]
 
+/-- The fold of `recordStep` over the first `m` rounds gives the state after them and the recorded
+states before them. -/
 theorem recordStep_foldl (s : Shape) (sched X : Array UInt8) (m : ℕ) :
     (List.range' 1 m).foldl (recordStep s sched) (aesState s sched X 0, ByteArray.empty) =
       (aesState s sched X m, ⟨concatBlocks
@@ -1013,6 +1082,7 @@ def keyStep (s : Shape) (acc : Array UInt8 × UInt8) (i : ℕ) : Array UInt8 × 
   let w := w.push (w[4 * (i - s.nk) + 3]! ^^^ u.2.2.2)
   if i % s.nk == 0 then (w, xtime acc.2) else (w, acc.2)
 
+/-- `expandKey` as a fold of `keyStep` over the words from `N_k`. -/
 theorem expandKey_eq (s : Shape) (key : ByteArray) :
     expandKey s key = ((List.range' s.nk (s.nb * (s.rounds + 1) - s.nk)).foldl (keyStep s)
       ((Array.range (4 * s.nk)).map fun i => key.get! i, 1)).1 := by
@@ -1023,25 +1093,30 @@ theorem expandKey_eq (s : Shape) (key : ByteArray) :
   rfl
 
 
+/-- Pushing a byte leaves the earlier bytes unchanged. -/
 theorem getElem!_push_lt {A : Array UInt8} (a : UInt8) {x : ℕ} (h : x < A.size) :
     (A.push a)[x]! = A[x]! := by
   rw [getElem!_pos _ x (by simp; omega), Array.getElem_push_lt h, ← getElem!_pos]
 
+/-- The pushed byte is at the old size. -/
 theorem getElem!_push_size (A : Array UInt8) (a : UInt8) : (A.push a)[A.size]! = a := by
   rw [getElem!_pos _ A.size (by simp), Array.getElem_push_eq]
 
 /-- The round constant `x^n` of the key schedule, as a byte. -/
 def rconByte (n : ℕ) : UInt8 := (List.range n).foldl (fun r _ => xtime r) 1
 
+/-- The next round constant is `xtime` of the previous one. -/
 theorem rconByte_succ (n : ℕ) : rconByte (n + 1) = xtime (rconByte n) := by
   simp [rconByte, List.range_succ]
 
+/-- `keyWordU` of word `i` reads only the words before it. -/
 theorem keyWordU_congr (s : Shape) {A B : Array UInt8} (r : UInt8) {i : ℕ} (hi : 1 ≤ i)
     (h : ∀ x < 4 * i, A[x]! = B[x]!) : keyWordU s A r i = keyWordU s B r i := by
   unfold keyWordU
   rw [h _ (by omega), h (4 * (i - 1) + 1) (by omega), h (4 * (i - 1) + 2) (by omega),
     h (4 * (i - 1) + 3) (by omega)]
 
+/-- `i / n` is `(i - 1) / n`, plus one when `n` divides `i`. -/
 theorem div_eq_pred_div {n i : ℕ} (_hn : 0 < n) (hi : 1 ≤ i) :
     i / n = (i - 1) / n + if n ∣ i then 1 else 0 := by
   conv_lhs => rw [show i = (i - 1) + 1 by omega]

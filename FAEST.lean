@@ -30,6 +30,12 @@ public import FAEST.ZkHashModel
 public import FAEST.ConstraintList
 public import FAEST.QuickSilverCheck
 public import FAEST.FiatShamirBound
+public import FAEST.ProverAlgebra
+public import FAEST.SboxAlgebra
+public import FAEST.OwfCircuit
+public import FAEST.SymbolicCircuit
+public import FAEST.KeySchedule
+public import FAEST.OwfConstraints
 public import FAEST.KatScheme
 
 /-!

@@ -16,7 +16,17 @@ public import Mathlib.Algebra.BigOperators.Fin
 /-!
 # The one-way function's constraints are the AES circuit
 
-scratch
+FAEST's constraint polynomials (`constraintPolys`) say exactly that the witness holds a key the
+one-way function maps from the input to the output:
+
+* `owfConstraints_holds_iff_eval`: the executable constraints hold on wires of bits exactly when
+  every constraint polynomial vanishes at those bits;
+* `owf_of_holds` and `owf_witnessKey` (soundness): a binary witness at which every constraint
+  polynomial vanishes holds a key `k` with `owf k x = y`, for FAEST-λ (one or two blocks) and
+  FAEST-EM;
+* `owfConstraints_extendWitness` and `satisfies_extendedBits` (completeness): the bits of the
+  extended witness of an accepted key satisfy every constraint polynomial for the input and the
+  one-way function's output.
 -/
 
 @[expose] public section
@@ -27,6 +37,8 @@ open Assay Assay.BinaryField Assay.Vole Polynomial VCVio.Algorithms.Rijndael
 
 /-! ## Constraints that hold, and their polynomials -/
 
+/-- Feeding constraints to `holdsSink` holds exactly when the start holds and every constraint's
+polynomial has degree at most its bound (2 or 7) and top coefficient zero. -/
 theorem feed_holdsSink_iff (F : BinaryField) (z : Prop) (l : List Constraint) :
     (holdsSink F).feed z l ↔ z ∧ ∀ c ∈ l, Poly.Top F (if c.1 then 7 else 2) c.2 0 := by
   -- A fold of conjunctions.
@@ -164,6 +176,7 @@ theorem encBlock_sound (hp : p ∈ allParamSets) {z : Prop} {input output k w : 
 
 end ParamSet
 
+/-- Adding the constant `1` to wires carrying the bits of `A` flips the low bit of its first byte. -/
 theorem val_addConst_one {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A) (hA : 0 < A.size) :
     (a.addConst #[1]).val = bytesBits (A.set! 0 (A[0]! ^^^ 1)) := by
   -- Bit `0` flips; every other bit stays.
@@ -189,6 +202,7 @@ theorem val_addConst_one {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A
     rw [show (#[1] : Array ℕ).getD i 0 = 0 by
       rw [Array.getD_eq_getD_getElem?, getElem?_neg _ _ (by simp; omega)]; rfl, Nat.xor_zero]
 
+/-- Reading the first `b.size` bytes of `b` one by one gives its data. -/
 theorem map_range_get! (b : ByteArray) {n : ℕ} (hb : b.size = n) :
     (Array.range n).map (fun i => b.get! i) = b.data := by
   apply Array.ext (by simp [← hb])
@@ -293,6 +307,7 @@ theorem owf_of_holds_aes (hp : p ∈ allParamSets) (hem : p.em = false) {w : Wir
       Array.extract_eq_self_of_le (by simp [h1] at hy; rw [← ByteArray.size_data] at hy; omega)]
     exact Array.empty_append
 
+/-- AES's key schedule has `4 N_b (R + 1)` bytes. -/
 theorem expandKey_size (s : Shape) (hk : 1 ≤ s.nk) (hle : s.nk ≤ s.nb * (s.rounds + 1))
     (key : ByteArray) : (expandKey s key).size = 4 * s.nb * (s.rounds + 1) := by
   rw [expandKey_eq, (expandKey_spec_aux s hk key _).1]; rw [Nat.mul_assoc]; congr 1; omega
@@ -399,6 +414,7 @@ theorem byte_bit_all : ∀ a : Fin 8 → Fin 2, ∀ i : Fin 8,
 def packBits (n : ℕ) (b : ℕ → ℕ) : Array UInt8 :=
   (Array.range n).map fun j => (∑ k : Fin 8, b (8 * j + k) * 2 ^ (k : ℕ)).toUInt8
 
+/-- The bits of `packBits n b` are the first `8 n` values of `b`, when each is a bit. -/
 theorem bytesBits_packBits {n : ℕ} {b : ℕ → ℕ} (hb : ∀ i, b i ≤ 1) :
     bytesBits (packBits n b) = (Array.range (8 * n)).map b := by
   -- Bit `i` of byte `i / 8` is `b i`.
@@ -470,6 +486,7 @@ end ParamSet
 
 /-! ## Completeness -/
 
+/-- An accepted key's first byte does not have both low bits set (checked on every byte). -/
 theorem keyAccepted_bits_all : ∀ b : UInt8, (b &&& 3 != 3) = true →
     b.toNat % 2 = 0 ∨ (b.toNat >>> 1) % 2 = 0 := by decide
 
@@ -487,6 +504,7 @@ theorem keyBit_holds {F : BinaryField} (hF : F.WellFormed) {w : Wires} {D : Arra
   · rw [h0, BinaryField.elem_zero, zero_mul]
   · rw [h1, BinaryField.elem_zero, mul_zero]
 
+/-- Appending blocks to `a` in a fold over `range n` appends their concatenation. -/
 theorem data_foldl_append (g : ℕ → ByteArray) (a : ByteArray) (n : ℕ) :
     ((List.range n).foldl (fun acc i => acc ++ g i) a).data =
       a.data ++ concatBlocks (fun i => (g i).data) n := by
@@ -495,13 +513,16 @@ theorem data_foldl_append (g : ℕ → ByteArray) (a : ByteArray) (n : ℕ) :
   | succ n ih => rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
       ByteArray.data_append, ih, concatBlocks, Array.append_assoc]
 
-theorem getElem!_append_left' {A B : Array UInt8} {i : ℕ} (h : i < A.size) : (A ++ B)[i]! = A[i]! := by
+/-- `getElem!` of an append, below the left part's size, reads the left part. -/
+theorem getElem!_append_lt {A B : Array UInt8} {i : ℕ} (h : i < A.size) : (A ++ B)[i]! = A[i]! := by
   simp only [getElem!_def]; rw [Array.getElem?_append_left h]
 
-theorem getElem!_append_right' {A B : Array UInt8} {i : ℕ} (h : A.size ≤ i) :
+/-- `getElem!` of an append, at or past the left part's size, reads the right part. -/
+theorem getElem!_append_ge {A B : Array UInt8} {i : ℕ} (h : A.size ≤ i) :
     (A ++ B)[i]! = B[i - A.size]! := by
   simp only [getElem!_def]; rw [Array.getElem?_append_right h]
 
+/-- The middle part of a three-way append, extracted at its offset. -/
 theorem extract_append_mid (A B C : Array UInt8) {n : ℕ} (hn : A.size = n) :
     (A ++ B ++ C).extract n (n + B.size) = B := by
   subst hn
@@ -511,11 +532,13 @@ theorem extract_append_mid (A B C : Array UInt8) {n : ℕ} (hn : A.size = n) :
   rw [Array.getElem_append_left (by simp; omega), Array.getElem_append_right (by omega)]
   simp
 
+/-- The right part of an append, extracted at its offset. -/
 theorem extract_append_last (A B : Array UInt8) {n : ℕ} (hn : A.size = n) :
     (A ++ B).extract n (n + B.size) = B := by
   have := extract_append_mid A B #[] hn
   rwa [Array.append_empty] at this
 
+/-- A fold that appends to `a` appends to `a` what the same fold appends to the empty array. -/
 theorem data_foldl_append_list {α : Type} (g : α → ByteArray) (l : List α) (a : ByteArray) :
     (l.foldl (fun acc b => acc ++ g b) a).data =
       a.data ++ (l.foldl (fun acc b => acc ++ g b) ByteArray.empty).data := by
@@ -525,17 +548,20 @@ theorem data_foldl_append_list {α : Type} (g : α → ByteArray) (l : List α) 
     rw [List.foldl_cons, List.foldl_cons, ih, ih (ByteArray.empty ++ g b), ByteArray.data_append,
       ByteArray.data_append, show ByteArray.empty.data = #[] from rfl, Array.empty_append, Array.append_assoc]
 
+/-- Appending blocks to the empty array in a fold over `range n` gives their concatenation. -/
 theorem data_foldl_range_append (g : ℕ → ByteArray) (n : ℕ) :
     ((List.range n).foldl (fun acc i => acc ++ g i) ByteArray.empty).data =
       concatBlocks (fun i => (g i).data) n := by
   rw [data_foldl_append, show ByteArray.empty.data = #[] from rfl, Array.empty_append]
 
+/-- `concatBlocks` reads only its first `n` blocks. -/
 theorem concatBlocks_congr {f g : ℕ → Array UInt8} {n : ℕ} (h : ∀ q < n, f q = g q) :
     concatBlocks f n = concatBlocks g n := by
   induction n with
   | zero => rfl
   | succ n ih => rw [concatBlocks, concatBlocks, ih fun q hq => h q (by omega), h n (by omega)]
 
+/-- `getElem!_concatBlocks` when only the first `n` blocks have size `b`. -/
 theorem getElem!_concatBlocks_of {f : ℕ → Array UInt8} {b n q i : ℕ} (h : ∀ q < n, (f q).size = b)
     (hq : q < n) (hi : i < b) : (concatBlocks f n)[b * q + i]! = (f q)[i]! := by
   -- Pad the blocks past `n`.
@@ -544,12 +570,14 @@ theorem getElem!_concatBlocks_of {f : ℕ → Array UInt8} {b n q i : ℕ} (h : 
   rw [hc, getElem!_concatBlocks (fun q => by by_cases hq : q < n <;> simp [hq, h]) hq hi]
   simp [hq]
 
+/-- `size_concatBlocks` when only the first `n` blocks have size `b`. -/
 theorem size_concatBlocks_of {f : ℕ → Array UInt8} {b n : ℕ} (h : ∀ q < n, (f q).size = b) :
     (concatBlocks f n).size = b * n := by
   have hc := concatBlocks_congr (n := n) (f := f)
     (g := fun q => if q < n then f q else Array.replicate b 0) fun q hq => by simp [hq]
   rw [hc, size_concatBlocks (b := b) (fun q => by by_cases hq : q < n <;> simp [hq, h])]
 
+/-- Consecutive four-byte words of `E` concatenate to its prefix. -/
 theorem concatBlocks_extract (E : Array UInt8) {n : ℕ} (hn : 4 * n ≤ E.size) :
     concatBlocks (fun i => E.extract (4 * i) (4 * i + 4)) n = E.extract 0 (4 * n) := by
   induction n with
@@ -559,6 +587,8 @@ theorem concatBlocks_extract (E : Array UInt8) {n : ℕ} (hn : 4 * n ≤ E.size)
     congr 1; omega
 
 namespace ParamSet
+/-- The extended witness's shape for FAEST-λ: `N_k = λ/32`, the stride between S-box words is
+`IWD_INC/32`, and `R/2 - 1` states are recorded. -/
 theorem witnessShape : ∀ p ∈ allParamSets, p.em = false → p.lambda / 32 = p.nk ∧
     (if p.lambda = 192 then 6 else 4) = p.iwdInc / 32 ∧ p.rounds / 2 - 1 = (p.rounds - 1) / 2 := by
   intro p hp
@@ -567,6 +597,8 @@ theorem witnessShape : ∀ p ∈ allParamSets, p.em = false → p.lambda / 32 = 
 
 variable {p : ParamSet}
 
+/-- **The extended witness of FAEST-λ, as bytes**: the key's words of the schedule, the schedule's
+S-box words, then each block's recorded states. -/
 theorem extendWitness_aes (hp : p ∈ allParamSets) (hem : p.em = false) (key x : ByteArray) :
     (p.extendWitness key x).data =
       concatBlocks (fun i => (expandKey p.cipher key).extract (4 * i) (4 * i + 4)) p.nk ++
@@ -581,11 +613,15 @@ theorem extendWitness_aes (hp : p ∈ allParamSets) (hem : p.em = false) (key x 
     data_foldl_range_append, h1, h2]
   simp only [Nat.mul_comm (p.iwdInc / 32)]
 
+/-- A state after SubBytes and ShiftRows has `4 N_st` bytes. -/
 theorem size_shiftRows_subBytes {p : ParamSet} (hp : p ∈ allParamSets) (st : Array UInt8) :
     (shiftRows p.cipher (subBytes st)).size = 4 * p.nst := by
   obtain ⟨hnb, -, -⟩ := cipher_facts p hp
   simp [shiftRows, Shape.blockBytes, hnb]
 
+/-- **Completeness of one block**: the encryption constraints hold on wires carrying the input,
+the key schedule, the output of AES and, from byte `off` of the witness, the block's recorded
+states. -/
 theorem encBlock_complete (hp : p ∈ allParamSets) {z : Prop} (hz : z) {input output k w : Wires}
     {D W X : Array UInt8} {off : ℕ} (hw : w.val = bytesBits D)
     (hX : X.size = 4 * p.nst) (hin : input.val = bytesBits X) (hk : k.val = bytesBits W)
@@ -620,6 +656,9 @@ theorem extract_expandKey (hp : p ∈ allParamSets) (hem : p.em = false) {key : 
   rw [Array.getElem_extract, ← getElem!_pos, ← getElem!_pos, Nat.zero_add, hEk i (by omega)]
 
 
+/-- **Completeness of the circuit for FAEST-λ**: the extended witness of an accepted key fills the
+`ℓ` witness bits, and the constraints hold on its wires for the input and the one-way function's
+output. -/
 theorem owfConstraints_extendWitness_aes (hp : p ∈ allParamSets) (hem : p.em = false)
     {key x : ByteArray} (hkey : key.size = p.lambda / 8) (hx : x.size = 16)
     (hacc : keyAccepted key = true) :
@@ -669,9 +708,9 @@ theorem owfConstraints_extendWitness_aes (hp : p ∈ allParamSets) (hem : p.em =
   have hske' : ∀ jj < p.ske / 4, ∀ r < 4,
       D[p.lambda / 8 + 4 * jj + r]! = (p.witnessSchedule D)[4 * (p.nk + jj * (p.iwdInc / 32)) + r]! := by
     intro jj hjj r hr
-    rw [hWS, hDeq, Array.append_assoc, getElem!_append_right' (by omega), hks,
+    rw [hWS, hDeq, Array.append_assoc, getElem!_append_ge (by omega), hks,
       show p.lambda / 8 + 4 * jj + r - p.lambda / 8 = 4 * jj + r by omega,
-      getElem!_append_left' (by omega), hSP, getElem!_concatBlocks_of hSPb hjj hr, getElem!_extract_eq,
+      getElem!_append_lt (by omega), hSP, getElem!_concatBlocks_of hSPb hjj hr, getElem!_extract_eq,
       ite_pos_eq (by omega)]
   have hFE : p.keyForwardBytes D = E := by
     have h := (keySchedule_iff hp hem hDk).2 hske'
@@ -707,7 +746,7 @@ theorem owfConstraints_extendWitness_aes (hp : p ∈ allParamSets) (hem : p.em =
   have hw' : w.val = bytesBits D := hD ▸ hw
   -- the key-bit constraint and the key schedule's constraints
   have hD00 : D[0]! = key.data[0]! := by
-    rw [hDeq, Array.append_assoc, getElem!_append_left' (by rw [hks, hl]; omega)]
+    rw [hDeq, Array.append_assoc, getElem!_append_lt (by rw [hks, hl]; omega)]
   have hkb : (holdsSink p.field).deg2 True (Poly.mul p.proverCtx.F (w.poly 0) (w.poly 1)) := by
     refine ⟨trivial, keyBit_holds (field_wellFormed hp) hw' (by omega) ?_⟩
     rw [hD00]; exact hacc
@@ -792,6 +831,9 @@ theorem owfConstraints_extendWitness_aes (hp : p ∈ allParamSets) (hem : p.em =
     exact encBlock_complete hp (encBlock_complete hp hkz hw' hxs hin hk2 hW hstate1 ho1) hw'
       (by simp only [Array.size_set!]; exact hxs) (val_addConst_one hin hx0) hk2 hW hstate2 ho2
 
+/-- **Completeness of the circuit for FAEST-EM**: the extended witness of an accepted key fills
+the `ℓ` witness bits, and the constraints hold on its wires for the input and the one-way
+function's output. -/
 theorem owfConstraints_extendWitness_em (hp : p ∈ allParamSets) (hem : p.em = true)
     {key x : ByteArray} (hkey : key.size = p.lambda / 8) (hacc : keyAccepted key = true) :
     8 * (p.extendWitness key x).data.size = p.ell ∧ ∀ w : Wires,
@@ -863,7 +905,7 @@ theorem owfConstraints_extendWitness_em (hp : p ∈ allParamSets) (hem : p.em = 
       rfl (by ring)
     rwa [Nat.zero_add, hxor, ← hCs, Array.extract_size] at this
   have hD00 : D[0]! = key.data[0]! := by
-    rw [hDeq, getElem!_append_left' (by omega)]
+    rw [hDeq, getElem!_append_lt (by omega)]
   have hkb : (holdsSink p.field).deg2 True (Poly.mul p.proverCtx.F (w.poly 0) (w.poly 1)) := by
     refine ⟨trivial, keyBit_holds (field_wellFormed hp) hw' (by rw [hDeq]; simp; omega) ?_⟩
     rw [hD00]; exact hacc
@@ -906,6 +948,23 @@ theorem satisfies_extendedBits [Fact (Irreducible p.field.modulus)] (hp : p ∈ 
     Array.replicate p.ell 0⟩) hp hv (by simp) hb x (owf p key x)).1 (hc _ rfl)
   intro k
   simpa [extendedBits] using h k
+
+/-- Every constraint has degree 2 or 7, so at most 7. -/
+theorem constraintDegree_le (x y : ByteArray) (j : Fin (p.constraintCount x y)) :
+    p.constraintDegree x y j ≤ 7 := by
+  unfold constraintDegree; split <;> omega
+
+/-- **Every constraint polynomial has total degree at most 7.** -/
+theorem totalDegree_constraintPolys_le [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
+    (x y : ByteArray) (j : Fin (p.constraintCount x y)) :
+    (p.constraintPolys x y j).totalDegree ≤ 7 :=
+  -- The bound of the symbolic run, on wires of zeros.
+  ((toPolynomial_owfConstraintList hp (w := ⟨Array.replicate p.ell 0, Array.replicate p.ell 0⟩)
+    (by simp) (by simp) (fun i => by
+      by_cases hi : i < p.ell
+      · rw [getElem!_pos _ i (by simpa using hi)]; simp
+      · rw [getElem!_neg _ i (by simpa using hi)]; exact Nat.zero_le 1) x y j).2.2).trans
+    (constraintDegree_le x y j)
 
 end ParamSet
 end FAEST

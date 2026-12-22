@@ -12,7 +12,16 @@ public import FAEST.SymbolicCircuit
 /-!
 # The key schedule's constraints
 
-scratch
+FAEST-λ's witness carries the AES key and, for every S-box word of the key schedule (every
+`IWD_INC/32`-th word from `N_k`), the inverse-affine images of that word's S-box outputs. This file
+reads the key schedule's constraints (`expkeyConstraints`) on bytes:
+
+* `val_keyexpForward`, `val_keyexpBackward`: the wire computations `keyexpForward` and
+  `keyexpBackward` on bytes (`keyForwardBytes`, `keyBackwardBytes`);
+* `expkeyConstraints_holds_iff`: the constraints hold exactly when each S-box witness byte is the
+  inverse-affine image of `S` of the key byte it reads;
+* `keySchedule_iff`: that happens exactly when the witness's S-box words are those of the AES key
+  schedule of the witness's key (`witnessSchedule`), and then `keyForwardBytes` is that schedule.
 -/
 
 @[expose] public section
@@ -23,12 +32,16 @@ open Assay Assay.BinaryField Polynomial VCVio.Algorithms.Rijndael
 
 /-! ## Byte encodings without size conditions -/
 
+/-- An `if` whose condition holds is its first branch. -/
 theorem ite_pos_eq {α : Type} {c : Prop} [Decidable c] (h : c) (a b : α) :
     (if c then a else b) = a := by simp [h]
 
+/-- An `if` whose condition fails is its second branch. -/
 theorem ite_neg_eq {α : Type} {c : Prop} [Decidable c] (h : ¬c) (a b : α) :
     (if c then a else b) = b := by simp [h]
 
+/-- Bit `i` of the bits of `B` is bit `i % 8` of byte `i / 8`, with no bound on `i` (both sides
+are `0` past the end). -/
 theorem getElem!_bytesBits_eq (B : Array UInt8) (i : ℕ) :
     (bytesBits B)[i]! = (B[i / 8]!.toNat >>> (i % 8)) % 2 := by
   by_cases hi : i < 8 * B.size
@@ -37,6 +50,7 @@ theorem getElem!_bytesBits_eq (B : Array UInt8) (i : ℕ) :
     show (0 : ℕ) = (0 : UInt8).toNat >>> (i % 8) % 2
     simp
 
+/-- The bits of a byte range are the range of bits from eight times its offset. -/
 theorem extract_bytesBits_eq (B : Array UInt8) (o n : ℕ) :
     (bytesBits B).extract (8 * o) (8 * o + 8 * n) = bytesBits (B.extract o (o + n)) := by
   apply getElem!_eq_of_ext (by simp [size_bytesBits]; omega)
@@ -47,10 +61,13 @@ theorem extract_bytesBits_eq (B : Array UInt8) (o n : ℕ) :
   simp only [show 8 * o + i < 8 * o + 8 * n by omega, show o + i / 8 < o + n by omega,
     ↓reduceIte, show (8 * o + i) / 8 = o + i / 8 by omega, show (8 * o + i) % 8 = i % 8 by omega]
 
+/-- Wires that carry the bits of `A`, restricted to whole bytes, carry the bits of those bytes of
+`A`. -/
 theorem val_extract_eq {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A) (o n : ℕ) :
     (a.extract (8 * o) (8 * n)).val = bytesBits (A.extract o (o + n)) := by
   simp only [Wires.extract, ha]; exact extract_bytesBits_eq A o n
 
+/-- The XOR of wires carrying the bits of `A` and `B` carries the bits of `xorBytes A B`. -/
 theorem val_xor_eq {a b : Wires} {A B : Array UInt8} (ha : a.val = bytesBits A)
     (hb : b.val = bytesBits B) : (a.xor b).val = bytesBits (xorBytes A B) := by
   apply getElem!_eq_of_ext (by simp [Wires.xor, ha, size_bytesBits, xorBytes])
@@ -61,6 +78,7 @@ theorem val_xor_eq {a b : Wires} {A B : Array UInt8} (ha : a.val = bytesBits A)
     getElem!_bytesBits_eq, getElem!_bytesBits_eq, xorBytes, getElem!_map_range _ (by omega),
     UInt8.toNat_xor, bit_xor]
 
+/-- The bits of a concatenation are the concatenation of the bits. -/
 theorem bytesBits_append (A B : Array UInt8) : bytesBits (A ++ B) = bytesBits A ++ bytesBits B := by
   apply getElem!_eq_of_ext (by simp [size_bytesBits]; omega)
   intro i hi
@@ -74,10 +92,12 @@ theorem bytesBits_append (A B : Array UInt8) : bytesBits (A ++ B) = bytesBits A 
   · simp only [show (i - 8 * A.size) / 8 = i / 8 - A.size by omega,
       show (i - 8 * A.size) % 8 = i % 8 by omega]
 
+/-- Appended wires carry the bits of the appended bytes. -/
 theorem val_append {a b : Wires} {A B : Array UInt8} (ha : a.val = bytesBits A)
     (hb : b.val = bytesBits B) : (a.append b).val = bytesBits (A ++ B) := by
   rw [bytesBits_append, ← ha, ← hb]; rfl
 
+/-- `val_extract_eq` with the bit offset and length given as eight times byte counts. -/
 theorem val_extract_of {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A) {o' n' : ℕ}
     (o n : ℕ) (ho : o' = 8 * o) (hn : n' = 8 * n) :
     (a.extract o' n').val = bytesBits (A.extract o (o + n)) := by
@@ -116,10 +136,13 @@ def keyForwardBytes (D : Array UInt8) : Array UInt8 := Id.run do
         (y.extract (4 * (j - 1)) (4 * (j - 1) + 4))
   return y
 
+/-- Every parameter set's `λ` is a whole number of bytes. -/
 theorem lambda_eq : ∀ p ∈ allParamSets, p.lambda = 8 * (p.lambda / 8) := by decide
 
 variable {p}
 
+/-- **`keyexpForward` on bytes**: on wires that carry the bits of `D`, it carries the bits of
+`keyForwardBytes D`. -/
 theorem val_keyexpForward (hp : p ∈ allParamSets) {w : Wires} {D : Array UInt8}
     (hw : w.val = bytesBits D) : (p.keyexpForward w).val = bytesBits (p.keyForwardBytes D) := by
   -- The same loop on bits and on bytes, with the witness offset in bits eight times that in
@@ -136,6 +159,7 @@ theorem val_keyexpForward (hp : p ∈ allParamSets) {w : Wires} {D : Array UInt8
   · exact ⟨val_append hxy (val_xor_eq (val_extract_of hxy _ 4 (by ring) rfl)
       (val_extract_of hxy _ 4 (by ring) rfl)), rfl⟩
 
+/-- The bits of a one-byte array are `byteBits` of that byte. -/
 theorem bytesBits_singleton (b : UInt8) : bytesBits #[b] = byteBits b.toNat := by
   apply getElem!_eq_of_ext (by simp [size_bytesBits, byteBits])
   intro i hi
@@ -144,8 +168,11 @@ theorem bytesBits_singleton (b : UInt8) : bytesBits #[b] = byteBits b.toNat := b
     show i % 8 = i by omega]
   rfl
 
+/-- Every parameter set's `IWD_INC` is a whole number of bytes. -/
 theorem iwdInc_eq : ∀ p ∈ allParamSets, p.iwdInc = 8 * (p.iwdInc / 8) := by decide
 
+/-- **`keyexpBackward` on bytes**: on wires that carry the bits of `X` and `K`, it carries the
+bits of `keyBackwardBytes X K`. -/
 theorem val_keyexpBackward (hp : p ∈ allParamSets) {x k : Wires} {X K : Array UInt8}
     (hx : x.val = bytesBits X) (hk : k.val = bytesBits K) (hX : p.ske ≤ X.size) :
     (p.keyexpBackward x k).val = bytesBits (p.keyBackwardBytes X K) := by
@@ -181,6 +208,7 @@ def expkeyStep {σ : Type} (ctx : ProverCtx) (sink : ConstraintSink σ) (k wFlat
       sink.deg2 (sink.deg2 z ((Poly.mul ctx.F kc[1]! wc[0]!).add (Poly.shift 1 kc[0]!)))
         ((Poly.mul ctx.F kc[0]! wc[1]!).add (Poly.shift 1 wc[0]!))) zi.1, zi.2 + p.iwdInc)
 
+/-- The key schedule's constraints as a fold of `expkeyStep` over the S-box words. -/
 theorem expkeyConstraints_eq {σ : Type} (ctx : ProverCtx) (sink : ConstraintSink σ) (z : σ)
     (w : Wires) :
     p.expkeyConstraints ctx sink z w =
@@ -276,6 +304,7 @@ def keyForwardStep (p : ParamSet) (D : Array UInt8) (s : Array UInt8 × ℕ) (j 
   else (s.1 ++ xorBytes (s.1.extract (4 * (j - p.nk)) (4 * (j - p.nk) + 4))
     (s.1.extract (4 * (j - 1)) (4 * (j - 1) + 4)), s.2)
 
+/-- `keyForwardBytes` as a fold of `keyForwardStep` over the words from `N_k`. -/
 theorem keyForwardBytes_eq (p : ParamSet) (D : Array UInt8) :
     p.keyForwardBytes D = ((List.range' p.nk (4 * (p.rounds + 1) - p.nk)).foldl
       (p.keyForwardStep D) (D.extract 0 (p.lambda / 8), p.lambda / 8)).1 := by
@@ -285,10 +314,12 @@ theorem keyForwardBytes_eq (p : ParamSet) (D : Array UInt8) :
   simp only [Assay.ite_pure_yield, List.forIn_pure_yield_eq_foldl, bind_pure_comp]
   rfl
 
+/-- Byte `i` of `xorBytes A B` is the XOR of the bytes `i` of `A` and `B`. -/
 theorem getElem!_xorBytes (A B : Array UInt8) {i : ℕ} (hi : i < A.size) :
     (xorBytes A B)[i]! = A[i]! ^^^ B[i]! := by
   rw [xorBytes, getElem!_map_range _ hi]
 
+/-- `xorBytes A B` has the size of `A`. -/
 theorem size_xorBytes (A B : Array UInt8) : (xorBytes A B).size = A.size := by simp [xorBytes]
 
 /-- **The words of `keyForwardBytes`**: the key from the witness, each S-box word (every
@@ -375,6 +406,7 @@ def keyBackwardStep (p : ParamSet) (X K : Array UInt8) (s : Array UInt8 × ℕ) 
   let xt := if j % p.rconEvery = 0 then xorBytes xt #[rconByte (j / p.rconEvery)] else xt
   (s.1 ++ xt.map invAffineByte, if j % 4 = 3 then s.2 + p.iwdInc / 8 else s.2)
 
+/-- `keyBackwardBytes` as a fold of `keyBackwardStep` over the S-box bytes. -/
 theorem keyBackwardBytes_eq (p : ParamSet) (X K : Array UInt8) :
     p.keyBackwardBytes X K = ((List.range' 0 p.ske).foldl (p.keyBackwardStep X K) (#[], 0)).1 := by
   unfold keyBackwardBytes keyBackwardStep
@@ -438,6 +470,8 @@ of `λ = 256`. -/
 def keyRot (p : ParamSet) (jj r : ℕ) : ℕ :=
   if p.lambda = 256 && 4 * jj % 8 ≠ 0 then r else (r + 1) % 4
 
+/-- A fold that conjoins two conditions on each element holds exactly when the start holds and
+every element meets both. -/
 theorem foldl_and_iff {α : Type} (A B : α → Prop) (l : List α) (z : Prop) :
     l.foldl (fun z x => (z ∧ A x) ∧ B x) z ↔ z ∧ ∀ x ∈ l, A x ∧ B x := by
   induction l generalizing z with
@@ -604,12 +638,15 @@ theorem eq_of_keyRec (s : Shape) (hk : 1 ≤ s.nk) {A B : Array UInt8} {N : ℕ}
   eq_of_words h0 fun i h1 h2 hlt b hb => by
     rw [hA i h1 h2 b hb, hB i h1 h2 b hb, hlt _ (by omega), keyWordU_congr s _ (by omega) hlt]
 
+/-- `ByteArray.get!` of a byte array is `getElem!` of its data. -/
 theorem get!_mk (A : Array UInt8) (x : ℕ) : (ByteArray.mk A).get! x = A[x]! := rfl
 
+/-- XOR cancellation: `b ⊕ ((a ⊕ b ⊕ c) ⊕ c) = a`. -/
 theorem xor_xor_cancel (a b c : UInt8) : b ^^^ ((a ^^^ b ^^^ c) ^^^ c) = a := by
   rw [UInt8.xor_assoc (a ^^^ b), UInt8.xor_self, UInt8.xor_zero, ← UInt8.xor_assoc,
     UInt8.xor_comm b a, UInt8.xor_assoc, UInt8.xor_self, UInt8.xor_zero]
 
+/-- XOR cancellation: `(b ⊕ (a ⊕ c)) ⊕ b ⊕ c = a`. -/
 theorem xor_xor_cancel' (a b c : UInt8) : (b ^^^ (a ^^^ c)) ^^^ b ^^^ c = a := by
   rw [UInt8.xor_comm b, UInt8.xor_assoc, UInt8.xor_assoc, ← UInt8.xor_assoc b b, UInt8.xor_self,
     UInt8.zero_xor, UInt8.xor_assoc, UInt8.xor_self, UInt8.xor_zero]
@@ -620,6 +657,8 @@ namespace ParamSet
 def witnessSchedule (p : ParamSet) (D : Array UInt8) : Array UInt8 :=
   expandKey p.cipher ⟨D.extract 0 (p.lambda / 8)⟩
 
+/-- The witness's key schedule has `16 (R + 1)` bytes, starts with the witness's first `4 N_k`
+bytes, and follows the key schedule's recurrence after them. -/
 theorem witnessSchedule_spec {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
     (D : Array UInt8) :
     (p.witnessSchedule D).size = 16 * (p.rounds + 1) ∧
