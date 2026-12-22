@@ -46,15 +46,19 @@ open scoped ENNReal
 
 /-! ## The oracles -/
 
-/-- A fixed-length byte string is never missing: the zero string. -/
-instance (n : ℕ) : Nonempty {b : ByteArray // b.size = n} :=
-  ⟨⟨⟨Array.replicate n 0⟩, show (Array.replicate n (0 : UInt8)).size = n by simp⟩⟩
-
 /-- The values of `H0`: `3λ` bits. -/
 abbrev ParamSet.UhashValue (p : ParamSet) : Type := {b : ByteArray // b.size = 3 * (p.lambda / 8)}
 
 /-- The values of `H1`: `2λ` bits. -/
 abbrev ParamSet.H1Value (p : ParamSet) : Type := {b : ByteArray // b.size = p.h1Bytes}
+
+/-- `H0` has an answer: the zero string. -/
+instance (p : ParamSet) : Nonempty p.UhashValue :=
+  ⟨⟨⟨Array.replicate _ 0⟩, Array.size_replicate⟩⟩
+
+/-- `H1` has an answer: the zero string. -/
+instance (p : ParamSet) : Nonempty p.H1Value :=
+  ⟨⟨⟨Array.replicate _ 0⟩, Array.size_replicate⟩⟩
 
 /-- `H0` (left) and `H1` (right) as oracles on byte strings. -/
 abbrev ParamSet.bavcSpec (p : ParamSet) : OracleSpec (ByteArray ⊕ ByteArray) :=
@@ -209,15 +213,6 @@ section Runs
 
 variable {p : ParamSet}
 
-/-- Values related entry by entry to a list, through a function of their entries, are that
-function mapped over the list. -/
-theorem map_val_of_forall₂ {l : List ℕ} {ys : List p.H1Value} {R : ℕ → p.H1Value → Prop}
-    {F : ℕ → ByteArray} (h : List.Forall₂ R l ys) (hF : ∀ i y, R i y → y.1 = F i) :
-    ys.map Subtype.val = l.map F := by
-  induction h with
-  | nil => rfl
-  | cons hr _ ih => simp [hF _ _ hr, ih]
-
 /-- **A run of `H1` queries over a list**: it continues from a state that caches each query's
 answer and extends the starting state. -/
 theorem exists_of_mem_support_mapM_query {α : Type} (g : ℕ → ByteArray) :
@@ -296,8 +291,14 @@ theorem verifierQueries_cached {p : ParamSet} (hem : p.em = false) {α : Type}
     subst hz
     have h0 : p.cacheHash0 s₃.1 iv = u.1 := p.cacheHash0_of_eq (hc₃ _ _ (hc₂ _ _ (hc₁ _ _ hu)))
     have hys : ys.map Subtype.val = (List.range p.tau).map fun i =>
-        p.cacheHash1 s₃.1 (p.treeComs decom hidden keys iv u.1 i) :=
-      map_val_of_forall₂ h₂ fun i y' h => (p.cacheHash1_of_eq (hc₃ _ _ h)).symm
+        p.cacheHash1 s₃.1 (p.treeComs decom hidden keys iv u.1 i) := by
+      -- Entry by entry, through Mathlib's `Forall₂` on mapped lists.
+      have h : List.Forall₂ (fun a b => a = b) ((List.range p.tau).map fun i =>
+          p.cacheHash1 s₃.1 (p.treeComs decom hidden keys iv u.1 i)) (ys.map Subtype.val) := by
+        rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+        exact h₂.imp fun i y' h => p.cacheHash1_of_eq (hc₃ _ _ h)
+      rw [List.forall₂_eq_eq_eq] at h
+      exact h.symm
     refine ⟨rfl, ⟨l₃ ++ l₂ ++ l₁, by simp [hl₃, hl₂, hl₁]⟩,
       fun t y' h => hc₃ t y' (hc₂ t y' (hc₁ t y' h)), fun qs hqs x hx => ?_⟩
     simp only [ParamSet.bavcQueries, hk, hem, Bool.false_eq_true, ↓reduceIte, h0,
