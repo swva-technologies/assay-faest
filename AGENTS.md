@@ -79,6 +79,11 @@ FAEST/
   OwfConstraints.lean    The constraints are the AES circuit: soundness on binary witnesses, completeness (proofs)
   CrtLift.lean           Reducing modulo the tree moduli inverts W_CRT: Δ is injective on grinding-valid challenges; rawKey (proofs)
   VerifierTranscript.lean The verifier with hash functions; an accepted signature is an accepting ResponseAccepts transcript (proofs)
+  ByteOracle.lean        The verifier's hashes as random oracles on bytes (byteSpec); verifyQ; the byte EUF-NMA experiment
+  ByteReduction.lean     The router: a byte-level forger as a forger against the chained random oracle (chainForger)
+  RouterInvariant.lean   The router's mirror, snapshots and chained cache stay consistent (proofs)
+  ByteLink.lean          A verifying forgery at the end of a routed run is an accepted chained proof, unless binding breaks (proofs)
+  ByteNma.lean           EUF-NMA of the byte-level signatures: named key-recovery solver plus round and collision terms (proofs)
   Witness.lean           The extended witness
   Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ
   Sign.lean              Signing (executable): challenges, grinding, encoding

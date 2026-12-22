@@ -1050,6 +1050,103 @@ theorem toPolynomial_owfConstraintList (hp : p ∈ allParamSets) {w : Wires}
   refine ⟨?_, h2.1, h2.2⟩
   cases ((p.constraintPolyList owfIn owfOut)[j.1]).1 <;> simp
 
+/-! ## The number of constraints does not depend on the bytes -/
+
+section Count
+
+variable {σ : Type}
+
+/-- The key schedule's constraints add as many entries to lists of one length, whatever the
+witness's forms. -/
+theorem length_expkeyConstraintsS {z z' : List (Bool × MvPolynomial σ (AdjoinRoot p.field.modulus))}
+    (hz : z.length = z'.length) (w w' : Array (MvPolynomial σ (AdjoinRoot p.field.modulus))) :
+    (p.expkeyConstraintsS z w).1.length = (p.expkeyConstraintsS z' w').1.length := by
+  -- Two constraints per step, on both sides.
+  unfold expkeyConstraintsS
+  simp only [Id.run, bind_pure_comp]
+  refine (forIn_range_from_rel (fun (x y : List (Bool × MvPolynomial σ
+      (AdjoinRoot p.field.modulus)) × ℕ) => x.1.length = y.1.length ∧ x.2 = y.2) _ _ _ _ _ _
+      ?_ ?_).1
+  · exact ⟨hz, rfl⟩
+  rintro jj - - ⟨x, i⟩ ⟨y, i'⟩ ⟨hxy, rfl⟩
+  refine ⟨?_, rfl⟩
+  refine forIn_range_from_rel (fun x y : List (Bool × MvPolynomial σ
+      (AdjoinRoot p.field.modulus)) => x.length = y.length) _ _ _ _ _ _ hxy ?_
+  rintro r - - x' y' hx'y'
+  simp [ForInStep.Rel, hx'y']
+
+/-- The encryption constraints add as many entries to lists of one length, whatever the
+block's forms. -/
+theorem length_encConstraintsS {z z' : List (Bool × MvPolynomial σ (AdjoinRoot p.field.modulus))}
+    (hz : z.length = z'.length) (input output w k input' output' w' k' :
+      Array (MvPolynomial σ (AdjoinRoot p.field.modulus))) :
+    (p.encConstraintsS z input output w k).length =
+      (p.encConstraintsS z' input' output' w' k').length := by
+  -- One constraint per byte and round, on both sides.
+  unfold encConstraintsS
+  simp only [Id.run, bind_pure_comp]
+  refine (forIn_range_from_rel (fun (x : List (Bool × MvPolynomial σ
+      (AdjoinRoot p.field.modulus)) × Array (MvPolynomial σ (AdjoinRoot p.field.modulus)))
+      (y : List (Bool × MvPolynomial σ (AdjoinRoot p.field.modulus)) ×
+        Array (MvPolynomial σ (AdjoinRoot p.field.modulus))) => x.1.length = y.1.length)
+      _ _ _ _ _ _ hz ?_)
+  rintro r - - ⟨x, st⟩ ⟨y, st'⟩ hxy
+  dsimp only at hxy ⊢
+  have hin : ∀ (f g : ℕ → List (Bool × MvPolynomial σ (AdjoinRoot p.field.modulus)) →
+      Bool × MvPolynomial σ (AdjoinRoot p.field.modulus)),
+      (forIn [:4 * p.nst] x fun j s => (pure (ForInStep.yield (s ++ [f j s])) : Id _)).run.length =
+        (forIn [:4 * p.nst] y fun j s =>
+          (pure (ForInStep.yield (s ++ [g j s])) : Id _)).run.length :=
+    fun f g => forIn_range_from_rel (fun x y : List (Bool × MvPolynomial σ
+      (AdjoinRoot p.field.modulus)) => x.length = y.length) _ _ _ _ _ _ hxy
+      (fun j _ _ x' y' hx'y' => by simp [ForInStep.Rel, hx'y'])
+  simp only [Id.run_bind]
+  split <;> split <;> exact hin _ _
+
+/-- The one-way function's constraints have a length that does not depend on the bytes. -/
+theorem length_owfConstraintsS (w : Array (MvPolynomial σ (AdjoinRoot p.field.modulus)))
+    (owfIn owfOut owfIn' owfOut' : ByteArray) :
+    (p.owfConstraintsS [] w owfIn owfOut).length =
+      (p.owfConstraintsS [] w owfIn' owfOut').length := by
+  -- The same steps on both sides; only the constants differ.
+  unfold owfConstraintsS
+  simp only [Id.run, bind_pure_comp]
+  have hstep : ∀ (k k' : Array (MvPolynomial σ (AdjoinRoot p.field.modulus)))
+      (o o' : Array (MvPolynomial σ (AdjoinRoot p.field.modulus)))
+      (a a' : List (Bool × MvPolynomial σ (AdjoinRoot p.field.modulus)) ×
+        Array (MvPolynomial σ (AdjoinRoot p.field.modulus))), a.1.length = a'.1.length →
+      (forIn [:p.beta] a fun b s => (if b = 1 then pure (ForInStep.yield
+          (p.encConstraintsS s.1 (SWires.addConst p.field s.2 #[1])
+            (SWires.extract o (b * (32 * p.nst)) (32 * p.nst))
+            (SWires.extract w (p.lke + b * p.lenc) p.lenc) k, SWires.addConst p.field s.2 #[1]))
+        else pure (ForInStep.yield (p.encConstraintsS s.1 s.2
+            (SWires.extract o (b * (32 * p.nst)) (32 * p.nst))
+            (SWires.extract w (p.lke + b * p.lenc) p.lenc) k, s.2)) : Id _)).run.1.length =
+      (forIn [:p.beta] a' fun b s => (if b = 1 then pure (ForInStep.yield
+          (p.encConstraintsS s.1 (SWires.addConst p.field s.2 #[1])
+            (SWires.extract o' (b * (32 * p.nst)) (32 * p.nst))
+            (SWires.extract w (p.lke + b * p.lenc) p.lenc) k', SWires.addConst p.field s.2 #[1]))
+        else pure (ForInStep.yield (p.encConstraintsS s.1 s.2
+            (SWires.extract o' (b * (32 * p.nst)) (32 * p.nst))
+            (SWires.extract w (p.lke + b * p.lenc) p.lenc) k', s.2)) : Id _)).run.1.length := by
+    intro k k' o o' a a' ha
+    refine forIn_range_from_rel (fun (x y : List (Bool × MvPolynomial σ
+      (AdjoinRoot p.field.modulus)) × Array (MvPolynomial σ (AdjoinRoot p.field.modulus))) =>
+        x.1.length = y.1.length) _ _ _ _ _ _ ha ?_
+    rintro b - - ⟨x, st⟩ ⟨y, st'⟩ hxy
+    dsimp only at hxy ⊢
+    split <;> exact length_encConstraintsS hxy _ _ _ _ _ _ _ _
+  split
+  · exact hstep _ _ _ _ _ _ rfl
+  · exact hstep _ _ _ _ _ _ (length_expkeyConstraintsS rfl _ _)
+
+end Count
+
+/-- **The number of constraints does not depend on the bytes.** -/
+theorem constraintCount_eq (owfIn owfOut owfIn' owfOut' : ByteArray) :
+    p.constraintCount owfIn owfOut = p.constraintCount owfIn' owfOut' :=
+  length_owfConstraintsS _ _ _ _ _
+
 end ParamSet
 
 end FAEST

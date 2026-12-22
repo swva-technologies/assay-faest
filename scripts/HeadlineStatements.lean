@@ -402,4 +402,28 @@ example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParam
         (p.rawKey hp t) ⟨(p.sigFields sig).chall3, hs⟩ :=
   verifyWith_accepts hp htab hcrt hsize h
 
+/-! ## EUF-NMA of the byte-level signatures -/
+
+open OracleSpec OracleComp RoundByRound Assay Assay.MultiRound Assay.RandomOracle ENNReal in
+example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
+    (t : Crt.Tables) (hem : p.em = false) (htab : p.tables = some t)
+    (hcrt : t.crtLiftHolds = true)
+    (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.owfRelation)
+    (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray)) {q : ℕ}
+    (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) :
+    Pr{let b ← byteNmaExperiment p t hr.gen forger}[b = true] ≤
+      Pr{let b ← hardRelationExperiment hr
+          (nmaKeyRecovery (p.byteGames hp t) p.owfRelation (fun pk (_ : ByteArray) => pk)
+            fun pk => (p.byteGames hp t).chainAdversary (p.chainForger hp t forger pk))}[
+              b = true] +
+        ((4 * (q + (p.tau + 7)) + 3 : ℕ) : ℝ≥0∞) * (⨆ round, responseError p.RawChallenge
+          p.Challenge p.ChallengeRest (p.voleHashExceptions (p.ell + 6))
+            (p.zkBatchExceptions p.byteCount) 7 round) +
+        (((4 * (q + (p.tau + 7)) + 3 : ℕ) : ℝ≥0∞) * (2 ^ p.lambda)⁻¹ +
+          ((4 * (q + (p.tau + 7)) + 3 : ℕ) : ℝ≥0∞) * ((4 * (q + (p.tau + 7)) + 3 : ℕ) : ℝ≥0∞) *
+            (2 * (2 ^ p.lambda)⁻¹)) +
+        ((p.tau + 1) * ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ +
+          ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹)) :=
+  prEvent_byteNmaExperiment_le_owf hp t hem htab hcrt hr forger hq
+
 end FAEST

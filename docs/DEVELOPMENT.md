@@ -256,6 +256,23 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   the bits of the extended witness of an accepted key satisfy them for `y = owf k x`
   (`satisfies_extendedBits`). Keygen's rejection of keys whose first byte has both low bits set
   is what makes the first degree-two constraint (`k_0 k_1 = 0`) hold.
+* EUF-NMA of the byte-level signatures (non-EM sets). `ByteOracle.lean` models the verifier's
+  hash functions as random oracles on byte strings (`byteSpec`, outputs of the verifier's
+  lengths; `H5` stays SHAKE, inside the VOLE) and runs the verifier with oracle queries
+  (`verifyQ`). `ByteReduction.lean` turns a byte-level forger into a forger against the chained
+  random oracle of the padded response games (`chainForger`): a router answers `H9`, `H10`,
+  `H11` from the chained oracle at the protocol's messages, read back from the hash inputs, and
+  every other hash itself; before an `H9` query it asks `iv`, `H0(iv)` and `H1(h)`, so that the
+  commitment is fixed when `chall_1` is drawn, and the extracted response is read from the `H1`
+  queries made by then (`RouterInvariant.lean` keeps the router's mirror, snapshots and chained
+  cache consistent). `ByteLink.lean` shows that a forgery that verifies at the end of a routed
+  run is an accepted chained proof unless the commitment's binding breaks, and `ByteNma.lean`
+  bounds the rest: the routed run has the byte-level run's distribution, a binding break costs
+  `VoleBinding.lean`'s bound on the router's queries, and the chained experiment is bounded by
+  Assay's round-by-round theorem (`prEvent_byteNmaExperiment_le`). With the relation of the
+  one-way function the solver recovers a key mapping the public key's input to its output
+  (`prEvent_byteNmaExperiment_le_owf`). The FAEST-EM sets are not covered: their commitment has
+  no `H0` hash and its binding is not modelled.
 
 ## Verification
 

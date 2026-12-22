@@ -39,6 +39,11 @@ public import FAEST.KeySchedule
 public import FAEST.OwfConstraints
 public import FAEST.CrtLift
 public import FAEST.KatScheme
+public import FAEST.ByteOracle
+public import FAEST.ByteReduction
+public import FAEST.RouterInvariant
+public import FAEST.ByteLink
+public import FAEST.ByteNma
 
 /-!
 # FAEST
