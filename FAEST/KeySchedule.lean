@@ -1,0 +1,537 @@
+/-
+  assay-faest - FAEST signatures on the Assay library
+  Copyright (C) 2026  swva-technologies
+  MIT License; see LICENSE.
+-/
+
+module
+
+public import FAEST.OwfCircuit
+public import FAEST.SymbolicCircuit
+
+/-!
+# The key schedule's constraints
+
+scratch
+-/
+
+@[expose] public section
+
+namespace FAEST
+
+open Assay Assay.BinaryField Polynomial VCVio.Algorithms.Rijndael
+
+/-! ## Byte encodings without size conditions -/
+
+theorem ite_pos_eq {α : Type} {c : Prop} [Decidable c] (h : c) (a b : α) :
+    (if c then a else b) = a := by simp [h]
+
+theorem ite_neg_eq {α : Type} {c : Prop} [Decidable c] (h : ¬c) (a b : α) :
+    (if c then a else b) = b := by simp [h]
+
+theorem getElem!_bytesBits_eq (B : Array UInt8) (i : ℕ) :
+    (bytesBits B)[i]! = (B[i / 8]!.toNat >>> (i % 8)) % 2 := by
+  by_cases hi : i < 8 * B.size
+  · exact getElem!_bytesBits B hi
+  · rw [getElem!_neg _ i (by simp [size_bytesBits]; omega), getElem!_neg B (i / 8) (by omega)]
+    show (0 : ℕ) = (0 : UInt8).toNat >>> (i % 8) % 2
+    simp
+
+theorem extract_bytesBits_eq (B : Array UInt8) (o n : ℕ) :
+    (bytesBits B).extract (8 * o) (8 * o + 8 * n) = bytesBits (B.extract o (o + n)) := by
+  apply getElem!_eq_of_ext (by simp [size_bytesBits]; omega)
+  intro i hi
+  simp only [Array.size_extract, size_bytesBits] at hi
+  rw [getElem!_extract_eq, getElem!_bytesBits_eq, getElem!_bytesBits_eq,
+    getElem!_extract_eq]
+  simp only [show 8 * o + i < 8 * o + 8 * n by omega, show o + i / 8 < o + n by omega,
+    ↓reduceIte, show (8 * o + i) / 8 = o + i / 8 by omega, show (8 * o + i) % 8 = i % 8 by omega]
+
+theorem val_extract_eq {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A) (o n : ℕ) :
+    (a.extract (8 * o) (8 * n)).val = bytesBits (A.extract o (o + n)) := by
+  simp only [Wires.extract, ha]; exact extract_bytesBits_eq A o n
+
+theorem val_xor_eq {a b : Wires} {A B : Array UInt8} (ha : a.val = bytesBits A)
+    (hb : b.val = bytesBits B) : (a.xor b).val = bytesBits (xorBytes A B) := by
+  apply getElem!_eq_of_ext (by simp [Wires.xor, ha, size_bytesBits, xorBytes])
+  intro i hi
+  have hi : i < 8 * A.size := by simpa [Wires.xor, ha, size_bytesBits] using hi
+  simp only [Wires.xor, ha, hb]
+  rw [getElem!_map_range _ (by simpa [size_bytesBits] using hi), getElem!_bytesBits_eq,
+    getElem!_bytesBits_eq, getElem!_bytesBits_eq, xorBytes, getElem!_map_range _ (by omega),
+    UInt8.toNat_xor, bit_xor]
+
+theorem bytesBits_append (A B : Array UInt8) : bytesBits (A ++ B) = bytesBits A ++ bytesBits B := by
+  apply getElem!_eq_of_ext (by simp [size_bytesBits]; omega)
+  intro i hi
+  simp only [size_bytesBits, Array.size_append] at hi
+  rw [getElem!_append_eq, getElem!_bytesBits_eq, getElem!_bytesBits_eq, getElem!_bytesBits_eq,
+    getElem!_append_eq, size_bytesBits]
+  split_ifs with h1 h2 h2
+  · rfl
+  · omega
+  · omega
+  · simp only [show (i - 8 * A.size) / 8 = i / 8 - A.size by omega,
+      show (i - 8 * A.size) % 8 = i % 8 by omega]
+
+theorem val_append {a b : Wires} {A B : Array UInt8} (ha : a.val = bytesBits A)
+    (hb : b.val = bytesBits B) : (a.append b).val = bytesBits (A ++ B) := by
+  rw [bytesBits_append, ← ha, ← hb]; rfl
+
+theorem val_extract_of {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A) {o' n' : ℕ}
+    (o n : ℕ) (ho : o' = 8 * o) (hn : n' = 8 * n) :
+    (a.extract o' n').val = bytesBits (A.extract o (o + n)) := by
+  subst ho hn; exact val_extract_eq ha o n
+
+/-! ## The key schedule's words on bytes -/
+
+namespace ParamSet
+
+variable (p : ParamSet)
+
+/-- `keyexpBackward` on bytes: the S-box inputs of the key schedule through the inverse affine
+map. -/
+def keyBackwardBytes (X K : Array UInt8) : Array UInt8 := Id.run do
+  let mut out : Array UInt8 := #[]
+  let mut iwd := 0
+  for j in [0:p.ske] do
+    let mut xt := xorBytes (X.extract j (j + 1)) (K.extract (iwd + j % 4) (iwd + j % 4 + 1))
+    if j % p.rconEvery = 0 then xt := xorBytes xt #[rconByte (j / p.rconEvery)]
+    out := out ++ xt.map invAffineByte
+    if j % 4 = 3 then iwd := iwd + p.iwdInc / 8
+  return out
+
+/-- `keyexpForward` on bytes: the witness's key, then each word that leaves an S-box taken from
+the witness bytes `D`, and every other word the XOR of words `j - N_k` and `j - 1`. -/
+def keyForwardBytes (D : Array UInt8) : Array UInt8 := Id.run do
+  let nk := p.nk
+  let mut y := D.extract 0 (0 + p.lambda / 8)
+  let mut iwd := p.lambda / 8
+  for j in [nk:4 * (p.rounds + 1)] do
+    if j % nk = 0 || (nk > 6 && j % nk = 4) then
+      y := y ++ D.extract iwd (iwd + 4)
+      iwd := iwd + 4
+    else
+      y := y ++ xorBytes (y.extract (4 * (j - nk)) (4 * (j - nk) + 4))
+        (y.extract (4 * (j - 1)) (4 * (j - 1) + 4))
+  return y
+
+theorem lambda_eq : ∀ p ∈ allParamSets, p.lambda = 8 * (p.lambda / 8) := by decide
+
+variable {p}
+
+theorem val_keyexpForward (hp : p ∈ allParamSets) {w : Wires} {D : Array UInt8}
+    (hw : w.val = bytesBits D) : (p.keyexpForward w).val = bytesBits (p.keyForwardBytes D) := by
+  -- The same loop on bits and on bytes, with the witness offset in bits eight times that in
+  -- bytes.
+  unfold keyexpForward keyForwardBytes
+  simp only [Id.run, bind_pure_comp]
+  refine (forIn_range_from_rel (fun (x : Wires × ℕ) (y : Array UInt8 × ℕ) =>
+      x.1.val = bytesBits y.1 ∧ x.2 = 8 * y.2) _ _ _ _ _ _ ?_ ?_).1
+  · exact ⟨val_extract_of hw 0 _ rfl (lambda_eq p hp), lambda_eq p hp⟩
+  rintro j - - ⟨x, i⟩ ⟨y, i'⟩ ⟨hxy, rfl⟩
+  dsimp only at hxy ⊢
+  split
+  · exact ⟨val_append hxy (val_extract_of hw _ 4 rfl rfl), by ring⟩
+  · exact ⟨val_append hxy (val_xor_eq (val_extract_of hxy _ 4 (by ring) rfl)
+      (val_extract_of hxy _ 4 (by ring) rfl)), rfl⟩
+
+theorem bytesBits_singleton (b : UInt8) : bytesBits #[b] = byteBits b.toNat := by
+  apply getElem!_eq_of_ext (by simp [size_bytesBits, byteBits])
+  intro i hi
+  have hi : i < 8 := by simpa [size_bytesBits] using hi
+  rw [getElem!_bytesBits_eq, getElem!_byteBits _ hi, show i / 8 = 0 by omega,
+    show i % 8 = i by omega]
+  rfl
+
+theorem iwdInc_eq : ∀ p ∈ allParamSets, p.iwdInc = 8 * (p.iwdInc / 8) := by decide
+
+theorem val_keyexpBackward (hp : p ∈ allParamSets) {x k : Wires} {X K : Array UInt8}
+    (hx : x.val = bytesBits X) (hk : k.val = bytesBits K) (hX : p.ske ≤ X.size) :
+    (p.keyexpBackward x k).val = bytesBits (p.keyBackwardBytes X K) := by
+  -- The same loop on bits and on bytes; each step is one byte.
+  unfold keyexpBackward keyBackwardBytes
+  simp only [Id.run, bind_pure_comp]
+  refine (forIn_range_from_rel (fun (x : Wires × ℕ) (y : Array UInt8 × ℕ) =>
+      x.1.val = bytesBits y.1 ∧ x.2 = 8 * y.2) _ _ _ _ _ _ ⟨by simp [bytesBits], rfl⟩ ?_).1
+  rintro j - hj ⟨o, i⟩ ⟨o', i'⟩ ⟨ho, rfl⟩
+  dsimp only at ho ⊢
+  have hxt := val_xor_eq (val_extract_of hx (o' := 8 * j) j 1 rfl rfl)
+    (val_extract_of hk (o' := 8 * i' + j % 4 * 8) (i' + j % 4) 1 (by ring) rfl)
+  have hs1 : (xorBytes (X.extract j (j + 1)) (K.extract (i' + j % 4) (i' + j % 4 + 1))).size = 1 := by
+    simp [xorBytes]; omega
+  have hc := val_addConst hxt (C := #[rconByte (j / p.rconEvery)]) (by rw [hs1]; rfl)
+  rw [bytesBits_singleton] at hc
+  have hs2 : (xorBytes (xorBytes (X.extract j (j + 1)) (K.extract (i' + j % 4) (i' + j % 4 + 1)))
+      #[rconByte (j / p.rconEvery)]).size = 1 := by simp [xorBytes]; omega
+  split_ifs
+  · exact ⟨val_append ho (val_invAffine hc hs2), by have := iwdInc_eq p hp; omega⟩
+  · exact ⟨val_append ho (val_invAffine hc hs2), rfl⟩
+  · exact ⟨val_append ho (val_invAffine hxt hs1), by have := iwdInc_eq p hp; omega⟩
+  · exact ⟨val_append ho (val_invAffine hxt hs1), rfl⟩
+
+variable (p) in
+/-- One S-box word of `expkeyConstraints`: its four bytes' two constraints each. -/
+def expkeyStep {σ : Type} (ctx : ProverCtx) (sink : ConstraintSink σ) (k wFlat : Wires)
+    (zi : σ × ℕ) (jj : ℕ) : σ × ℕ :=
+  ((List.range' 0 4).foldl (fun z r =>
+      let r' := if p.lambda = 256 && 4 * jj % 8 ≠ 0 then r else (r + 1) % 4
+      let kc := ctx.conjugates k ((zi.2 + 8 * r') / 8)
+      let wc := ctx.conjugates wFlat (4 * jj + r)
+      sink.deg2 (sink.deg2 z ((Poly.mul ctx.F kc[1]! wc[0]!).add (Poly.shift 1 kc[0]!)))
+        ((Poly.mul ctx.F kc[0]! wc[1]!).add (Poly.shift 1 wc[0]!))) zi.1, zi.2 + p.iwdInc)
+
+theorem expkeyConstraints_eq {σ : Type} (ctx : ProverCtx) (sink : ConstraintSink σ) (z : σ)
+    (w : Wires) :
+    p.expkeyConstraints ctx sink z w =
+      (((List.range' 0 (p.ske / 4)).foldl (p.expkeyStep ctx sink (p.keyexpForward w)
+        (p.keyexpBackward (w.extract p.lambda (8 * p.ske)) (p.keyexpForward w)))
+        (z, 32 * (p.nk - 1))).1, p.keyexpForward w) := by
+  unfold expkeyConstraints expkeyStep
+  simp only [Id.run, Std.Legacy.Range.forIn_eq_forIn_range', List.forIn_pure_yield_eq_foldl,
+    Std.Legacy.Range.size, Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one,
+    bind_pure_comp, map_pure]
+  rfl
+
+end ParamSet
+
+/-! ## The key schedule's constraints on one byte -/
+
+/-- In a field of characteristic two, `k² w + k = 0` and `k w² + w = 0` together say that `w` is
+the inverse of `k` (with `0⁻¹ = 0`). -/
+theorem inv_iff_char_two {K : Type} [Field K] [CharP K 2] (k w : K) :
+    (k ^ 2 * w + k = 0 ∧ k * w ^ 2 + w = 0) ↔ w = k⁻¹ := by
+  -- With `k = 0` the second equation is `w = 0`; otherwise the first is `k (k w + 1) = 0`.
+  have h2 : ∀ x : K, x + x = 0 := fun x => CharTwo.add_self_eq_zero x
+  by_cases hk : k = 0
+  · subst hk; simp
+  constructor
+  · rintro ⟨h, -⟩
+    have : k * (k * w + 1) = 0 := by rw [← h]; ring
+    have hkw : k * w + 1 = 0 := (mul_eq_zero.1 this).resolve_left hk
+    have : k * w = 1 := by
+      have := congrArg (· + 1) hkw
+      simpa [add_assoc, h2] using this
+    exact eq_inv_of_mul_eq_one_right this
+  · rintro rfl
+    constructor
+    · rw [sq, mul_assoc, mul_inv_cancel₀ hk, mul_one, h2]
+    · rw [sq, ← mul_assoc, mul_inv_cancel₀ hk, one_mul, h2]
+
+/-- **The two constraints of one key-schedule S-box byte hold exactly when the witness byte is
+the inverse-affine image of `S` of the key byte.** -/
+theorem keyByte_holds_iff {p : ParamSet} (hp : p ∈ allParamSets) {k wf : Wires}
+    {K Wb : Array UInt8} (hk : k.val = bytesBits K) (hw : wf.val = bytesBits Wb) {a b : ℕ}
+    (ha : a < K.size) (hb : b < Wb.size) :
+    (Poly.Top p.field 2 ((Poly.mul p.field (p.proverCtx.conjugates k a)[1]!
+          (p.proverCtx.conjugates wf b)[0]!).add (Poly.shift 1 (p.proverCtx.conjugates k a)[0]!)) 0 ∧
+      Poly.Top p.field 2 ((Poly.mul p.field (p.proverCtx.conjugates k a)[0]!
+          (p.proverCtx.conjugates wf b)[1]!).add (Poly.shift 1 (p.proverCtx.conjugates wf b)[0]!)) 0) ↔
+      Wb[b]! = invAffineByte (sub K[a]!) := by
+  -- Both top values through the byte embedding: `k² w + k` and `k w² + w` with `k`, `w` the
+  -- embedded bytes; they vanish iff `w = k⁻¹`, that is the witness byte is `K[a]^254`.
+  have hF := field_wellFormed hp
+  let := Fact.mk (irreducible_field hp)
+  have : CharP (AdjoinRoot p.field.modulus) 2 :=
+    charP_of_injective_algebraMap (algebraMap (ZMod 2) _).injective 2
+  have tk := fun i (hi : i < 8) => top_conjugates p.proverCtx k a hi
+  have tw := fun i (hi : i < 8) => top_conjugates p.proverCtx wf b hi
+  rw [bc_extract hk ha] at tk
+  rw [bc_extract hw hb] at tw
+  have c1 := ((tk 1 (by omega)).mul hF (tw 0 (by omega))).add ((tk 0 (by omega)).shift 1)
+  have c2 := ((tk 0 (by omega)).mul hF (tw 1 (by omega))).add ((tw 0 (by omega)).shift 1)
+  rw [c1.zero_iff, c2.zero_iff]
+  simp only [show p.proverCtx.F = p.field from rfl, BinaryField.elem_xor,
+    p.field.elem_mul hF, elem_conjValue hF, pow_zero, pow_one, elem_byteCombineBits hp
+    (toNat_lt_256 _)]
+  rw [inv_iff_char_two, ← map_inv₀, ← elem_ginvK, ← invAffineByte_sub]
+  constructor
+  · intro h
+    exact UInt8.toNat_inj.1 (field8.elem_inj field8_wellFormed (toNat_lt_field8 _)
+      (toNat_lt_field8 _) (byteEmbedding_injective hp h))
+  · intro h; rw [h]
+
+/-! ## The key schedule's words, entry by entry -/
+
+namespace ParamSet
+
+/-- The key schedule's shape for a parameter set with a key schedule: `λ/8 = 4 N_k`, the stride
+`IWD_INC/32` between S-box words (`4`, `6`, `4`), `ske` the S-box words' bytes, the round
+constants every `RCON_EVERY` bytes. -/
+theorem keyShape : ∀ p ∈ allParamSets, p.em = false →
+    p.lambda / 8 = 4 * p.nk ∧ p.iwdInc = 32 * (p.iwdInc / 32) ∧
+    ((p.nk = 4 ∧ p.iwdInc / 32 = 4 ∧ p.rconEvery = 4) ∨
+      (p.nk = 6 ∧ p.iwdInc / 32 = 6 ∧ p.rconEvery = 4) ∨
+      (p.nk = 8 ∧ p.iwdInc / 32 = 4 ∧ p.rconEvery = 8 ∧ p.lambda = 256)) ∧
+    p.nk ≤ 4 * (p.rounds + 1) ∧ (p.lambda = 256 ↔ p.nk = 8) ∧
+    4 * ((4 * (p.rounds + 1) - p.nk + p.iwdInc / 32 - 1) / (p.iwdInc / 32)) = p.ske ∧
+    4 * (p.nk - 1) + (p.ske / 4 - 1) * (p.iwdInc / 8) + 4 ≤ 16 * (p.rounds + 1) ∧
+    p.ske % 4 = 0 ∧ 0 < p.ske := by
+  decide
+
+/-- One word of `keyForwardBytes`. -/
+def keyForwardStep (p : ParamSet) (D : Array UInt8) (s : Array UInt8 × ℕ) (j : ℕ) :
+    Array UInt8 × ℕ :=
+  if j % p.nk = 0 || (p.nk > 6 && j % p.nk = 4) then (s.1 ++ D.extract s.2 (s.2 + 4), s.2 + 4)
+  else (s.1 ++ xorBytes (s.1.extract (4 * (j - p.nk)) (4 * (j - p.nk) + 4))
+    (s.1.extract (4 * (j - 1)) (4 * (j - 1) + 4)), s.2)
+
+theorem keyForwardBytes_eq (p : ParamSet) (D : Array UInt8) :
+    p.keyForwardBytes D = ((List.range' p.nk (4 * (p.rounds + 1) - p.nk)).foldl
+      (p.keyForwardStep D) (D.extract 0 (p.lambda / 8), p.lambda / 8)).1 := by
+  unfold keyForwardBytes keyForwardStep
+  simp only [Id.run, Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
+    Nat.add_sub_cancel, Nat.div_one, Nat.zero_add]
+  simp only [Assay.ite_pure_yield, List.forIn_pure_yield_eq_foldl, bind_pure_comp]
+  rfl
+
+theorem getElem!_xorBytes (A B : Array UInt8) {i : ℕ} (hi : i < A.size) :
+    (xorBytes A B)[i]! = A[i]! ^^^ B[i]! := by
+  rw [xorBytes, getElem!_map_range _ hi]
+
+theorem size_xorBytes (A B : Array UInt8) : (xorBytes A B).size = A.size := by simp [xorBytes]
+
+/-- **The words of `keyForwardBytes`**: the key from the witness, each S-box word (every
+`IWD_INC/32`-th from `N_k`) the next witness word, every other the XOR of words `i - N_k` and
+`i - 1`. -/
+theorem keyForwardBytes_spec_aux {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+    {D : Array UInt8} (hD : p.lambda / 8 + p.ske ≤ D.size) (m : ℕ)
+    (hm : m ≤ 4 * (p.rounds + 1) - p.nk) :
+    let s := (List.range' p.nk m).foldl (p.keyForwardStep D) (D.extract 0 (p.lambda / 8), p.lambda / 8)
+    s.1.size = 4 * (p.nk + m) ∧ s.2 = p.lambda / 8 + 4 * ((m + p.iwdInc / 32 - 1) / (p.iwdInc / 32)) ∧
+      (∀ x < 4 * p.nk, s.1[x]! = D[x]!) ∧
+      ∀ i, p.nk ≤ i → i < p.nk + m → ∀ b < 4, s.1[4 * i + b]! =
+        if (i - p.nk) % (p.iwdInc / 32) = 0 then D[p.lambda / 8 + 4 * ((i - p.nk) / (p.iwdInc / 32)) + b]!
+        else s.1[4 * (i - p.nk) + b]! ^^^ s.1[4 * (i - 1) + b]! := by
+  -- Induction on the words; the witness offset counts the S-box words so far, which stay
+  -- within the `ske` bytes of the witness's key schedule.
+  obtain ⟨hl, -, hsh, hnk, -, hske, -⟩ := keyShape p hp hem
+  generalize p.iwdInc / 32 = st at hsh hske ⊢
+  have hst : (p.nk = 4 ∧ st = 4) ∨ (p.nk = 6 ∧ st = 6) ∨ (p.nk = 8 ∧ st = 4) := by
+    rcases hsh with ⟨h1, h2, _⟩ | ⟨h1, h2, _⟩ | ⟨h1, h2, _⟩ <;> omega
+  clear hsh
+  induction m with
+  | zero =>
+    simp only [List.range'_zero, List.foldl_nil, Nat.add_zero, Nat.zero_add]
+    refine ⟨by simp; omega, ?_, fun x hx => ?_, fun i h1 h2 => by omega⟩
+    · rcases hst with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> simp
+    · rw [getElem!_extract_eq, ite_pos_eq (by omega), Nat.zero_add]
+  | succ m ih =>
+    simp only at ih ⊢
+    obtain ⟨hsz, hiwd, hkey, hrec⟩ := ih (by omega)
+    rw [List.range'_concat, List.foldl_append, List.foldl_cons, List.foldl_nil, Nat.one_mul]
+    generalize (List.range' p.nk m).foldl (p.keyForwardStep D)
+      (D.extract 0 (p.lambda / 8), p.lambda / 8) = s at hsz hiwd hkey hrec ⊢
+    obtain ⟨y, iwd⟩ := s
+    simp only at hsz hiwd hkey hrec
+    set j := p.nk + m
+    have hcond : (j % p.nk = 0 || (p.nk > 6 && j % p.nk = 4)) = true ↔
+        (j - p.nk) % st = 0 := by
+      simp only [j, Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, gt_iff_lt]
+      rcases hst with ⟨h1, rfl⟩ | ⟨h1, rfl⟩ | ⟨h1, rfl⟩ <;> rw [h1] <;> omega
+    -- the new word's four bytes, and the earlier entries kept
+    have happ : ∀ (B : Array UInt8), B.size = 4 → (∀ x < 4 * j, (y ++ B)[x]! = y[x]!) ∧
+        ∀ b < 4, (y ++ B)[4 * j + b]! = B[b]! := fun B hB =>
+      ⟨fun x hx => by rw [getElem!_append_eq, ite_pos_eq (by omega)],
+       fun b hb => by rw [getElem!_append_eq, ite_neg_eq (by omega), show 4 * j + b - y.size = b by omega]⟩
+    unfold keyForwardStep
+    by_cases hc : (j % p.nk = 0 || (p.nk > 6 && j % p.nk = 4)) = true
+    · rw [ite_pos_eq hc]
+      have hc' := hcond.1 hc
+      have hoff : iwd + 4 ≤ D.size := by
+        rw [hiwd]
+        have : (m + st - 1) / st + 1 ≤
+            (4 * (p.rounds + 1) - p.nk + st - 1) / st := by
+          rcases hst with ⟨h1, rfl⟩ | ⟨h1, rfl⟩ | ⟨h1, rfl⟩ <;> simp only [j, h1] at hc' hm ⊢ <;> omega
+        omega
+      obtain ⟨hpre, hnew⟩ := happ (D.extract iwd (iwd + 4)) (by simp; omega)
+      refine ⟨by simp; omega, ?_, fun x hx => by rw [hpre x (by omega), hkey x hx], ?_⟩
+      · rw [hiwd]
+        rcases hst with ⟨h1, rfl⟩ | ⟨h1, rfl⟩ | ⟨h1, rfl⟩ <;> simp only [j, h1] at hc' ⊢ <;> omega
+      · intro i h1 h2 b hb
+        rcases Nat.lt_succ_iff_lt_or_eq.1 (show i < j + 1 by omega) with hi | rfl
+        · rw [hpre _ (by omega), hrec i h1 (by omega) b hb, hpre _ (by omega), hpre _ (by omega)]
+        · rw [hnew b hb, ite_pos_eq hc', getElem!_extract_eq, ite_pos_eq (by omega), hiwd]
+          congr 2
+          rcases hst with ⟨h1, rfl⟩ | ⟨h1, rfl⟩ | ⟨h1, rfl⟩ <;> simp only [j, h1] at hc' ⊢ <;> omega
+    · rw [ite_neg_eq hc]
+      have hc' : ¬ (j - p.nk) % st = 0 := fun h => hc (hcond.2 h)
+      obtain ⟨hpre, hnew⟩ := happ (xorBytes (y.extract (4 * (j - p.nk)) (4 * (j - p.nk) + 4))
+        (y.extract (4 * (j - 1)) (4 * (j - 1) + 4))) (by simp [size_xorBytes]; omega)
+      refine ⟨by simp [size_xorBytes]; omega, ?_, fun x hx => by rw [hpre x (by omega), hkey x hx], ?_⟩
+      · rw [hiwd]
+        rcases hst with ⟨h1, rfl⟩ | ⟨h1, rfl⟩ | ⟨h1, rfl⟩ <;> simp only [j, h1] at hc' ⊢ <;> omega
+      · intro i h1 h2 b hb
+        rcases Nat.lt_succ_iff_lt_or_eq.1 (show i < j + 1 by omega) with hi | rfl
+        · rw [hpre _ (by omega), hrec i h1 (by omega) b hb, hpre _ (by omega), hpre _ (by omega)]
+        · rw [hnew b hb, ite_neg_eq hc', getElem!_xorBytes _ _ (by simp; omega), getElem!_extract_eq,
+            getElem!_extract_eq, ite_pos_eq (by omega), ite_pos_eq (by omega), hpre _ (by omega),
+            hpre _ (by omega)]
+
+/-- One byte of `keyBackwardBytes`. -/
+def keyBackwardStep (p : ParamSet) (X K : Array UInt8) (s : Array UInt8 × ℕ) (j : ℕ) :
+    Array UInt8 × ℕ :=
+  let xt := xorBytes (X.extract j (j + 1)) (K.extract (s.2 + j % 4) (s.2 + j % 4 + 1))
+  let xt := if j % p.rconEvery = 0 then xorBytes xt #[rconByte (j / p.rconEvery)] else xt
+  (s.1 ++ xt.map invAffineByte, if j % 4 = 3 then s.2 + p.iwdInc / 8 else s.2)
+
+theorem keyBackwardBytes_eq (p : ParamSet) (X K : Array UInt8) :
+    p.keyBackwardBytes X K = ((List.range' 0 p.ske).foldl (p.keyBackwardStep X K) (#[], 0)).1 := by
+  unfold keyBackwardBytes keyBackwardStep
+  simp only [Id.run, Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
+    Nat.add_sub_cancel, Nat.div_one, Nat.sub_zero]
+  simp only [Assay.ite_pure_yield, List.forIn_pure_yield_eq_foldl, bind_pure_comp]
+  show (List.foldl _ ((#[], 0) : Array UInt8 × ℕ) _).1 = _
+  congr 1
+  apply List.foldl_ext
+  intro s j _
+  split_ifs <;> rfl
+
+/-- **The bytes of `keyBackwardBytes`**: byte `j` is the inverse affine image of witness byte `j`
+plus byte `j mod 4` of the key word `(j / 4) · IWD_INC/32`, plus a round constant every
+`RCON_EVERY` bytes. -/
+theorem keyBackwardBytes_spec_aux (p : ParamSet) {X K : Array UInt8} (m : ℕ) (hX : m ≤ X.size) :
+    let s := (List.range' 0 m).foldl (p.keyBackwardStep X K) (#[], 0)
+    s.1.size = m ∧ s.2 = (m / 4) * (p.iwdInc / 8) ∧ ∀ j < m, s.1[j]! = invAffineByte
+      (X[j]! ^^^ K[(j / 4) * (p.iwdInc / 8) + j % 4]! ^^^
+        if j % p.rconEvery = 0 then rconByte (j / p.rconEvery) else 0) := by
+  -- Induction on the bytes: each step appends one byte.
+  induction m with
+  | zero => simp
+  | succ m ih =>
+    simp only at ih ⊢
+    obtain ⟨hsz, hiwd, hent⟩ := ih (by omega)
+    rw [List.range'_concat, List.foldl_append, List.foldl_cons, List.foldl_nil, Nat.zero_add,
+      Nat.one_mul]
+    generalize (List.range' 0 m).foldl (p.keyBackwardStep X K) (#[], 0) = s at hsz hiwd hent ⊢
+    obtain ⟨y, iwd⟩ := s
+    simp only at hsz hiwd hent
+    have hx1 : (xorBytes (X.extract m (m + 1)) (K.extract (iwd + m % 4) (iwd + m % 4 + 1))).size = 1 := by
+      simp [size_xorBytes]; omega
+    have hbyte : (xorBytes (X.extract m (m + 1)) (K.extract (iwd + m % 4) (iwd + m % 4 + 1)))[0]! =
+        X[m]! ^^^ K[iwd + m % 4]! := by
+      rw [getElem!_xorBytes _ _ (by simp; omega),
+        getElem!_extract_eq, getElem!_extract_eq, ite_pos_eq (by omega), ite_pos_eq (by omega),
+        Nat.add_zero, Nat.add_zero]
+    unfold keyBackwardStep
+    simp only
+    have hsz1 : ∀ (c : Prop) [Decidable c], (if c then
+        xorBytes (xorBytes (X.extract m (m + 1)) (K.extract (iwd + m % 4) (iwd + m % 4 + 1)))
+          #[rconByte (m / p.rconEvery)]
+      else xorBytes (X.extract m (m + 1)) (K.extract (iwd + m % 4) (iwd + m % 4 + 1))).size = 1 := by
+      intro c _; split_ifs <;> simp only [size_xorBytes] at hx1 ⊢ <;> exact hx1
+    refine ⟨by simp only [Array.size_append, Array.size_map, hsz, hsz1], ?_, fun j hj => ?_⟩
+    · split
+      · rw [hiwd, show (m + 1) / 4 = m / 4 + 1 by omega]; ring
+      · rw [hiwd, show (m + 1) / 4 = m / 4 by omega]
+    · rw [getElem!_append_eq]
+      rcases Nat.lt_succ_iff_lt_or_eq.1 hj with hj | rfl
+      · rw [ite_pos_eq (by omega), hent j hj]
+      · rw [ite_neg_eq (by omega), hsz, Nat.sub_self, getElem!_pos _ 0 (by rw [Array.size_map, hsz1]; omega),
+          Array.getElem_map, ← getElem!_pos, ← hiwd]
+        split_ifs with hr
+        · rw [getElem!_xorBytes _ _ (by rw [hx1]; omega), hbyte]; simp
+        · rw [hbyte, UInt8.xor_zero]
+
+/-- The key byte that byte `r` of S-box word `jj` reads: rotated, except on the odd S-box words
+of `λ = 256`. -/
+def keyRot (p : ParamSet) (jj r : ℕ) : ℕ :=
+  if p.lambda = 256 && 4 * jj % 8 ≠ 0 then r else (r + 1) % 4
+
+theorem foldl_and_iff {α : Type} (A B : α → Prop) (l : List α) (z : Prop) :
+    l.foldl (fun z x => (z ∧ A x) ∧ B x) z ↔ z ∧ ∀ x ∈ l, A x ∧ B x := by
+  induction l generalizing z with
+  | nil => simp
+  | cons a l ih => rw [List.foldl_cons, ih]; simp [and_assoc]
+
+/-- **One S-box word of the key schedule's constraints holds exactly when its four witness
+bytes are the inverse-affine images of `S` of the key bytes it reads.** -/
+theorem expkeyStep_holds_iff {p : ParamSet} (hp : p ∈ allParamSets) {k wf : Wires}
+    {K Wb : Array UInt8} (hk : k.val = bytesBits K) (hw : wf.val = bytesBits Wb)
+    (zi : Prop × ℕ) (jj : ℕ) (hi : 8 ∣ zi.2) (ha : zi.2 / 8 + 4 ≤ K.size) (hb : 4 * jj + 4 ≤ Wb.size) :
+    (p.expkeyStep p.proverCtx (holdsSink p.field) k wf zi jj).1 ↔
+      zi.1 ∧ ∀ r < 4, Wb[4 * jj + r]! = invAffineByte (sub K[zi.2 / 8 + p.keyRot jj r]!) := by
+  -- The fold over the four bytes is a conjunction of their constraint pairs.
+  have hrot : ∀ r < 4, p.keyRot jj r < 4 := fun r hr => by unfold keyRot; split <;> omega
+  have h := foldl_and_iff (fun r =>
+      Poly.Top p.field 2 ((Poly.mul p.field (p.proverCtx.conjugates k ((zi.2 + 8 * p.keyRot jj r) / 8))[1]!
+          (p.proverCtx.conjugates wf (4 * jj + r))[0]!).add
+          (Poly.shift 1 (p.proverCtx.conjugates k ((zi.2 + 8 * p.keyRot jj r) / 8))[0]!)) 0) (fun r =>
+      Poly.Top p.field 2 ((Poly.mul p.field (p.proverCtx.conjugates k ((zi.2 + 8 * p.keyRot jj r) / 8))[0]!
+          (p.proverCtx.conjugates wf (4 * jj + r))[1]!).add
+          (Poly.shift 1 (p.proverCtx.conjugates wf (4 * jj + r))[0]!)) 0) (List.range' 0 4) zi.1
+  refine (Iff.of_eq ?_).trans (h.trans ?_)
+  · rfl
+  refine and_congr Iff.rfl (forall_congr' fun r => ?_)
+  simp only [List.mem_range'_1, Nat.zero_add, Nat.zero_le, true_and]
+  refine imp_congr_right fun hr => ?_
+  rw [show (zi.2 + 8 * p.keyRot jj r) / 8 = zi.2 / 8 + p.keyRot jj r by omega]
+  exact keyByte_holds_iff hp hk hw (by have := hrot r hr; omega) (by omega)
+
+/-- **The key schedule's constraints hold exactly when every witness byte of an S-box word is
+the inverse-affine image of `S` of the key byte it reads**; they return the key schedule's
+words. -/
+theorem expkeyConstraints_holds_iff {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+    {w : Wires} {D : Array UInt8} (hw : w.val = bytesBits D) (hD : p.lambda / 8 + p.ske ≤ D.size)
+    (z : Prop) :
+    ((p.expkeyConstraints p.proverCtx (holdsSink p.field) z w).1 ↔ z ∧
+      ∀ jj < p.ske / 4, ∀ r < 4,
+        (p.keyBackwardBytes (D.extract (p.lambda / 8) (p.lambda / 8 + p.ske)) (p.keyForwardBytes D))[4 * jj + r]! =
+          invAffineByte (sub (p.keyForwardBytes D)[4 * (p.nk - 1) + jj * (p.iwdInc / 8) + p.keyRot jj r]!)) ∧
+    (p.expkeyConstraints p.proverCtx (holdsSink p.field) z w).2.val = bytesBits (p.keyForwardBytes D) := by
+  -- The fold over the S-box words, with the key offset `32 (N_k - 1) + jj · IWD_INC` bits.
+  obtain ⟨hl, hinc, -, hnk, -, -, hlast, h4, -⟩ := keyShape p hp hem
+  set Fb := p.keyForwardBytes D
+  set X := D.extract (p.lambda / 8) (p.lambda / 8 + p.ske)
+  set Wb := p.keyBackwardBytes X Fb
+  have hk := val_keyexpForward hp hw
+  have hX : (w.extract p.lambda (8 * p.ske)).val = bytesBits X :=
+    val_extract_of hw (p.lambda / 8) p.ske (lambda_eq p hp) rfl
+  have hwf := val_keyexpBackward hp hX hk (by simp [X]; omega)
+  have hFs : Fb.size = 16 * (p.rounds + 1) := by
+    have h := (keyForwardBytes_spec_aux hp hem hD (4 * (p.rounds + 1) - p.nk) le_rfl).1
+    rw [show Fb = _ from keyForwardBytes_eq p D, h]; omega
+  have hWs : Wb.size = p.ske := by
+    have h := (keyBackwardBytes_spec_aux p (X := X) (K := Fb) p.ske (by simp only [X, Array.size_extract]; omega)).1
+    rw [show Wb = _ from keyBackwardBytes_eq p X Fb, h]
+  rw [expkeyConstraints_eq]
+  refine ⟨?_, hk⟩
+  suffices ∀ m ≤ p.ske / 4,
+      ((List.range' 0 m).foldl (p.expkeyStep p.proverCtx (holdsSink p.field) (p.keyexpForward w)
+        (p.keyexpBackward (w.extract p.lambda (8 * p.ske)) (p.keyexpForward w))) (z, 32 * (p.nk - 1))).2 =
+          32 * (p.nk - 1) + m * p.iwdInc ∧
+      (((List.range' 0 m).foldl (p.expkeyStep p.proverCtx (holdsSink p.field) (p.keyexpForward w)
+        (p.keyexpBackward (w.extract p.lambda (8 * p.ske)) (p.keyexpForward w))) (z, 32 * (p.nk - 1))).1 ↔
+        z ∧ ∀ jj < m, ∀ r < 4, Wb[4 * jj + r]! =
+          invAffineByte (sub Fb[4 * (p.nk - 1) + jj * (p.iwdInc / 8) + p.keyRot jj r]!)) from
+    (this _ le_rfl).2
+  intro m hm
+  induction m with
+  | zero => simp
+  | succ m ih =>
+    obtain ⟨h2, h1⟩ := ih (by omega)
+    rw [List.range'_concat, List.foldl_append, List.foldl_cons, List.foldl_nil, Nat.zero_add,
+      Nat.one_mul]
+    generalize (List.range' 0 m).foldl (p.expkeyStep p.proverCtx (holdsSink p.field) (p.keyexpForward w)
+        (p.keyexpBackward (w.extract p.lambda (8 * p.ske)) (p.keyexpForward w))) (z, 32 * (p.nk - 1)) = zi
+      at h1 h2 ⊢
+    have hmul : m * (p.iwdInc / 8) ≤ (p.ske / 4 - 1) * (p.iwdInc / 8) :=
+      Nat.mul_le_mul_right _ (by omega)
+    have h8 : zi.2 = 8 * (4 * (p.nk - 1) + m * (p.iwdInc / 8)) := by
+      rw [h2, Nat.mul_add, ← Nat.mul_assoc, ← Nat.mul_assoc, Nat.mul_comm 8 m, Nat.mul_assoc m 8]
+      congr 2; omega
+    have hoff : zi.2 / 8 = 4 * (p.nk - 1) + m * (p.iwdInc / 8) := by
+      rw [h8, Nat.mul_div_cancel_left _ (by norm_num)]
+    have hstep := expkeyStep_holds_iff hp hk hwf zi m (by rw [h8]; exact Nat.dvd_mul_right _ _)
+      (by rw [hoff, hFs]; omega) (by rw [hWs]; omega)
+    refine ⟨by unfold expkeyStep; simp only [h2]; ring, ?_⟩
+    rw [hstep, h1, hoff, and_assoc]
+    refine and_congr Iff.rfl ⟨fun ⟨ha, hb⟩ jj hj => ?_, fun h => ⟨fun jj hj => h jj (by omega),
+      h m (by omega)⟩⟩
+    rcases Nat.lt_succ_iff_lt_or_eq.1 hj with hj | rfl
+    · exact ha jj hj
+    · exact hb
+
+end ParamSet
+
+end FAEST

@@ -166,13 +166,13 @@ theorem GRel.const (c : AdjoinRoot F.modulus) :
 theorem GRel.var (i : σ) : GRel F T V (T i) (V i) (MvPolynomial.X i) :=
   ⟨by simp [MvPolynomial.totalDegree_X], Vole.checkPoly_X i T V⟩
 
-theorem bit_xor {a b : ℕ} (ha : a ≤ 1) (hb : b ≤ 1) : a ^^^ b ≤ 1 := by
+theorem bit_xor_le {a b : ℕ} (ha : a ≤ 1) (hb : b ≤ 1) : a ^^^ b ≤ 1 := by
   interval_cases a <;> interval_cases b <;> decide
 
 theorem LRel.add {t v t' v' : ℕ} {ℓ ℓ' : MvPolynomial σ (AdjoinRoot F.modulus)}
     (h : LRel F T V t v ℓ) (h' : LRel F T V t' v' ℓ') :
     LRel F T V (t ^^^ t') (v ^^^ v') (ℓ + ℓ') := by
-  refine ⟨?_, bit_xor h.2 h'.2⟩
+  refine ⟨?_, bit_xor_le h.2 h'.2⟩
   rw [elem_xor, elem_xor]; exact h.1.add h'.1
 
 theorem LRel.zero : LRel F T V 0 0 (0 : MvPolynomial σ (AdjoinRoot F.modulus)) :=
@@ -615,14 +615,14 @@ theorem bits_sqBits {xs : Array ℕ} (h : ∀ k : ℕ, xs[k]! ≤ 1) (k : ℕ) :
   -- Each output is an XOR of bits.
   by_cases hk : k < 8
   · interval_cases k
-    · exact bit_xor (bit_xor (h 0) (h 4)) (h 6)
-    · exact bit_xor (h 4) (bit_xor (h 6) (h 7))
-    · exact bit_xor (h 1) (h 5)
-    · exact bit_xor (bit_xor (h 4) (bit_xor (h 6) (h 7))) (h 5)
-    · exact bit_xor (bit_xor (h 2) (h 4)) (h 7)
-    · exact bit_xor (h 5) (h 6)
-    · exact bit_xor (h 3) (h 5)
-    · exact bit_xor (h 6) (h 7)
+    · exact bit_xor_le (bit_xor_le (h 0) (h 4)) (h 6)
+    · exact bit_xor_le (h 4) (bit_xor_le (h 6) (h 7))
+    · exact bit_xor_le (h 1) (h 5)
+    · exact bit_xor_le (bit_xor_le (h 4) (bit_xor_le (h 6) (h 7))) (h 5)
+    · exact bit_xor_le (bit_xor_le (h 2) (h 4)) (h 7)
+    · exact bit_xor_le (h 5) (h 6)
+    · exact bit_xor_le (h 3) (h 5)
+    · exact bit_xor_le (h 6) (h 7)
   · rw [getElem!_neg _ k (by simp [sqBits]; omega)]; exact Nat.zero_le _
 
 /-- The bits of a byte from eight bits. -/
