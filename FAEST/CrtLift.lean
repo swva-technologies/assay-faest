@@ -379,4 +379,55 @@ theorem card_grindChallenge {p : ParamSet} (hp : p ∈ allParamSets) :
         rw [ofLE_toLE (hlt d)]) }
   rw [Fintype.card_congr e, Fintype.card_fin]
 
+/-! ## A key for every raw challenge -/
+
+/-- The raw challenges `chall_3`: all strings of `λ/8` bytes, before the grinding check. -/
+abbrev ParamSet.RawChallenge (p : ParamSet) := {b : ByteArray // b.size = p.lambda / 8}
+
+/-- A bijection from the raw challenges to `F_{2^λ}` that is the key `Δ = W_CRT · Δ'` on every
+grinding-valid challenge, when there is one (`rawKey_eq_deltaKey`), and the byte reading
+otherwise. The verifier rejects the other challenges, so their keys are never used; giving them
+distinct keys makes the key map injective on all `2^λ` raw challenges. -/
+noncomputable def ParamSet.rawKey (p : ParamSet) (hp : p ∈ allParamSets) (t : Crt.Tables) :
+    p.RawChallenge ≃ AdjoinRoot p.field.modulus := by
+  classical
+  exact if h : ∃ g : p.RawChallenge ≃ AdjoinRoot p.field.modulus,
+      ∀ c (hc : p.grindOk c.1 = true), g c = p.deltaKey t ⟨c, hc⟩ then h.choose
+    else p.elemEquiv hp
+
+/-- The key map on raw challenges is injective. -/
+theorem rawKey_injective {p : ParamSet} (hp : p ∈ allParamSets) (t : Crt.Tables) :
+    Function.Injective (p.rawKey hp t) :=
+  (p.rawKey hp t).injective
+
+/-- **On grinding-valid challenges the raw key is the verifier's key**, for tables whose lift
+is checked. -/
+theorem rawKey_eq_deltaKey {p : ParamSet} (hp : p ∈ allParamSets) {t : Crt.Tables}
+    (htab : p.tables = some t) (ht : t.crtLiftHolds = true) (c : p.RawChallenge)
+    (hc : p.grindOk c.1 = true) : p.rawKey hp t c = p.deltaKey t ⟨c, hc⟩ := by
+  -- The valid keys are injective (`deltaKey_injective`), and both sides have `2^λ` elements,
+  -- so the partial map extends to a bijection.
+  classical
+  let : Fintype (AdjoinRoot p.field.modulus) := Fintype.ofEquiv _ (p.elemEquiv hp)
+  have hex : ∃ g : p.RawChallenge ≃ AdjoinRoot p.field.modulus,
+      ∀ c (hc : p.grindOk c.1 = true), g c = p.deltaKey t ⟨c, hc⟩ := by
+    let f : p.RawChallenge → AdjoinRoot p.field.modulus := fun c =>
+      p.field.elem (p.challengeDelta t c.1)
+    have hcard : Fintype.card p.RawChallenge = (Finset.univ : Finset (AdjoinRoot
+        p.field.modulus)).card := by
+      rw [Finset.card_univ, Fintype.card_congr (p.elemEquiv hp)]
+    have hinj : Set.InjOn f {c | p.grindOk c.1 = true} := fun c hc c' hc' h =>
+      Subtype.ext (challengeDelta_injective hp htab ht c.2 c'.2 hc hc' h)
+    obtain ⟨g, hg⟩ := Set.MapsTo.exists_equiv_extend_of_card_eq hcard
+      (fun _ _ => Finset.mem_coe.2 (Finset.mem_univ _)) hinj
+    exact ⟨g.trans (Equiv.subtypeUnivEquiv Finset.mem_univ), fun c hc => hg c hc⟩
+  unfold ParamSet.rawKey
+  simp only [hex, ↓reduceDIte]
+  exact hex.choose_spec c hc
+
+/-- The raw challenges are `2^λ` strings. -/
+theorem card_rawChallenge {p : ParamSet} (hp : p ∈ allParamSets) :
+    Fintype.card p.RawChallenge = 2 ^ p.lambda := by
+  rw [card_byteString, eight_mul_lambda_div hp]
+
 end FAEST
