@@ -64,17 +64,6 @@ theorem byteDecode_of_byteRoute (pk : ByteArray) (s : p.ByteMirror × p.Snapshot
         rfl
       · cases h
 
-/-- Caching an uncached query keeps every cached answer. -/
-theorem cacheQuery_of_eq_some {ι : Type} [DecidableEq ι] {spec : OracleSpec ι}
-    {c : spec.QueryCache} {q : ι} (hc : c q = none) (u : spec.Range q) {q' : ι}
-    {y : spec.Range q'} (h : c q' = some y) : c.cacheQuery q u q' = some y := by
-  by_cases hq : q' = q
-  · subst hq
-    rw [hc] at h
-    cases h
-  · rw [QueryCache.cacheQuery_of_ne _ _ hq]
-    exact h
-
 /-- **The router's invariant.** The target points decode to mirrored queries
 (`Assay.RandomOracle.RouteInv`); the mirror's trace holds exactly its cached queries; a mirrored
 `H9` input has a snapshot, and the chained query of round 0 at it is cached with the same answer;
@@ -125,9 +114,10 @@ theorem preservesInv_routerInv (pk : ByteArray) :
   · simp only at hs' hc hr hfresh
     subst hs'
     have hext : ∀ q₂ (y₂ : p.byteSpec.Range q₂), c q₂ = some y₂ → c.cacheQuery q y q₂ = some y₂ :=
-      fun _ _ h => cacheQuery_of_eq_some hc y h
+      fun _ _ h => QueryCache.le_def.1 (QueryCache.le_cacheQuery c hc) h
     have hCext : ∀ q₂ (y₂ : (p.byteGames hp t).chainSpec.Range q₂), C q₂ = some y₂ →
-        C.cacheQuery q' (e.symm y) q₂ = some y₂ := fun _ _ h => cacheQuery_of_eq_some hfresh _ h
+        C.cacheQuery q' (e.symm y) q₂ = some y₂ := fun _ _ h =>
+          QueryCache.le_def.1 (QueryCache.le_cacheQuery C hfresh) h
     have htr' := mem_cons_iff_cacheQuery htr hc y
     rcases q with q | ⟨tag, x⟩
     · simp [ParamSet.byteRoute] at hr
@@ -218,7 +208,7 @@ theorem preservesInv_routerInv (pk : ByteArray) :
     simp only at hs' hc hr
     subst hs'
     have hext : ∀ q₂ (y₂ : p.byteSpec.Range q₂), c q₂ = some y₂ → c.cacheQuery q y q₂ = some y₂ :=
-      fun _ _ h => cacheQuery_of_eq_some hc y h
+      fun _ _ h => QueryCache.le_def.1 (QueryCache.le_cacheQuery c hc) h
     refine ⟨hR', mem_cons_iff_cacheQuery htr hc y, fun x' y' hy' => ?_, fun x' y' hy' h => ?_,
       fun x' y' hy' h => ?_, fun x' m hm => ?_⟩
     · have hne : q ≠ .inr (.chall1, x') := by
