@@ -46,6 +46,23 @@ def ParamSet.hash (p : ParamSet) (input : ByteArray) (sep len : Nat) : ByteArray
   let data := input.push sep.toUInt8
   if p.lambda = 128 then Keccak.shake128 data len else Keccak.shake256 data len
 
+/-- The output length of the hash `H_sep` that signing and verification call. -/
+def ParamSet.hashLen (p : ParamSet) : ℕ → ℕ
+  | 0 => 3 * p.lambda / 8
+  | 1 => 2 * (p.lambda / 8)
+  | 3 => p.lambda / 8 + ivBytes
+  | 4 => ivBytes
+  | 5 => 2
+  | 8 => 2 * (p.lambda / 8)
+  | 9 => 8 * (p.lambda / 8) + 8
+  | 10 => 3 * (p.lambda / 8) + 8
+  | 11 => p.lambda / 8
+  | _ => 0
+
+/-- The hash `H_sep` with SHAKE, at its length `hashLen sep`. -/
+def ParamSet.shakeHash (p : ParamSet) (sep : ℕ) (x : ByteArray) : ByteArray :=
+  p.hash x sep (p.hashLen sep)
+
 /-- The little-endian bytes of a 32-bit word. -/
 def u32le (x : Nat) : ByteArray := bytesOf (x % 2 ^ 32) 4
 

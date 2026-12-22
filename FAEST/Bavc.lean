@@ -86,23 +86,30 @@ def ParamSet.leafCommit (p : ParamSet) (key iv uhash : ByteArray) (i : Nat) :
       bitsOf (buf.extract lb (4 * lb))
     (buf.extract 0 lb, bytesOf com (3 * lb))
 
-/-- The commitment of the batch vector commitment under the root key. -/
-def ParamSet.bavcCommit (p : ParamSet) (rootKey iv : ByteArray) : Bavc := Id.run do
-  let lb := p.lambda / 8
+/-- The seeds and commitments of the leaves of the small tree `i`, from the GGM tree's nodes. -/
+def ParamSet.commitLeaves (p : ParamSet) (nodes : Array ByteArray) (iv uhash : ByteArray)
+    (i : Nat) : List (ByteArray × ByteArray) :=
+  (List.range (p.width i)).map fun j => p.leafCommit nodes[p.posInTree i j]! iv uhash i
+
+/-- The concatenated commitments of a small tree's leaves. -/
+def concatComs (leaves : List (ByteArray × ByteArray)) : ByteArray :=
+  (leaves.map Prod.snd).foldl (· ++ ·) ByteArray.empty
+
+/-- The batch vector commitment under the root key, with `H0` and `H1` given as functions:
+`uhash = H0(iv)` (unused for FAEST-EM), the leaves of each small tree, and
+`h = H1(H1(com_0) ‖ … ‖ H1(com_{τ-1}))` for the trees' concatenated commitments `com_i`. -/
+def ParamSet.bavcCommitWith (p : ParamSet) (hash0 hash1 : ByteArray → ByteArray)
+    (rootKey iv : ByteArray) : Bavc :=
   let nodes := p.ggmNodes rootKey iv
-  let uhash := if p.em then ByteArray.empty else p.hash iv 0 (3 * lb)
-  let mut seeds : Array ByteArray := Array.mkEmpty p.leaves
-  let mut coms : Array ByteArray := Array.mkEmpty p.leaves
-  let mut hs := ByteArray.empty
-  for i in [0:p.tau] do
-    let mut treeComs := ByteArray.empty
-    for j in [0:p.width i] do
-      let (sd, com) := p.leafCommit nodes[p.posInTree i j]! iv uhash i
-      seeds := seeds.push sd
-      coms := coms.push com
-      treeComs := treeComs ++ com
-    hs := hs ++ p.hash treeComs 1 (2 * lb)
-  return ⟨nodes, seeds, coms, p.hash hs 1 (2 * lb)⟩
+  let uhash := if p.em then ByteArray.empty else hash0 iv
+  let trees := (List.range p.tau).map (p.commitLeaves nodes iv uhash)
+  ⟨nodes, (trees.flatMap fun l => l.map Prod.fst).toArray,
+    (trees.flatMap fun l => l.map Prod.snd).toArray,
+    hash1 ((trees.map fun l => hash1 (concatComs l)).foldl (· ++ ·) ByteArray.empty)⟩
+
+/-- The commitment of the batch vector commitment under the root key. -/
+def ParamSet.bavcCommit (p : ParamSet) (rootKey iv : ByteArray) : Bavc :=
+  p.bavcCommitWith (p.shakeHash 0) (p.shakeHash 1) rootKey iv
 
 /-- The nodes on the paths from the hidden leaves to the root, and their number. -/
 def ParamSet.hiddenPaths (p : ParamSet) (hidden : Array Nat) : Array Bool × Nat := Id.run do

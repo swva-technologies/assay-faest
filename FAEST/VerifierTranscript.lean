@@ -228,17 +228,6 @@ theorem sum_zkBatch_constraintValues (hp : p ∈ allParamSets) {w : Wires}
   rw [key _ hlen, Vole.checkValue_batch]
   exact Finset.sum_congr rfl fun k _ => by rw [hval k]
 
-/-- The output length of the hash `H_sep` the verifier calls. -/
-def ParamSet.hashLen (p : ParamSet) : ℕ → ℕ
-  | 0 => 3 * p.lambda / 8
-  | 1 => 2 * (p.lambda / 8)
-  | 4 => ivBytes
-  | 8 => 2 * (p.lambda / 8)
-  | 9 => 8 * (p.lambda / 8) + 8
-  | 10 => 3 * (p.lambda / 8) + 8
-  | 11 => p.lambda / 8
-  | _ => 0
-
 /-- FAEST verification with the hashes `H_sep` given as functions `hash sep`. -/
 def ParamSet.verifyWith (p : ParamSet) (t : Crt.Tables) (hash : ℕ → ByteArray → ByteArray)
     (pk msg sig : ByteArray) : Bool := Id.run do

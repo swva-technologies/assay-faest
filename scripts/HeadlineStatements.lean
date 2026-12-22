@@ -426,4 +426,26 @@ example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParam
           ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹)) :=
   prEvent_byteNmaExperiment_le_owf hp t hem htab hcrt hr forger hq
 
+/-! ## EUF-CMA of the byte-level signatures, under the signing simulator assumption -/
+
+open OracleSpec OracleComp Assay.RandomOracle ENNReal in
+example (p : ParamSet) (t : Crt.Tables) (gen : ProbComp (ByteArray × ByteArray))
+    (adv : SignatureAlg.UnforgeableAdversary (p.byteSigAlg t gen)) {N qH qH3 : ℕ} {ε : ℝ≥0∞}
+    (hN : ∀ pk, IsQueryBoundP (adv.main pk)
+      (fun q => isSignQuery p.byteSpec p.RandValue ByteArray ByteArray q = true) N)
+    (hH3 : ∀ pk, IsQueryBoundP (adv.main pk)
+      (fun q => isSaltedCmaQuery p.byteSpec p.RandValue ByteArray ByteArray q = true) qH3)
+    (hH : ∀ pk, IsQueryBoundP (adv.main pk)
+      (fun q => cmaHashQuery p.cmaSpec ByteArray ByteArray q = true) qH)
+    (hsim : 𝒟[cmaExperiment gen (p.verifyCma t) (p.signerOn t p.progSignImpl) adv.main] {true} ≤
+      Pr{let b ← signerGame gen (fun pk _ => progSigner (p.simSign t pk)) adv.main
+          (forgeryJudge (p.verifyCma t))}[b = true] + ε) :
+    SignatureAlg.unforgeableAdvantage (ProbCompRuntime.rom p.cmaSpec) adv ≤
+      Pr{let b ← byteNmaExperiment p t gen
+          (fun pk => (·.1) <$> overlayForger (p.simSign t pk) (adv.main pk))}[b = true] +
+        ((qH + N * 3 + 3 : ℕ) : ℝ≥0∞) ^ 2 * p.collisionCost + ε +
+        (N * qH + N.choose 2 * (2 + grindFuel : ℕ)) * p.programCost +
+        (qH3 * (2 * N / 256 ^ (p.lambda / 8)) + N.choose 2 / 256 ^ (p.lambda / 8)) :=
+  p.unforgeableAdvantage_le_byteNma t gen adv hN hH3 hH hsim
+
 end FAEST

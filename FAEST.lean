@@ -44,6 +44,13 @@ public import FAEST.ByteReduction
 public import FAEST.RouterInvariant
 public import FAEST.ByteLink
 public import FAEST.ByteNma
+public import FAEST.ByteSign
+public import FAEST.ByteSalt
+public import FAEST.ByteProgram
+public import FAEST.ByteProgramGame
+public import FAEST.ByteSimulator
+public import FAEST.ByteOverlay
+public import FAEST.ByteUnforgeable
 
 /-!
 # FAEST

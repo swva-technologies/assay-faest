@@ -136,26 +136,28 @@ def columnsOf (rows : Array Nat) (n : Nat) : Array Nat := Id.run do
 def ParamSet.liftColumns (p : ParamSet) (t : Tables) (cols : Array Nat) : Array Nat :=
   (cols.extract 0 p.ell).map fun col => matMulTbl t.wCrt col (p.lambda - p.wGrind)
 
+/-- `H5(iv, e, L)` as a 16-bit vector, with `H5` given as a function. -/
+def ParamSet.gateHashWith (p : ParamSet) (hash5 : ByteArray → ByteArray) (iv : ByteArray) (e l : Nat) : Nat :=
+  bitsOf (hash5 (iv ++ u32le e ++ bytesOf l (p.lambda / 8)))
+
 /-- `H5(iv, e, L)`: the two-byte gate hash, as a 16-bit vector. -/
 def ParamSet.gateHash (p : ParamSet) (iv : ByteArray) (e l : Nat) : Nat :=
-  bitsOf (p.hash (iv ++ u32le e ++ bytesOf l (p.lambda / 8)) 5 2)
+  p.gateHashWith (p.shakeHash 5) iv e l
 
-/-- The prover's VOLE commitment under the root key, with the CRT tables `t`. -/
-def ParamSet.voleCommit (p : ParamSet) (t : Tables) (rootKey iv : ByteArray) :
-    VoleCommitment := Id.run do
+/-- The prover's VOLE commitment under the root key from the batch vector commitment `bavc`,
+with `H5` given as a function. -/
+def ParamSet.voleCommitOf (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Tables)
+    (rootKey iv : ByteArray) (bavc : Bavc) : VoleCommitment := Id.run do
   let lam := p.lambda
   let ellBytes := p.ell / 8
   let nd := lam - p.wGrind
   let nMultBytes := (p.nMult + 7) / 8
-  let bavc := p.bavcCommit rootKey iv
-  -- the small VOLEs
   let (us, vRowsRaw) := p.smallVoles iv bavc.seeds
   let cols := columnsOf vRowsRaw p.ellHat
   let u := slice us[0]! 0 p.ell
   let mut c := ByteArray.empty
   for i in [1:p.tau] do
     c := c ++ bytesOf (u ^^^ slice us[i]! 0 p.ell) ellBytes
-  -- the masks
   let uHiAll := bitsOf (p.prg rootKey iv (2 ^ 31 - 1) ((nMaskCount * p.wGrind + 7) / 8))
   let mut uBar : Array Nat := #[]
   let mut rTilde : Array Nat := #[]
@@ -174,22 +176,30 @@ def ParamSet.voleCommit (p : ParamSet) (t : Tables) (rootKey iv : ByteArray) :
     let uHi := slice uHiAll (m * p.wGrind) p.wGrind
     uBar := uBar.push (matMulTbl t.wCrt uLow lam ^^^ pmul uHi t.mTree)
     rTilde := rTilde.push rt
-  -- the gates
   let mut cMultM : Array Nat := uBar.map fun ub => matMulTbl t.f ub p.nMult
   let mut gates : Array Nat := Array.replicate nMaskCount 0
   for e in [0:p.nMult] do
     let le0 := (bits t.g[e]!).foldl (fun acc r => if r < nd then acc ^^^ slice vRowsRaw[r]! 0 lam
       else acc) 0
-    let vt := p.gateHash iv e le0
-    let h1 := p.gateHash iv e (le0 ^^^ slice u 0 lam)
+    let vt := p.gateHashWith hash5 iv e le0
+    let h1 := p.gateHashWith hash5 iv e (le0 ^^^ slice u 0 lam)
     for m in [0:nMaskCount] do
       if bit vt m then gates := gates.modify m (· ||| (1 <<< e))
       if bit (vt ^^^ h1) m then cMultM := cMultM.modify m (· ^^^ (1 <<< e))
   let vBar := (Array.range nMaskCount).map fun m =>
     matMulTbl t.wTree rTilde[m]! lam ^^^ matMulTbl t.wGate gates[m]! lam
   let cMult := cMultM.foldl (fun acc x => acc ++ bytesOf x nMultBytes) ByteArray.empty
-  -- the CRT lift of the columns of `V`
   return ⟨bavc, c, cMult, u, p.liftColumns t cols, uBar, vBar⟩
+
+/-- The prover's VOLE commitment under the root key, with `H0`, `H1` and `H5` given as
+functions. -/
+def ParamSet.voleCommitWith (p : ParamSet) (hash0 hash1 hash5 : ByteArray → ByteArray)
+    (t : Tables) (rootKey iv : ByteArray) : VoleCommitment :=
+  p.voleCommitOf hash5 t rootKey iv (p.bavcCommitWith hash0 hash1 rootKey iv)
+
+/-- The prover's VOLE commitment under the root key, with the CRT tables `t`. -/
+def ParamSet.voleCommit (p : ParamSet) (t : Tables) (rootKey iv : ByteArray) : VoleCommitment :=
+  p.voleCommitWith (p.shakeHash 0) (p.shakeHash 1) (p.shakeHash 5) t rootKey iv
 
 /-- The residues of `V`'s (or `Q`'s) columns `[ℓ_m, ℓ_m + d)` modulo the tree moduli, for each
 mask `m` (`r̃_m`). -/

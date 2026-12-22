@@ -84,6 +84,13 @@ FAEST/
   RouterInvariant.lean   The router's mirror, snapshots and chained cache stay consistent (proofs)
   ByteLink.lean          A verifying forgery at the end of a routed run is an accepted chained proof, unless binding breaks (proofs)
   ByteNma.lean           EUF-NMA of the byte-level signatures: named key-recovery solver plus round and collision terms (proofs)
+  ByteSign.lean          Signing with the hashes as random oracles (signBy, signQ); the byte-level scheme byteSigAlg
+  ByteSalt.lean          Fresh randomness hides H3: a private H3 per signature (proofs)
+  ByteProgram.lean       The challenge hashes sampled and written over the cache; per-signature distance (proofs)
+  ByteProgramGame.lean   The chosen-message experiment with programmed challenges (proofs)
+  ByteSimulator.lean     The signing simulator from the public key: queries, then programming chall_3
+  ByteOverlay.lean       The simulator's game: byte EUF-NMA of the overlay forger plus a chain collision (proofs)
+  ByteUnforgeable.lean   EUF-CMA under the named signing-simulator assumption SimulatesSigner; to OWF key recovery (proofs)
   Witness.lean           The extended witness
   Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ
   Sign.lean              Signing (executable): challenges, grinding, encoding
