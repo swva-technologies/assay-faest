@@ -144,6 +144,21 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   (`card_ambiguousUhash_le`, from Assay's `card_affineHash_collision_le`): the counting behind
   the spec's `Fail_uhash`. With `uhash = H0(iv)` a random oracle, that is a `2^-λ` chance per IV
   and tree.
+* `VoleExtraction.lean`: the extractor of the spec's Lemma 10.19 reads the seeds back through
+  the known `H1` inputs (`extractedSeed`: the unique known preimage of `h`, its block `i`, the
+  unique known preimage of that block, its commitment `j`, the unique seed of a `λ/8`-byte key
+  with that commitment). If every input an accepted reconstruction hashes with `H1` was known
+  (`bavcQueries`), `H1` has no collision among the known inputs and no commitment has two seeds,
+  then the extracted seeds are the reconstructed seeds off the hidden leaves
+  (`extractedSeed_eq`), so the verifier's response is the extracted response function at its
+  challenge (`extractedResponse`, `extractedResponse_eq`), which depends only on what was known
+  when the commitment was made. The known inputs cover an accepted reconstruction when no input
+  queried later hashes into a value that was a node then: `h`, and the blocks of each known
+  preimage of `h` (`bavcQueries_subset_of_late`); the random-oracle graph game bounds that. The PRG reads only the
+  first `λ/8` key bytes (`prg_congr_key`), so searching keys of that size covers every key. That
+  these conditions fail only with small probability is the random-oracle half (graph game for
+  `H1`, `card_ambiguousUhash_le` for `H0`). FAEST only: FAEST-EM's seed is the key itself, and
+  the spec bounds its ambiguity by the PRG's injectivity.
 * `VoleHashChallenge.lean`: the challenge bytes are in bijection with `(sd, s_0)` in the field and
   the last bytes (`challengeKeyEquiv`, from Assay's `byteStringEquivFin` and `elem_bijective`),
   the key the hash reads is that decomposition (`voleHashKey_eq`), and so the bound holds over
@@ -157,7 +172,14 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
 
 `FAEST.verify` follows the reference's `faest_verify`. `bavcReconstruct` marks the hidden
 leaves, takes the unmarked siblings from the opening bottom-up (rejecting an opening that runs
-out of nodes or has nonzero padding), expands every other unmarked node and recomputes `h`;
+out of nodes or has nonzero padding), expands every other unmarked node (`bavcKeys`) and
+recomputes `h` from the leaves (`treeComs`, `treeSeeds`). The leaf stage reads the hidden leaf
+of tree `i` as `j = hidden[i]` instead of the reference's marks; the two agree on every
+challenge, since the marks at leaf positions are exactly the hidden leaves (`posInTree` is
+injective and the ancestors are inner nodes). The hashes are arguments of
+`bavcReconstructWith`, so the random-oracle model can use them as oracles. It expands each
+leaf once (`treeLeaves`) and reads the commitments and seeds from it; the proofs use the two
+readings `treeComs` and `treeSeeds` (`bavcReconstructWith_eq`).
 `voleReconstruct` rebuilds `Q` from the known leaves (the hidden leaf's expansion taken as
 zero, the leaves reindexed by `j ⊕ Δ_i`), applies the corrections where `Δ`'s bits are set and
 recomputes the masks `q̄` with the gates' `γ_e` read off `Δ'`.
