@@ -218,15 +218,6 @@ theorem map_val_of_forall₂ {l : List ℕ} {ys : List p.H1Value} {R : ℕ → p
   | nil => rfl
   | cons hr _ ih => simp [hF _ _ hr, ih]
 
-/-- An entry of a list related entry by entry to another list is related to some entry. -/
-theorem exists_of_forall₂_of_mem {α β : Type} {R : α → β → Prop} :
-    ∀ {l : List α} {l' : List β}, List.Forall₂ R l l' → ∀ {a}, a ∈ l → ∃ b, R a b
-  | _, _, .nil, _, ha => absurd ha (List.not_mem_nil)
-  | _, _, .cons hr h, _, ha => by
-    rcases List.mem_cons.1 ha with rfl | ha
-    · exact ⟨_, hr⟩
-    · exact exists_of_forall₂_of_mem h ha
-
 /-- **A run of `H1` queries over a list**: it continues from a state that caches each query's
 answer and extends the starting state. -/
 theorem exists_of_mem_support_mapM_query {α : Type} (g : ℕ → ByteArray) :
@@ -316,7 +307,10 @@ theorem verifierQueries_cached {p : ParamSet} (hem : p.em = false) {α : Type}
     · rw [← hys]
       simp [hw]
     · obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hx
-      obtain ⟨y', hy'⟩ := exists_of_forall₂_of_mem h₂ hi
+      -- Each `H1` input of the run is cached: `Forall₂` gives every entry a partner.
+      obtain ⟨y', hy'⟩ := ((List.forall₂_and_left
+        (p := fun i => ∃ y, s₂.1 (.inr (p.treeComs decom hidden keys iv u.1 i)) = some y) _ _).1
+        (h₂.imp fun _ _ hr => ⟨⟨_, hr⟩, hr⟩)).1 _ hi
       simpa using congrArg Option.isSome (hc₃ _ _ hy')
 
 /-! ## No bad event, no break -/
