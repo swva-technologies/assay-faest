@@ -71,6 +71,12 @@ FAEST/
   ConstraintList.lean    Every sink takes the same constraint list: the system commutes with maps of sinks (proofs)
   QuickSilverCheck.lean  The prover and verifier hash that list; the check with Assay's mask polynomial (proofs)
   FiatShamirBound.lean   EUF-NMA of the proof via Assay's responseGames, generic in the constraints; round errors (proofs)
+  ProverAlgebra.lean     The prover's coefficient arrays as polynomials in Δ; top coefficients (proofs)
+  SboxAlgebra.lean       The S-box polynomials on embedded bytes: S(x), and the inverse S-box check (proofs)
+  OwfCircuit.lean        The encryption constraints on bytes: each round's S-box check is the AES state (proofs)
+  SymbolicCircuit.lean   Each constraint is checkPoly of constraintPolys, of degree 2 or 7 (proofs)
+  KeySchedule.lean       The key schedule's constraints hold iff the witness holds the AES schedule (proofs)
+  OwfConstraints.lean    The constraints are the AES circuit: soundness on binary witnesses, completeness (proofs)
   CrtLift.lean           Reducing modulo the tree moduli inverts W_CRT: Δ is injective on grinding-valid challenges (proofs)
   Witness.lean           The extended witness
   Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ

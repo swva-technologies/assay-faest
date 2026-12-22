@@ -114,6 +114,14 @@ noncomputable def byteEmbedding {p : ParamSet} (hp : p ∈ allParamSets) :
   AdjoinRoot.liftAlgHom field8.modulus (Algebra.ofId _ _) (p.field.elem p.betaRoot)
     (by rw [← aeval_betaRoot hp, aeval_def]; rfl)
 
+/-- `mulPow`, read in the quotient, is a power. -/
+theorem elem_mulPow {F : BinaryField} (hF : F.WellFormed) (a i : ℕ) :
+    F.elem (mulPow F a i) = F.elem a ^ i := by
+  -- Induction on `i`, one product at a time.
+  induction i with
+  | zero => simp [mulPow, BinaryField.elem_one]
+  | succ i ih => rw [mulPow, F.elem_mul hF, ih, pow_succ]
+
 /-- Entry `i` of `byteBits b` is bit `i` of `b`. -/
 theorem getElem!_byteBits (b : ℕ) {i : ℕ} (hi : i < 8) : (byteBits b)[i]! = (b >>> i) % 2 := by
   -- Eight literal entries.
@@ -132,7 +140,7 @@ theorem elem_byteCombineBits {p : ParamSet} (hp : p ∈ allParamSets) {b : ℕ} 
   refine Finset.sum_congr rfl fun i hi => ?_
   have hi : i < 8 := Finset.mem_range.1 hi
   rw [p.field.elem_mul hF, getElem!_byteBits b hi, BinaryField.elem_shiftRight_mod_two]
-  simp [ParamSet.betaPowers, getElem!_pos, hi, p.field.elem_pow hF]
+  simp [ParamSet.betaPowers, getElem!_pos, hi, elem_mulPow hF]
 
 /-- The embedding is injective (a homomorphism of fields). -/
 theorem byteEmbedding_injective {p : ParamSet} (hp : p ∈ allParamSets) :

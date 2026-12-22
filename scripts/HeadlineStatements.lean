@@ -316,6 +316,39 @@ example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false) {σ : Type
         ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹) :=
   prEvent_bindingBreak_le hp hem adv t hc ho
 
+-- The one-way function's constraints hold on wires of bits exactly when every constraint
+-- polynomial vanishes at the bits.
+example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets) {w : Wires}
+    (hv : w.val.size = p.ell) (ht : w.tag.size = p.ell) (hb : ∀ i : ℕ, w.val[i]! ≤ 1)
+    (owfIn owfOut : ByteArray) :
+    p.owfConstraints p.proverCtx (holdsSink p.field) True w owfIn owfOut ↔
+      ∀ j, MvPolynomial.eval (fun i : Fin p.ell => p.field.elem w.val[i.1]!)
+        (p.constraintPolys owfIn owfOut j) = 0 :=
+  ParamSet.owfConstraints_holds_iff_eval hp hv ht hb owfIn owfOut
+
+-- Every constraint polynomial has total degree at most 7.
+example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
+    (x y : ByteArray) (j : Fin (p.constraintCount x y)) :
+    (p.constraintPolys x y j).totalDegree ≤ 7 :=
+  ParamSet.totalDegree_constraintPolys_le hp x y j
+
+-- Soundness of the circuit: a binary witness at which every constraint polynomial vanishes holds
+-- a key that the one-way function maps from the input to the output.
+example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
+    (x y : ByteArray) (hx : x.size = 4 * p.nst) (hy : y.size = 4 * p.nst * p.beta)
+    (w : Fin p.ell → AdjoinRoot p.field.modulus) (hbin : ∀ i, w i = 0 ∨ w i = 1)
+    (h : ∀ j, MvPolynomial.eval w (p.constraintPolys x y j) = 0) :
+    owf p (p.witnessKey w) x = y :=
+  ParamSet.owf_witnessKey hp x y hx hy w hbin h
+
+-- Completeness of the circuit: the bits of the extended witness of an accepted key satisfy every
+-- constraint polynomial for the input and the one-way function's output.
+example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
+    {key x : ByteArray} (hkey : key.size = p.lambda / 8) (hx : x.size = p.owfInputBytes)
+    (hacc : keyAccepted key = true) :
+    Assay.Vole.Satisfies (K := AdjoinRoot p.field.modulus) (p.constraintPolys x (owf p key x))
+      (p.extendedBits key x) :=
+  ParamSet.satisfies_extendedBits hp hkey hx hacc
 -- The CRT lift makes the key map injective on the grinding-valid challenges.
 example {p : ParamSet} (hp : p ∈ allParamSets) {t : Crt.Tables} (htab : p.tables = some t)
     (ht : t.crtLiftHolds = true) : Function.Injective (p.deltaKey t) :=
