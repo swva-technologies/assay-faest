@@ -144,6 +144,33 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   (`card_ambiguousUhash_le`, from Assay's `card_affineHash_collision_le`): the counting behind
   the spec's `Fail_uhash`. With `uhash = H0(iv)` a random oracle, that is a `2^-λ` chance per IV
   and tree.
+* `VoleExtraction.lean`: the extractor of the spec's Lemma 10.19 reads the seeds back through
+  the known `H1` inputs (`extractedSeed`: the unique known preimage of `h`, its block `i`, the
+  unique known preimage of that block, its commitment `j`, the unique seed of a `λ/8`-byte key
+  with that commitment). If every input an accepted reconstruction hashes with `H1` was known
+  (`bavcQueries`), `H1` has no collision among the known inputs and no commitment has two seeds,
+  then the extracted seeds are the reconstructed seeds off the hidden leaves
+  (`extractedSeed_eq`), so the verifier's response is the extracted response function at its
+  challenge (`extractedResponse`, `extractedResponse_eq`), which depends only on what was known
+  when the commitment was made. The known inputs cover an accepted reconstruction when no input
+  queried later hashes into a value that was a node then: `h`, and the blocks of each known
+  preimage of `h` (`bavcQueries_subset_of_late`); the random-oracle graph game bounds that. The PRG reads only the
+  first `λ/8` key bytes (`prg_congr_key`), so searching keys of that size covers every key. That
+  these conditions fail only with small probability is the random-oracle half (graph game for
+  `H1`, `card_ambiguousUhash_le` for `H0`). FAEST only: FAEST-EM's seed is the key itself, and
+  the spec bounds its ambiguity by the PRG's injectivity.
+* `VoleBinding.lean`: Lemma 10.19 with `H0` and `H1` as random oracles (VCVio's traced lazy
+  oracle, `tracedOracleImpl`). The adversary commits to `(h, iv)` and then opens; the
+  experiment queries `H0(iv)` and `H1(h)` at the commitment, so `uhash` and the node `h` are
+  fixed then, and makes the verifier's queries at the opening. The extractor reads the `H1`
+  inputs of the trace at the commitment. Each `H1` query's nodes are its input and the input's
+  `τ` blocks, and its answer's node is its output (VCVio's graph game with several nodes per
+  query), so no marking queries are needed for the blocks. Without a graph-game win and an
+  ambiguous `H0` answer, `bavcQueries_subset_of_late` and `extractedResponse_eq` give the
+  extracted response (`not_bindingBreak_of_mem_support`). The bound counts all hash queries
+  `Q` for both events: `(τ + 1) Q² / 2^(2λ)` for the graph game and `Q τ / 2^λ` for `H0`,
+  slightly looser than the spec's. The accepted opening must have a full-size `decom`, which
+  the signature's fixed length ensures. FAEST only, as for the extractor.
 * `VoleHashChallenge.lean`: the challenge bytes are in bijection with `(sd, s_0)` in the field and
   the last bytes (`challengeKeyEquiv`, from Assay's `byteStringEquivFin` and `elem_bijective`),
   the key the hash reads is that decomposition (`voleHashKey_eq`), and so the bound holds over
@@ -152,12 +179,50 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   reading in the field is injective), so Assay's `catchesNonzero_polyHash_of_injective` gives the
   spec's Lemma 4.6 share, about `(ℓ' - 1)^5 · 2^-(4λ+64) + 2^-4λ`
   (`catchesNonzero_voleHashChallenge_points`).
+* `ZkHashModel.lean`: the ZK hash's `update` is a Horner step at `s` and at the 64-bit `t` on
+  each of the seven coefficients, so after the vectors `v_0, …, v_{n-1}` from `zkHashInit`,
+  `finalize x1` has coefficient `d` equal to `Σ_j (r₀ s^(n-1-j) + r₁ t^(n-1-j)) · v_j[d] + x1[d]`:
+  Assay's `twoPointBatch` under the key `(r₀, r₁, s, t)` (`elem_finalize_updateAll`). A
+  degree-two constraint is the vector with its coefficients at degrees five and six
+  (`raiseAndUpdate_eq`). The key is read from `chall_2` as the VOLE hash's last points, so it
+  determines the challenge (`zkKey_injective`, from `restPoints_injective`), and Assay's
+  `batchesNonzero_twoPointBatch` gives the share of challenges that cancel a nonzero vector,
+  about `n · 2^-λ` (`batchesNonzero_zkBatch`).
+* `ConstraintList.lean`: the constraint system is written once, generic in its sink, and its
+  control flow never reads the sink's state. A map of states that commutes with taking a
+  constraint commutes with the whole system (`owfConstraints_map`, by relating the two runs'
+  loops in `Id`, Assay's `forIn_range_rel`), so every sink takes the list the recording sink
+  keeps (`owfConstraints_eq_feed`).
+* `QuickSilverCheck.lean`: the prover and the verifier hash the same constraint list on their
+  own wires (`proveOwf_eq`, `verifyOwf_eq`). In the field, coefficient `d` of the prover's `ã`
+  is the coefficient vectors batched by `zkBatch` plus coefficient `d` of Assay's `maskPoly` on
+  the six masks with the identity rows (`elem_proveOwf`, `elem_maskCoefficients`), and the
+  recomputed `ã_0` is the prover's exactly when `Σ_{i≤6} ã_i Δ^i` is the batched constraint
+  values plus `Σ_{i<6} q̄_i Δ^i` (`elem_verifyOwf_eq_iff`), which on keys `q̄_i = v̄_i + ū_i Δ`
+  is the mask polynomial at `Δ` (`sum_masks_eq_eval_maskPoly`). That is
+  `Assay.Vole.ResponseAccepts`'s check, once each constraint value is the constraint as a
+  polynomial in the keys, which the one-way function's circuit (milestone F5.2) provides.
+* `FiatShamirBound.lean`: Assay's `responseGames` with FAEST's VOLE hash family, ZK-hash
+  batching and masks; `prEvent_nmaExperiment_faest_le` is Assay's EUF-NMA bound for them, for
+  any constraints of degree at most seven and any injective key map, and `responseError_faest`
+  gives the round errors: `|X|³ n₀ / 2^(8λ+64)` (about `|X|³ · 2^-4λ`, the spec's
+  Lemma 10.26 with `ε_v`), `2^-λ + n (n - 1) / 2^(λ+64)` (both of the ZK hash's points
+  counted, `batchesNonzero_zkBatch_exceptions`; the spec's ZK-hash term), `7 / |X|`. Still to do: the constraints as FAEST's (F5.2), `Δ` injective on the
+  challenges, and the composition with `prEvent_bindingBreak_le` and the byte-level
+  signatures.
 
 ## Verification
 
 `FAEST.verify` follows the reference's `faest_verify`. `bavcReconstruct` marks the hidden
 leaves, takes the unmarked siblings from the opening bottom-up (rejecting an opening that runs
-out of nodes or has nonzero padding), expands every other unmarked node and recomputes `h`;
+out of nodes or has nonzero padding), expands every other unmarked node (`bavcKeys`) and
+recomputes `h` from the leaves (`treeComs`, `treeSeeds`). The leaf stage reads the hidden leaf
+of tree `i` as `j = hidden[i]` instead of the reference's marks; the two agree on every
+challenge, since the marks at leaf positions are exactly the hidden leaves (`posInTree` is
+injective and the ancestors are inner nodes). The hashes are arguments of
+`bavcReconstructWith`, so the random-oracle model can use them as oracles. It expands each
+leaf once (`treeLeaves`) and reads the commitments and seeds from it; the proofs use the two
+readings `treeComs` and `treeSeeds` (`bavcReconstructWith_eq`).
 `voleReconstruct` rebuilds `Q` from the known leaves (the hidden leaf's expansion taken as
 zero, the leaves reindexed by `j ⊕ Δ_i`), applies the corrections where `Δ`'s bits are set and
 recomputes the masks `q̄` with the gates' `γ_e` read off `Δ'`.

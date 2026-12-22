@@ -164,6 +164,94 @@ example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modu
         2 ^ p.lambda * 2 ^ (8 * (3 * (p.lambda / 8) + 8))) :=
   catchesNonzero_voleHashChallenge_points hp N
 
+-- The ZK hash batches the coefficient vectors by the two-point vector of chall_2.
+example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modulus)]
+    (r : p.ChallengeRest) (vs : List (Array Nat)) (x1 : Array Nat) {d : ℕ} (hd : d < 7) :
+    p.field.elem (((p.zkHashInit r.1).updateAll vs).finalize x1)[d]! =
+      ∑ j : Fin vs.length, p.zkBatch vs.length r j * p.field.elem vs[j][d]! +
+        p.field.elem x1[d]! :=
+  elem_finalize_updateAll hp r vs x1 hd
+
+-- Few challenges chall_2 cancel a nonzero vector of n coefficients.
+example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modulus)] (n : ℕ) :
+    Assay.Vole.BatchesNonzero (p.zkBatch n)
+      ((n - 1) * 2 ^ (2 * p.lambda) * 2 ^ 64 + 2 ^ (2 * p.lambda) * 2 ^ 64) :=
+  batchesNonzero_zkBatch hp n
+
+-- Every sink takes the same constraint list.
+example (p : ParamSet) {σ : Type} (ctx : ProverCtx) (s : ConstraintSink σ) (z : σ) (w : Wires)
+    (owfIn owfOut : ByteArray) :
+    p.owfConstraints ctx s z w owfIn owfOut = s.feed z (p.owfConstraintList ctx w owfIn owfOut) :=
+  p.owfConstraints_eq_feed ctx s z w owfIn owfOut
+
+-- The prover's coefficients: the batched coefficient vectors plus the mask polynomial.
+example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modulus)]
+    (r : p.ChallengeRest) (witness : ByteArray) (tags uBar vBar : Array Nat)
+    (owfIn owfOut : ByteArray) {d : ℕ} (hd : d < 7) :
+    let vs := (p.constraintList p.proverCtx (p.proverWires witness tags) owfIn owfOut).map
+      coeffVector
+    p.field.elem (p.proveOwf witness tags uBar vBar owfIn owfOut r.1)[d]! =
+      ∑ j : Fin vs.length, p.zkBatch vs.length r j * p.field.elem vs[j][d]! +
+        (Assay.Vole.maskPoly p.maskRows
+          (fun i => p.field.elem vBar[(i : ℕ)]!) (fun i => p.field.elem uBar[(i : ℕ)]!)).coeff d :=
+  elem_proveOwf hp r witness tags uBar vBar owfIn owfOut hd
+
+-- The verifier's check: Σ ã_i Δ^i is the batched constraint values plus the masks at Δ.
+example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modulus)]
+    (r : p.ChallengeRest) (d : ByteArray) (qRows qBar : Array Nat) (delta : Nat)
+    (owfIn owfOut a1toi : ByteArray) (a0 : AdjoinRoot p.field.modulus) :
+    let vs := (p.constraintList p.proverCtx (p.verifierWires d qRows) owfIn owfOut).map
+      (valueVector p.field delta (p.field.pow delta 5))
+    p.field.elem (p.verifyOwf d qRows qBar delta owfIn owfOut r.1 a1toi) = a0 ↔
+      ∑ j : Fin vs.length, p.zkBatch vs.length r j * p.field.elem vs[j][0]! +
+          ∑ i ∈ Finset.range 6, p.field.elem qBar[i]! * p.field.elem delta ^ i =
+        a0 + ∑ i ∈ Finset.range 6,
+          p.field.elem (p.elemAt a1toi i) * p.field.elem delta ^ (i + 1) :=
+  elem_verifyOwf_eq_iff hp r d qRows qBar delta owfIn owfOut a1toi a0
+
+-- The round-by-round errors of FAEST's proof.
+example {p : ParamSet} {X : Type} [Fintype X] (hp : p ∈ allParamSets) (n N : ℕ) :
+    Assay.MultiRound.responseError X p.Challenge p.ChallengeRest (p.voleHashExceptions N)
+        (p.zkBatchExceptions n) 7 0 =
+        ((Fintype.card X ^ 3 * p.voleHashExceptions N : ℕ) : ENNReal) / 2 ^ (8 * p.lambda + 64) ∧
+    Assay.MultiRound.responseError X p.Challenge p.ChallengeRest (p.voleHashExceptions N)
+        (p.zkBatchExceptions n) 7 1 =
+        1 / 2 ^ p.lambda + ((n * (n - 1) : ℕ) : ENNReal) / 2 ^ (p.lambda + 64) ∧
+    Assay.MultiRound.responseError X p.Challenge p.ChallengeRest (p.voleHashExceptions N)
+        (p.zkBatchExceptions n) 7 2 = 7 / (Fintype.card X : ENNReal) :=
+  responseError_faest hp n N
+
+-- EUF-NMA of FAEST's proof in the random-oracle model, generic in the constraints.
+open Assay.MultiRound RoundByRound OracleComp in
+example {p : ParamSet} [Fact (Irreducible p.field.modulus)]
+    [Fintype (AdjoinRoot p.field.modulus)] [SampleableType p.Challenge]
+    [SampleableType p.ChallengeRest] {N n : ℕ} {S X : Type} [Fintype X] [SampleableType X]
+    (hp : p ∈ allParamSets)
+    (f : S → Fin n → MvPolynomial (Fin (N + 4)) (AdjoinRoot p.field.modulus))
+    (mask : S → Fin (7 - 1) → Fin (N + 4) → AdjoinRoot p.field.modulus)
+    (ι : X → AdjoinRoot p.field.modulus)
+    [DecidableEq (responseGames 7 (p.voleHashFamily N) (p.zkBatch n) f mask ι).FSQuery]
+    [∀ context message, Decidable
+      ((responseGames 7 (p.voleHashFamily N) (p.zkBatch n) f mask ι).rejects context message)]
+    (hf : ∀ s j, (f s j).totalDegree ≤ 7) (hι : Function.Injective ι)
+    {PK M : Type} {r : PK → (Fin (N + 4) → AdjoinRoot p.field.modulus) → Bool}
+    (hr : GenerableRelation PK (Fin (N + 4) → AdjoinRoot p.field.modulus) r)
+    (statement : PK → M → S)
+    (hrel : ∀ pk message w, Assay.Vole.Satisfies (K := AdjoinRoot p.field.modulus)
+      (f (statement pk message)) w → r pk w = true)
+    (forger : PK → OracleComp
+      (unifSpec + (responseGames 7 (p.voleHashFamily N) (p.zkBatch n) f mask ι).fsSpec)
+      (M × (responseGames 7 (p.voleHashFamily N) (p.zkBatch n) f mask ι).FSProof)) {q : ℕ}
+    (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) :
+    Pr{let b ← nmaExperiment (responseGames 7 (p.voleHashFamily N) (p.zkBatch n) f mask ι)
+        hr statement forger}[b = true] ≤
+      Pr{let b ← hardRelationExperiment hr
+          (nmaKeyRecovery (responseGames 7 (p.voleHashFamily N) (p.zkBatch n) f mask ι) r
+            statement forger)}[b = true] +
+        ((q + 3 : ℕ) : ENNReal) * ⨆ round, responseError X p.Challenge p.ChallengeRest
+          (p.voleHashExceptions N) (p.zkBatchExceptions n) 7 round :=
+  prEvent_nmaExperiment_faest_le hp f mask ι hf hι hr statement hrel forger hq
+
 -- The verifier's VOLE is the response that the seeds off the hidden leaves commit to.
 example {p : ParamSet} {t : Crt.Tables} {iv chall3 decom c cMult : ByteArray}
     {r : VoleReconstruction} (hr : p.voleReconstruct t iv chall3 decom c cMult = some r) :
@@ -184,5 +272,48 @@ example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false) (iv : Byte
           (p.leafCommit r.1 iv u.1 i).2 = (p.leafCommit r'.1 iv u.1 i).2).card ≤
       2 ^ (2 * p.lambda) :=
   card_ambiguousUhash_le hp hem iv i
+
+-- The extractor reads the seeds of an accepted reconstruction back from the known H1 queries.
+example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+    {hash0 hash1 : ByteArray → ByteArray} {known : Set ByteArray}
+    {decom iv h : ByteArray} {hidden : Array ℕ} {seeds : Array ByteArray}
+    (hr : p.bavcReconstructWith hash0 hash1 decom hidden iv = some (h, seeds))
+    (hq : ∀ qs, p.bavcQueries hash0 hash1 decom hidden iv = some qs → ∀ x ∈ qs, x ∈ known)
+    (hsize : ∀ x, (hash1 x).size = p.h1Bytes) (hinj : Set.InjOn hash1 known)
+    (hdecom : p.tau * p.comBytes ≤ decom.size)
+    (hamb : ∀ i < p.tau, ∀ r r' : ByteArray, r.size = p.lambda / 8 → r'.size = p.lambda / 8 →
+      (p.leafCommit r iv (hash0 iv) i).2 = (p.leafCommit r' iv (hash0 iv) i).2 →
+        (p.leafCommit r iv (hash0 iv) i).1 = (p.leafCommit r' iv (hash0 iv) i).1)
+    {i j : ℕ} (hi : i < p.tau) (hj : j < p.width i) (hji : j ≠ hidden[i]!) :
+    p.extractedSeed known hash1 h iv (hash0 iv) i j = some seeds[p.leafOffset i + j]! :=
+  extractedSeed_eq hp hem hr hq hsize hinj hdecom hamb hi hj hji
+
+-- An accepted reconstruction is the extracted response at its challenge.
+example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+    {hash0 hash1 : ByteArray → ByteArray} {known : Set ByteArray} {t : Crt.Tables}
+    {iv chall3 decom c cMult : ByteArray} {r : VoleReconstruction}
+    (hr : p.voleReconstructWith hash0 hash1 t iv chall3 decom c cMult = some r)
+    (hq : ∀ qs, p.bavcQueries hash0 hash1 decom (p.decodeChallenge chall3) iv = some qs →
+      ∀ x ∈ qs, x ∈ known)
+    (hsize : ∀ x, (hash1 x).size = p.h1Bytes) (hinj : Set.InjOn hash1 known)
+    (hdecom : p.tau * p.comBytes ≤ decom.size)
+    (hamb : ∀ i < p.tau, ∀ r r' : ByteArray, r.size = p.lambda / 8 → r'.size = p.lambda / 8 →
+      (p.leafCommit r iv (hash0 iv) i).2 = (p.leafCommit r' iv (hash0 iv) i).2 →
+        (p.leafCommit r iv (hash0 iv) i).1 = (p.leafCommit r' iv (hash0 iv) i).1) :
+    p.extractedResponse t known hash1 r.h iv (hash0 iv) c cMult chall3 =
+      some (r.qRows, r.qBar) :=
+  extractedResponse_eq hp hem hr hq hsize hinj hdecom hamb
+
+-- Extractable binding with random oracles: a break has probability at most
+-- (τ + 1) Q² / 2^(2λ) + Q τ / 2^λ.
+open OracleSpec OracleComp ENNReal in
+example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false) {σ : Type}
+    (adv : BindingAdversary p σ) (t : Crt.Tables) {qc qo : ℕ}
+    (hc : IsQueryBoundP adv.commit (fun t => t.isRight = true) qc)
+    (ho : ∀ st, IsQueryBoundP (adv.opening st) (fun t => t.isRight = true) qo) :
+    Pr{let z ← adv.experiment}[p.BindingBreak t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2] ≤
+      (p.tau + 1) * ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ +
+        ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹) :=
+  prEvent_bindingBreak_le hp hem adv t hc ho
 
 end FAEST

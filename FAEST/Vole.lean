@@ -255,13 +255,20 @@ def ParamSet.voleResponse (p : ParamSet) (t : Tables) (iv chall3 : ByteArray)
     matMulTbl t.wTree rTilde[m]! lam ^^^ matMulTbl t.wGate gates[m]! lam
   return (p.liftColumns t cols, qBar)
 
-/-- The verifier's VOLE reconstruction from `chall_3`, the opening and the corrections
-(`vole_reconstruct`); `none` if the opening is malformed. -/
-def ParamSet.voleReconstruct (p : ParamSet) (t : Tables) (iv chall3 decom c cMult : ByteArray) :
-    Option VoleReconstruction :=
+/-- The verifier's VOLE reconstruction with the hashes `H0`, `H1` as functions: from
+`chall_3`, the opening and the corrections; `none` if the opening is malformed. -/
+def ParamSet.voleReconstructWith (p : ParamSet) (hash0 hash1 : ByteArray → ByteArray) (t : Tables)
+    (iv chall3 decom c cMult : ByteArray) : Option VoleReconstruction :=
   let delta := matMulTbl t.wCrt (slice (bitsOf chall3) 0 (p.lambda - p.wGrind)) p.lambda
-  (p.bavcReconstruct decom (p.decodeChallenge chall3) iv).map fun hs =>
+  (p.bavcReconstructWith hash0 hash1 decom (p.decodeChallenge chall3) iv).map fun hs =>
     let response := p.voleResponse t iv chall3 hs.2 c cMult
     ⟨delta, hs.1, response.1, response.2⟩
+
+/-- The verifier's VOLE reconstruction from `chall_3`, the opening and the corrections
+(`vole_reconstruct`), with the SHAKE hashes; `none` if the opening is malformed. -/
+def ParamSet.voleReconstruct (p : ParamSet) (t : Tables) (iv chall3 decom c cMult : ByteArray) :
+    Option VoleReconstruction :=
+  p.voleReconstructWith (fun x => p.hash x 0 (3 * p.lambda / 8))
+    (fun x => p.hash x 1 (2 * (p.lambda / 8))) t iv chall3 decom c cMult
 
 end FAEST

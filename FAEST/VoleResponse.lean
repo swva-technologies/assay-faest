@@ -26,9 +26,9 @@ extracted seeds, is about the hashes.
 * `FAEST.verifierRows_congr` — the verifier's rows depend only on the seeds off the hidden
   leaves.
 * `FAEST.voleResponse_congr` — so do its lifted rows and masks.
-* `FAEST.voleReconstruct_eq_some` — the reconstruction is the opening's commitment and the
-  response of the opening's seeds; with the extracted seeds off the hidden leaves, the
-  extracted seeds' response.
+* `FAEST.voleReconstructWith_eq_some`, `FAEST.voleReconstruct_eq_some` — the reconstruction
+  (with any hashes, or SHAKE) is the opening's commitment and the response of the opening's
+  seeds; with the extracted seeds off the hidden leaves, the extracted seeds' response.
 -/
 
 @[expose] public section
@@ -102,6 +102,24 @@ theorem voleResponse_congr (p : ParamSet) (t : Crt.Tables) (iv chall3 : ByteArra
   have hv := verifierRows_congr p iv _ c (fun i hi => decodeChallenge_lt p chall3 i hi) h
   simp only [ParamSet.voleResponse, hv]
 
+/-- **The reconstruction is a committed response**: the verifier's VOLE at `chall_3`, with any
+hashes, is the opening's commitment, `Δ = W_CRT · Δ'` and the response `voleResponse` of any
+seeds that agree with the opening's off the hidden leaves. -/
+theorem voleReconstructWith_eq_some {p : ParamSet} {hash0 hash1 : ByteArray → ByteArray}
+    {t : Crt.Tables} {iv chall3 decom c cMult : ByteArray} {r : VoleReconstruction}
+    (hr : p.voleReconstructWith hash0 hash1 t iv chall3 decom c cMult = some r) :
+    ∃ seeds, p.bavcReconstructWith hash0 hash1 decom (p.decodeChallenge chall3) iv =
+        some (r.h, seeds) ∧
+      r.delta = matMulTbl t.wCrt (slice (bitsOf chall3) 0 (p.lambda - p.wGrind)) p.lambda ∧
+      ∀ seeds' : Array ByteArray,
+        (∀ i < p.tau, ∀ x < 2 ^ p.depth i, x ≠ (p.decodeChallenge chall3)[i]! →
+          seeds[p.leafOffset i + x]! = seeds'[p.leafOffset i + x]!) →
+        (r.qRows, r.qBar) = p.voleResponse t iv chall3 seeds' c cMult := by
+  -- Unfold the `Option.map`, then `voleResponse_congr`.
+  unfold ParamSet.voleReconstructWith at hr
+  obtain ⟨⟨h, seeds⟩, hb, rfl⟩ := Option.map_eq_some_iff.1 hr
+  exact ⟨seeds, hb, rfl, fun seeds' hs => by rw [← voleResponse_congr p t iv chall3 c cMult hs]⟩
+
 /-- **The reconstruction is a committed response**: the verifier's VOLE at `chall_3` is the
 opening's commitment, `Δ = W_CRT · Δ'` and the response `voleResponse` of any seeds that agree
 with the opening's off the hidden leaves. -/
@@ -113,10 +131,7 @@ theorem voleReconstruct_eq_some {p : ParamSet} {t : Crt.Tables}
       ∀ seeds' : Array ByteArray,
         (∀ i < p.tau, ∀ x < 2 ^ p.depth i, x ≠ (p.decodeChallenge chall3)[i]! →
           seeds[p.leafOffset i + x]! = seeds'[p.leafOffset i + x]!) →
-        (r.qRows, r.qBar) = p.voleResponse t iv chall3 seeds' c cMult := by
-  -- Unfold the `Option.map`, then `voleResponse_congr`.
-  unfold ParamSet.voleReconstruct at hr
-  obtain ⟨⟨h, seeds⟩, hb, rfl⟩ := Option.map_eq_some_iff.1 hr
-  exact ⟨seeds, hb, rfl, fun seeds' hs => by rw [← voleResponse_congr p t iv chall3 c cMult hs]⟩
+        (r.qRows, r.qBar) = p.voleResponse t iv chall3 seeds' c cMult :=
+  voleReconstructWith_eq_some hr
 
 end FAEST

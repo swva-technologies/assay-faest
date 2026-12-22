@@ -63,8 +63,14 @@ FAEST/
   VoleModel.lean         The small VOLEs are Assay's VOLE; Q = V + u ⊗ Δ' on the rows, the columns and after the CRT lift (proofs)
   VoleResponse.lean      The verifier's rows and masks depend only on the seeds off the hidden leaves (proofs)
   LeafCommitBinding.lean Few hash keys let a leaf commitment have two seeds; the PRG's output size (proofs)
+  VoleExtraction.lean    The extractor reads the seeds and the response back from the known H1 queries (proofs)
+  VoleBinding.lean       Extractable binding with H0, H1 random oracles: (τ+1)Q²/2^(2λ) + Qτ/2^λ (proofs)
   VoleHashModel.lean     The VOLE hash is Assay's polynomial-evaluation hash, element by element (proofs)
   VoleHashChallenge.lean Challenge bytes are the hash's key; the hash catches nonzero inputs over them (proofs)
+  ZkHashModel.lean       The ZK hash batches the constraints by two-point powers; few challenges cancel a nonzero vector (proofs)
+  ConstraintList.lean    Every sink takes the same constraint list: the system commutes with maps of sinks (proofs)
+  QuickSilverCheck.lean  The prover and verifier hash that list; the check with Assay's mask polynomial (proofs)
+  FiatShamirBound.lean   EUF-NMA of the proof via Assay's responseGames, generic in the constraints; round errors (proofs)
   Witness.lean           The extended witness
   Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ
   Sign.lean              Signing (executable): challenges, grinding, encoding

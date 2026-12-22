@@ -22,8 +22,14 @@ public import FAEST.WordBits
 public import FAEST.VoleModel
 public import FAEST.VoleResponse
 public import FAEST.LeafCommitBinding
+public import FAEST.VoleExtraction
+public import FAEST.VoleBinding
 public import FAEST.VoleHashModel
 public import FAEST.VoleHashChallenge
+public import FAEST.ZkHashModel
+public import FAEST.ConstraintList
+public import FAEST.QuickSilverCheck
+public import FAEST.FiatShamirBound
 public import FAEST.KatScheme
 
 /-!
