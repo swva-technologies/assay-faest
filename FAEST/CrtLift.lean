@@ -64,27 +64,6 @@ theorem pmod_eq_iterate (a m : ℕ) : pmod a m = (pmodStep m)^[a.log2 + 1] a := 
     hstep, List.length_range', bind_pure]
   simp [Std.Legacy.Range.size]; rfl
 
-/-- Two numbers of the same bit length differ below it. -/
-theorem xor_lt_of_log2_eq {a b : ℕ} (ha : a ≠ 0) (hb : b ≠ 0) (h : a.log2 = b.log2) :
-    a ^^^ b < 2 ^ a.log2 := by
-  -- The top bits cancel, and nothing is above them.
-  apply Nat.lt_pow_two_of_testBit
-  intro i hi
-  rw [Nat.testBit_xor]
-  rcases Nat.lt_or_eq_of_le hi with hi | rfl
-  · rw [Nat.testBit_lt_two_pow (lt_of_lt_of_le Nat.lt_log2_self (Nat.pow_le_pow_right two_pos hi)),
-      Nat.testBit_lt_two_pow
-        (lt_of_lt_of_le Nat.lt_log2_self (Nat.pow_le_pow_right two_pos (h ▸ hi)))]
-    rfl
-  · rw [Nat.testBit_log2 ha, h, Nat.testBit_log2 hb]; rfl
-
-/-- Shifting adds to the bit length. -/
-theorem log2_shiftLeft {a : ℕ} (ha : a ≠ 0) (s : ℕ) : (a <<< s).log2 = a.log2 + s := by
-  have h0 : a <<< s ≠ 0 := by rw [Nat.shiftLeft_eq]; positivity
-  rw [Nat.log2_eq_iff h0, Nat.shiftLeft_eq, pow_add, add_right_comm, pow_add]
-  exact ⟨Nat.mul_le_mul_right _ ((Nat.le_log2 ha).1 le_rfl),
-    Nat.mul_lt_mul_of_pos_right Nat.lt_log2_self (by positivity)⟩
-
 /-- A step either shortens a value below `2^(k+1)` to below `2^k`, or the value is already
 below `x^deg m`. -/
 theorem pmodStep_lt {m : ℕ} (hm : m ≠ 0) {a k : ℕ} (h : a < 2 ^ (k + 1)) :
@@ -93,10 +72,29 @@ theorem pmodStep_lt {m : ℕ} (hm : m ≠ 0) {a k : ℕ} (h : a < 2 ^ (k + 1)) :
   split_ifs with hc
   · left
     simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at hc
-    have hs : (m <<< (pdeg a - pdeg m)).log2 = a.log2 := by
-      rw [log2_shiftLeft hm]; unfold pdeg at hc ⊢; omega
+    -- The shifted modulus has `a`'s bit length, so the top bits cancel.
     have hb : m <<< (pdeg a - pdeg m) ≠ 0 := by rw [Nat.shiftLeft_eq]; positivity
-    refine lt_of_lt_of_le (xor_lt_of_log2_eq hc.1 hb hs.symm) (Nat.pow_le_pow_right two_pos ?_)
+    have hs : (m <<< (pdeg a - pdeg m)).log2 = a.log2 := by
+      rw [Nat.log2_eq_iff hb, Nat.shiftLeft_eq]
+      unfold pdeg at hc ⊢
+      have h1 := Nat.mul_le_mul_right (2 ^ (a.log2 - m.log2)) ((Nat.le_log2 hm).1 le_rfl)
+      have h2 := Nat.mul_lt_mul_of_pos_right (Nat.lt_log2_self (n := m))
+        (show 0 < 2 ^ (a.log2 - m.log2) by positivity)
+      rw [← pow_add, show m.log2 + (a.log2 - m.log2) = a.log2 by omega] at h1
+      rw [← pow_add, show m.log2 + 1 + (a.log2 - m.log2) = a.log2 + 1 by omega] at h2
+      exact ⟨h1, h2⟩
+    have hx : a ^^^ m <<< (pdeg a - pdeg m) < 2 ^ a.log2 := by
+      apply Nat.lt_pow_two_of_testBit
+      intro i hi
+      rw [Nat.testBit_xor]
+      rcases Nat.lt_or_eq_of_le hi with hi | rfl
+      · rw [Nat.testBit_lt_two_pow (lt_of_lt_of_le Nat.lt_log2_self
+            (Nat.pow_le_pow_right two_pos hi)),
+          Nat.testBit_lt_two_pow (lt_of_lt_of_le Nat.lt_log2_self
+            (Nat.pow_le_pow_right two_pos (hs ▸ hi)))]
+        rfl
+      · rw [Nat.testBit_log2 hc.1, ← hs, Nat.testBit_log2 hb]; rfl
+    refine lt_of_lt_of_le hx (Nat.pow_le_pow_right two_pos ?_)
     have := (Nat.log2_lt hc.1).2 h
     omega
   · right
@@ -196,34 +194,6 @@ end Crt
 
 /-! ## The lift and its left inverse -/
 
-/-- A map that is XOR-linear and fixes `2^j` for `j < n` fixes every number below `2^n`. -/
-theorem eq_self_of_xor_linear {L : ℕ → ℕ} (hL : ∀ a b, L (a ^^^ b) = L a ^^^ L b) {n : ℕ}
-    (h : ∀ j < n, L (2 ^ j) = 2 ^ j) : ∀ d < 2 ^ n, L d = d := by
-  -- Split off the top bit, by induction on `n`.
-  have h0 : L 0 = 0 := by
-    have := hL 0 0
-    rwa [Nat.xor_self, Nat.xor_self] at this
-  induction n with
-  | zero =>
-    intro d hd
-    rw [show d = 0 by simpa using hd, h0]
-  | succ n ih =>
-    intro d hd
-    have hsplit : d = d % 2 ^ n ^^^ (if d.testBit n then 2 ^ n else 0) := by
-      apply Nat.eq_of_testBit_eq
-      intro i
-      rw [Nat.testBit_xor, Nat.testBit_mod_two_pow]
-      rcases lt_trichotomy i n with hi | rfl | hi
-      · split <;> simp [hi, hi.ne']
-      · split <;> simp_all
-      · rw [Nat.testBit_lt_two_pow (lt_of_lt_of_le hd (Nat.pow_le_pow_right two_pos hi))]
-        split <;> simp [show ¬ i < n by omega, hi.ne]
-    have hlow := ih (fun j hj => h j (by omega)) (d % 2 ^ n) (Nat.mod_lt _ (by positivity))
-    rw [hsplit, hL, hlow]
-    split
-    · rw [h n (by omega)]
-    · rw [h0]
-
 /-- Column `j` of the stored `W_CRT` is its product with `e_j`. -/
 theorem matMulTbl_wCrt_two_pow (t : Crt.Tables) {j : ℕ} (hj : j < t.nDelta) :
     matMulTbl t.wCrt (2 ^ j) t.lam = t.crtCols[j]! := by
@@ -240,6 +210,33 @@ theorem matMulTbl_wCrt_two_pow (t : Crt.Tables) {j : ℕ} (hj : j < t.nDelta) :
 theorem residues_matMulTbl_wCrt {t : Crt.Tables} (ht : t.crtLiftHolds = true) {d : ℕ}
     (hd : d < 2 ^ t.nDelta) : Crt.residues t.moduli (matMulTbl t.wCrt d t.lam) = d := by
   -- Both sides are XOR-linear in `d`, and the check gives the basis vectors.
+  have eq_self_of_xor_linear : ∀ {L : ℕ → ℕ}, (∀ a b, L (a ^^^ b) = L a ^^^ L b) → ∀ {n : ℕ},
+      (∀ j < n, L (2 ^ j) = 2 ^ j) → ∀ d < 2 ^ n, L d = d := by
+    intro L hL n h
+    -- Split off the top bit, by induction on `n`.
+    have h0 : L 0 = 0 := by
+      have := hL 0 0
+      rwa [Nat.xor_self, Nat.xor_self] at this
+    induction n with
+    | zero =>
+      intro d hd
+      rw [show d = 0 by simpa using hd, h0]
+    | succ n ih =>
+      intro d hd
+      have hsplit : d = d % 2 ^ n ^^^ (if d.testBit n then 2 ^ n else 0) := by
+        apply Nat.eq_of_testBit_eq
+        intro i
+        rw [Nat.testBit_xor, Nat.testBit_mod_two_pow]
+        rcases lt_trichotomy i n with hi | rfl | hi
+        · split <;> simp [hi, hi.ne']
+        · split <;> simp_all
+        · rw [Nat.testBit_lt_two_pow (lt_of_lt_of_le hd (Nat.pow_le_pow_right two_pos hi))]
+          split <;> simp [show ¬ i < n by omega, hi.ne]
+      have hlow := ih (fun j hj => h j (by omega)) (d % 2 ^ n) (Nat.mod_lt _ (by positivity))
+      rw [hsplit, hL, hlow]
+      split
+      · rw [h n (by omega)]
+      · rw [h0]
   refine eq_self_of_xor_linear (L := fun d => Crt.residues t.moduli (matMulTbl t.wCrt d t.lam))
     (fun a b => by simp only [matMulTbl_xor, Crt.residues, Crt.residuesFrom_xor]) ?_ d hd
   intro j hj
