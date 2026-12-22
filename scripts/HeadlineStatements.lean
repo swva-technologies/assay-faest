@@ -216,4 +216,16 @@ example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
       some (r.qRows, r.qBar) :=
   extractedResponse_eq hp hem hr hq hsize hinj hdecom hamb
 
+-- Extractable binding with random oracles: a break has probability at most
+-- (τ + 1) Q² / 2^(2λ) + Q τ / 2^λ.
+open OracleSpec OracleComp ENNReal in
+example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false) {σ : Type}
+    (adv : BindingAdversary p σ) (t : Crt.Tables) {qc qo : ℕ}
+    (hc : IsQueryBoundP adv.commit (fun t => t.isRight = true) qc)
+    (ho : ∀ st, IsQueryBoundP (adv.opening st) (fun t => t.isRight = true) qo) :
+    Pr{let z ← adv.experiment}[p.BindingBreak t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2] ≤
+      (p.tau + 1) * ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ +
+        ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹) :=
+  prEvent_bindingBreak_le hp hem adv t hc ho
+
 end FAEST
