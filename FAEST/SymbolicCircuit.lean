@@ -240,7 +240,7 @@ theorem WRel.ofBytes (b : ByteArray) :
     WRel F T V (Wires.ofBytes b) (SWires.const F σ ((Array.range (8 * b.size)).map fun i =>
       (b.get! (i / 8)).toNat >>> (i % 8) % 2)) :=
   WRel.const fun i => by
-    rw [getD_zero_eq, getElem!_map_range_eq]
+    erw [← Array.getElem!_eq_getD]; rw [getElem!_map_range_eq]
     split_ifs
     · exact Nat.le_of_lt_succ (Nat.mod_lt _ (by omega))
     · exact Nat.zero_le _
@@ -258,7 +258,7 @@ variable {F : BinaryField} [Fact (Irreducible F.modulus)] {σ : Type}
 theorem WRel.invAffine {w : Wires} {s : Array (MvPolynomial σ (AdjoinRoot F.modulus))}
     (h : WRel F T V w s) (n : ℕ) : WRel F T V (FAEST.invAffine w n) (SWires.invAffine F s n) :=
   (h.linear _).addConst fun i => by
-    rw [getD_zero_eq, getElem!_map_range_eq]
+    erw [← Array.getElem!_eq_getD]; rw [getElem!_map_range_eq]
     split_ifs
     · exact Nat.le_of_lt_succ (Nat.mod_lt _ (by omega))
     · exact Nat.zero_le _
@@ -312,7 +312,7 @@ variable {p} [Fact (Irreducible p.field.modulus)] {σ : Type}
 
 /-- `byteBits` has bit entries. -/
 theorem getD_byteBits_le (b i : ℕ) : (byteBits b).getD i 0 ≤ 1 := by
-  rw [getD_zero_eq]
+  erw [← Array.getElem!_eq_getD]
   by_cases hi : i < 8
   · interval_cases i <;> simp [byteBits] <;> omega
   · rw [getElem!_neg _ i (by simp [byteBits]; omega)]; exact Nat.zero_le _
@@ -917,12 +917,12 @@ theorem forall2_owfConstraints (hp : p ∈ allParamSets) {w : Wires}
       ([] ++ [(false, s[0]! * s[1]!)]) :=
     forall2_snoc List.Forall₂.nil (CRel.deg2 ((PRel.wire h 0).mul hF (PRel.wire h 1)))
   have hone : ∀ i, (#[1] : Array ℕ).getD i 0 ≤ 1 := fun i => by
-    rw [getD_zero_eq]
+    erw [← Array.getElem!_eq_getD]
     by_cases hi : i < 1
     · rw [getElem!_pos _ i (by simpa using hi)]; simp
     · rw [getElem!_neg _ i (by simpa using hi)]; exact Nat.zero_le _
   have hbits : ∀ (b : ByteArray) i, (Wires.ofBytes b).val.getD i 0 ≤ 1 := fun b i => by
-    rw [getD_zero_eq]
+    erw [← Array.getElem!_eq_getD]
     simp only [Wires.ofBytes, Wires.const, getElem!_map_range_eq]
     split_ifs
     · exact Nat.le_of_lt_succ (Nat.mod_lt _ (by omega))

@@ -249,7 +249,7 @@ theorem byteCombineBits_eq_K {p : ParamSet} (hp : p ∈ allParamSets) (b : ℕ) 
   have hβ := (aesModulusAt_betaRoot p hp).1
   refine ⟨foldl_xor_lt _ (fun i => p.field.mul_lt hF _ _) _ _ (by simp), ?_⟩
   unfold ParamSet.byteCombineBits ParamSet.byteCombine byteCombineK
-  refine foldl_congr_mem _ _ fun i hi _ => ?_
+  refine List.foldl_ext _ _ _ fun _ i hi => ?_
   have hi : i < 8 := List.mem_range.1 hi
   rw [getElem!_byteBits b hi, ParamSet.betaPowers, getElem!_map_range _ hi,
     p.field.mul_eq_mulBits hF (bit_lt hF b i) (mulPow_eq_K hF hβ i).1, (mulPow_eq_K hF hβ i).2]
@@ -387,7 +387,7 @@ theorem sbox_basis {p : ParamSet} (hp : p ∈ allParamSets) {k : ℕ} (hk : k < 
       byteEmbedding hp (field8.elem (affineLin (2 ^ k : ℕ).toUInt8).toNat) := by
   have h2k : 2 ^ k < 256 := by interval_cases k <;> decide
   obtain ⟨hlt, heq⟩ := byteCombineBits_eq_K hp (2 ^ k)
-  rw [← elem_byteCombineBits hp h2k, ← elem_byteCombineBits hp (uint8_toNat_lt_256 _), ← elem_linK hp hlt,
+  rw [← elem_byteCombineBits hp h2k, ← elem_byteCombineBits hp (UInt8.toNat_lt _), ← elem_linK hp hlt,
     heq, (sboxBasisOk_spec hp).1 k hk, (byteCombineBits_eq_K hp _).2]
 
 /-- Every nonzero element of `F_{2^8}` has order dividing 255. -/
@@ -429,8 +429,8 @@ theorem elem_sboxValue {p : ParamSet} (hp : p ∈ allParamSets) (x : UInt8) :
   let := Fact.mk (irreducible_field hp)
   have : CharP (AdjoinRoot p.field.modulus) 2 :=
     charP_of_injective_algebraMap (algebraMap (ZMod 2) _).injective 2
-  rw [elem_sboxValue_conj hF, elem_byteCombineBits hp (uint8_toNat_lt_256 x),
-    elem_byteCombineBits hp (uint8_toNat_lt_256 _)]
+  rw [elem_sboxValue_conj hF, elem_byteCombineBits hp (UInt8.toNat_lt x),
+    elem_byteCombineBits hp (UInt8.toNat_lt _)]
   have h1 : ∀ i ∈ Finset.range 8, p.field.elem p.sboxConstants[i]! *
       byteEmbedding hp (field8.elem x.toNat) ^ (255 - 2 ^ i) =
       p.field.elem p.sboxConstants[i]! * byteEmbedding hp (field8.elem (ginvK x).toNat) ^ 2 ^ i := by
@@ -483,8 +483,8 @@ theorem elem_invSboxValue {p : ParamSet} (hp : p ∈ allParamSets) (t : UInt8) :
     p.field.elem (invSboxValue p.field
         (conjValue p.field (p.byteCombineBits (invAffineByte (sub t)).toNat))) =
       p.field.elem (p.byteCombineBits t.toNat) := by
-  rw [elem_invSboxValue_conj (field_wellFormed hp), elem_byteCombineBits hp (uint8_toNat_lt_256 _),
-    elem_byteCombineBits hp (uint8_toNat_lt_256 _), ← map_pow, invAffineByte_sub, elem_ginvK_pow,
+  rw [elem_invSboxValue_conj (field_wellFormed hp), elem_byteCombineBits hp (UInt8.toNat_lt _),
+    elem_byteCombineBits hp (UInt8.toNat_lt _), ← map_pow, invAffineByte_sub, elem_ginvK_pow,
     pow_254_pow_254_field8]
 
 /-- `invAffineByte` inverts the S-box's affine map on every byte (checked by the kernel). -/
@@ -516,8 +516,8 @@ theorem elem_invSboxValue_eq_iff {p : ParamSet} (hp : p ∈ allParamSets) (y t :
     p.field.elem (invSboxValue p.field (conjValue p.field (p.byteCombineBits y.toNat))) =
         p.field.elem (p.byteCombineBits t.toNat) ↔ y = invAffineByte (sub t) := by
   -- Both sides through the embedding: `y^254 = t` in `F_{2^8}`, that is `y = t^254`.
-  rw [elem_invSboxValue_conj (field_wellFormed hp), elem_byteCombineBits hp (uint8_toNat_lt_256 _),
-    elem_byteCombineBits hp (uint8_toNat_lt_256 _), ← map_pow, invAffineByte_sub, ← elem_ginvK_pow]
+  rw [elem_invSboxValue_conj (field_wellFormed hp), elem_byteCombineBits hp (UInt8.toNat_lt _),
+    elem_byteCombineBits hp (UInt8.toNat_lt _), ← map_pow, invAffineByte_sub, ← elem_ginvK_pow]
   constructor
   · intro h
     have h' := field8.elem_inj field8_wellFormed (toNat_lt_field8 _) (toNat_lt_field8 _)
