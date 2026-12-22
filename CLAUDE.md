@@ -91,6 +91,7 @@ FAEST/
   ByteSimulator.lean     The signing simulator from the public key: queries, then programming chall_3
   ByteOverlay.lean       The simulator's game: byte EUF-NMA of the overlay forger plus a chain collision (proofs)
   ByteUnforgeable.lean   EUF-CMA under the named signing-simulator assumption SimulatesSigner; to OWF key recovery (proofs)
+  ByteGrind.lean         The programming signer draws its grinding challenges first, in distribution (proofs)
   Witness.lean           The extended witness
   Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ
   Sign.lean              Signing (executable): challenges, grinding, encoding

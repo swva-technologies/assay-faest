@@ -51,6 +51,7 @@ public import FAEST.ByteProgramGame
 public import FAEST.ByteSimulator
 public import FAEST.ByteOverlay
 public import FAEST.ByteUnforgeable
+public import FAEST.ByteGrind
 
 /-!
 # FAEST

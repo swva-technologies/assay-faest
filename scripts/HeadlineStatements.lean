@@ -448,4 +448,9 @@ example (p : ParamSet) (t : Crt.Tables) (gen : ProbComp (ByteArray × ByteArray)
         (qH3 * (2 * N / 256 ^ (p.lambda / 8)) + N.choose 2 / 256 ^ (p.lambda / 8)) :=
   p.unforgeableAdvantage_le_byteNma t gen adv hN hH3 hH hsim
 
+-- The programming signer draws its grinding challenges first, in distribution.
+example (p : ParamSet) (t : Crt.Tables) (pk sk msg : ByteArray) (c : p.cmaSpec.QueryCache) :
+    p.signerOn t p.progSignImpl pk sk msg c =ᵈ p.grindFirstSigner t pk sk msg c :=
+  p.signerOn_progSignImpl_evalDistEq t pk sk msg c
+
 end FAEST
