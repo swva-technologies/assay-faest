@@ -117,6 +117,63 @@ theorem ParamSet.getElem!_treeSeeds (p : ParamSet) (hidden : Array ℕ) (keys : 
   rw [ParamSet.treeSeeds, getElem!_def, List.getElem?_toArray, p.leafOffset_eq_sum, h]
   simp [hj]
 
+/-- The verifier's expanded leaf `j` of tree `i`. -/
+theorem ParamSet.getElem!_treeLeaves (p : ParamSet) (hidden : Array ℕ) (keys : Array ByteArray)
+    (iv uhash : ByteArray) {i j : ℕ} (hi : i < p.tau) (hj : j < p.width i) :
+    (p.treeLeaves hidden keys iv uhash)[p.leafOffset i + j]! =
+      if j = hidden[i]! then (ByteArray.empty, ByteArray.empty)
+      else p.leafCommit keys[p.posInTree i j]! iv uhash i := by
+  -- The flattened list, read through `getElem?`.
+  have h := getElem?_flatMap_range (fun i => (List.range (p.width i)).map fun j =>
+    if j = hidden[i]! then (ByteArray.empty, ByteArray.empty)
+    else p.leafCommit keys[p.posInTree i j]! iv uhash i) p.tau i hi j (by simpa using hj)
+  simp only [List.length_map, List.length_range] at h
+  rw [ParamSet.treeLeaves, getElem!_def, List.getElem?_toArray, p.leafOffset_eq_sum, h]
+  simp [hj]
+
+/-- The seeds of the expanded leaves are the verifier's seeds. -/
+theorem ParamSet.map_fst_treeLeaves (p : ParamSet) (hidden : Array ℕ) (keys : Array ByteArray)
+    (iv uhash : ByteArray) :
+    (p.treeLeaves hidden keys iv uhash).map Prod.fst = p.treeSeeds hidden keys iv uhash := by
+  -- Map the first component through the flattened list.
+  simp only [ParamSet.treeLeaves, ParamSet.treeSeeds, List.map_toArray, List.map_flatMap,
+    List.map_map]
+  congr 1
+  refine List.flatMap_congr fun i _ => List.map_congr_left fun j _ => ?_
+  simp only [Function.comp_apply]
+  split_ifs <;> rfl
+
+/-- The commitments read from the expanded leaves are the verifier's commitments. -/
+theorem ParamSet.treeComsOf_treeLeaves (p : ParamSet) (decom : ByteArray) (hidden : Array ℕ)
+    (keys : Array ByteArray) (iv uhash : ByteArray) {i : ℕ} (hi : i < p.tau) :
+    p.treeComsOf decom hidden (p.treeLeaves hidden keys iv uhash) i =
+      p.treeComs decom hidden keys iv uhash i := by
+  -- Leaf by leaf, through `getElem!_treeLeaves`.
+  simp only [ParamSet.treeComsOf, ParamSet.treeComs]
+  congr 1
+  refine List.map_congr_left fun j hj => ?_
+  split_ifs with hji
+  · rfl
+  · rw [p.getElem!_treeLeaves hidden keys iv uhash hi (List.mem_range.1 hj), ite_eq_right hji]
+
+/-- The reconstruction as the trees' commitments and seeds (`treeComs`, `treeSeeds`). -/
+theorem ParamSet.bavcReconstructWith_eq (p : ParamSet) (hash0 hash1 : ByteArray → ByteArray)
+    (decom : ByteArray) (hidden : Array ℕ) (iv : ByteArray) :
+    p.bavcReconstructWith hash0 hash1 decom hidden iv =
+      (p.bavcKeys decom hidden iv).map fun keys =>
+        let uhash := if p.em then ByteArray.empty else hash0 iv
+        (hash1 (((List.range p.tau).map fun i =>
+            hash1 (p.treeComs decom hidden keys iv uhash i)).foldl (· ++ ·) ByteArray.empty),
+          p.treeSeeds hidden keys iv uhash) := by
+  -- The expanded leaves give the same commitments and seeds.
+  unfold ParamSet.bavcReconstructWith
+  congr 1
+  funext keys
+  simp only [ParamSet.map_fst_treeLeaves]
+  congr 3
+  refine List.map_congr_left fun i hi => ?_
+  rw [p.treeComsOf_treeLeaves decom hidden keys iv _ (List.mem_range.1 hi)]
+
 /-- The inputs that the reconstruction hashes with `H1`: the concatenation of the trees'
 hashes, then each tree's commitments. -/
 def ParamSet.bavcQueries (p : ParamSet) (hash0 hash1 : ByteArray → ByteArray)
@@ -165,7 +222,7 @@ theorem extractedSeed_eq {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = 
     {i j : ℕ} (hi : i < p.tau) (hj : j < p.width i) (hji : j ≠ hidden[i]!) :
     p.extractedSeed known hash1 h iv (hash0 iv) i j = some seeds[p.leafOffset i + j]! := by
   -- Follow the reconstruction's hash inputs down to leaf `j` of tree `i`.
-  unfold ParamSet.bavcReconstructWith at hr
+  rw [ParamSet.bavcReconstructWith_eq] at hr
   obtain ⟨keys, hk, hrk⟩ := Option.map_eq_some_iff.1 hr
   simp only [hem, Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq] at hrk
   obtain ⟨rfl, rfl⟩ := hrk
@@ -227,7 +284,7 @@ theorem bavcQueries_subset_of_late {p : ParamSet} {hash0 hash1 : ByteArray → B
     ∀ qs, p.bavcQueries hash0 hash1 decom hidden iv = some qs → ∀ x ∈ qs, x ∈ K := by
   -- The outer input hashes to `h ∈ M`, so it was known; then its blocks are in `M`, and the
   -- trees' inputs hash to them, so they were known too.
-  unfold ParamSet.bavcReconstructWith at hr
+  rw [ParamSet.bavcReconstructWith_eq] at hr
   obtain ⟨keys, hk, hrk⟩ := Option.map_eq_some_iff.1 hr
   simp only [Prod.mk.injEq] at hrk
   obtain ⟨rfl, -⟩ := hrk

@@ -177,7 +177,9 @@ recomputes `h` from the leaves (`treeComs`, `treeSeeds`). The leaf stage reads t
 of tree `i` as `j = hidden[i]` instead of the reference's marks; the two agree on every
 challenge, since the marks at leaf positions are exactly the hidden leaves (`posInTree` is
 injective and the ancestors are inner nodes). The hashes are arguments of
-`bavcReconstructWith`, so the random-oracle model can use them as oracles;
+`bavcReconstructWith`, so the random-oracle model can use them as oracles. It expands each
+leaf once (`treeLeaves`) and reads the commitments and seeds from it; the proofs use the two
+readings `treeComs` and `treeSeeds` (`bavcReconstructWith_eq`).
 `voleReconstruct` rebuilds `Q` from the known leaves (the hidden leaf's expansion taken as
 zero, the leaves reindexed by `j ⊕ Δ_i`), applies the corrections where `Δ`'s bits are set and
 recomputes the masks `q̄` with the gates' `γ_e` read off `Δ'`.
