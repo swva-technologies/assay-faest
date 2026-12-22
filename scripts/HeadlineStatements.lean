@@ -164,6 +164,20 @@ example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modu
         2 ^ p.lambda * 2 ^ (8 * (3 * (p.lambda / 8) + 8))) :=
   catchesNonzero_voleHashChallenge_points hp N
 
+-- The ZK hash batches the coefficient vectors by the two-point vector of chall_2.
+example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modulus)]
+    (r : p.ChallengeRest) (vs : List (Array Nat)) (x1 : Array Nat) {d : ℕ} (hd : d < 7) :
+    p.field.elem (((p.zkHashInit r.1).updateAll vs).finalize x1)[d]! =
+      ∑ j : Fin vs.length, p.zkBatch vs.length r j * p.field.elem vs[j][d]! +
+        p.field.elem x1[d]! :=
+  elem_finalize_updateAll hp r vs x1 hd
+
+-- Few challenges chall_2 cancel a nonzero vector of n coefficients.
+example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modulus)] (n : ℕ) :
+    Assay.Vole.BatchesNonzero (p.zkBatch n)
+      ((n - 1) * 2 ^ (2 * p.lambda) * 2 ^ 64 + 2 ^ (2 * p.lambda) * 2 ^ 64) :=
+  batchesNonzero_zkBatch hp n
+
 -- The verifier's VOLE is the response that the seeds off the hidden leaves commit to.
 example {p : ParamSet} {t : Crt.Tables} {iv chall3 decom c cMult : ByteArray}
     {r : VoleReconstruction} (hr : p.voleReconstruct t iv chall3 decom c cMult = some r) :

@@ -67,6 +67,7 @@ FAEST/
   VoleBinding.lean       Extractable binding with H0, H1 random oracles: (τ+1)Q²/2^(2λ) + Qτ/2^λ (proofs)
   VoleHashModel.lean     The VOLE hash is Assay's polynomial-evaluation hash, element by element (proofs)
   VoleHashChallenge.lean Challenge bytes are the hash's key; the hash catches nonzero inputs over them (proofs)
+  ZkHashModel.lean       The ZK hash batches the constraints by two-point powers; few challenges cancel a nonzero vector (proofs)
   Witness.lean           The extended witness
   Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ
   Sign.lean              Signing (executable): challenges, grinding, encoding

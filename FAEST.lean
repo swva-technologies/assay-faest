@@ -26,6 +26,7 @@ public import FAEST.VoleExtraction
 public import FAEST.VoleBinding
 public import FAEST.VoleHashModel
 public import FAEST.VoleHashChallenge
+public import FAEST.ZkHashModel
 public import FAEST.KatScheme
 
 /-!
