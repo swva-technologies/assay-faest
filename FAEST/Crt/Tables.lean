@@ -254,18 +254,24 @@ def Tables.mul (t : Tables) (u delta' : Nat) : Nat :=
     if parity (t.f[i]! &&& u) && parity (t.g[i]! &&& delta') then gm ||| (1 <<< i) else gm) 0
   t.recombine (treeVec t.moduli u bhat) gm
 
-/-- The CRT lift checked from the stored `W_CRT` alone: column `j`, for residue bit `b` of tree
-modulus `M`, has degree below `λ - w_grind` and is `x^b` modulo `M` and `0` modulo every other
-tree modulus. -/
+/-- The residues of `c` modulo the moduli `ms`, block by block from bit `off`: block `k` is
+`c mod ms[k]`, `deg ms[k]` bits wide. -/
+def residuesFrom : List Nat → Nat → Nat → Nat
+  | [], _, _ => 0
+  | m :: ms, off, c => (pmod c m <<< off) ^^^ residuesFrom ms (off + pdeg m) c
+
+/-- The residues of `c` modulo the tree moduli, concatenated tree by tree. -/
+def residues (moduli : Array Nat) (c : Nat) : Nat := residuesFrom moduli.toList 0 c
+
+/-- The CRT lift checked from the stored `W_CRT` alone: column `j`
+has degree below `λ - w_grind`, and its residues modulo the tree moduli are `e_j`, that is,
+for residue bit `b` of tree modulus `M` it is `x^b` modulo `M` and `0` modulo every other tree
+modulus. -/
 def Tables.crtLiftHolds (t : Tables) : Bool :=
-  let cols := t.crtCols
-  let (ok, off) := t.moduli.foldl (fun (ok, off) m =>
-    (ok && (List.range (pdeg m)).all (fun b =>
-      let c := cols[off + b]!
-      c < 2 ^ t.nDelta && (List.range t.moduli.size).all fun i =>
-        pmod c t.moduli[i]! == (if t.moduli[i]! == m then 1 <<< b else 0)),
-     off + pdeg m)) (true, 0)
-  ok && off == t.nDelta && t.wCrt.size == t.lam
+  t.wCrt.size == t.lam && (t.moduli.foldl (fun off m => off + pdeg m) 0) == t.nDelta &&
+    (List.range t.nDelta).all fun j =>
+      let c := t.crtCols[j]!
+      c < 2 ^ t.nDelta && residues t.moduli c == 1 <<< j
 
 /-- The identity `Tables.mul u Δ' = u · (W_CRT Δ') mod p` on every basis pair `(x^i, e_j)`,
 hence (both sides being bilinear) on all inputs. Each output is the exclusive or of the

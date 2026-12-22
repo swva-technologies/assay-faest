@@ -207,9 +207,17 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   any constraints of degree at most seven and any injective key map, and `responseError_faest`
   gives the round errors: `|X|³ n₀ / 2^(8λ+64)` (about `|X|³ · 2^-4λ`, the spec's
   Lemma 10.26 with `ε_v`), `2^-λ + n (n - 1) / 2^(λ+64)` (both of the ZK hash's points
-  counted, `batchesNonzero_zkBatch_exceptions`; the spec's ZK-hash term), `7 / |X|`. Still to do: the constraints as FAEST's (F5.2), `Δ` injective on the
-  challenges, and the composition with `prEvent_bindingBreak_le` and the byte-level
-  signatures.
+  counted, `batchesNonzero_zkBatch_exceptions`; the spec's ZK-hash term), `7 / |X|`. Still to do: the constraints as FAEST's (F5.2), and the
+  composition with `prEvent_bindingBreak_le` and the byte-level signatures.
+* `CrtLift.lean`: the verifier's key `Δ = W_CRT · Δ'` (`challengeDelta`) is injective on the
+  grinding-valid challenges, so FAEST's key map `deltaKey` is an injective `ι` for
+  `prEvent_nmaExperiment_faest_le`, on `2^(λ - w_grind)` keys (`card_grindChallenge`). Reducing
+  modulo the tree moduli (`Crt.residues`) is a left inverse of the lift: it is XOR-linear,
+  since `pmod` is the remainder in `F₂[x]` (`toPoly_pmod`), and `Tables.crtLiftHolds` checks
+  that it sends each column of `W_CRT` back to `e_j`. The check is a hypothesis of the
+  theorems, run on every derived table set by `lake exe crt_tables` (deciding it in the kernel
+  would need the table derivation in the kernel). It compares residues by position rather than
+  by modulus value, so it does not rely on the tree moduli being distinct.
 
 ## Verification
 
