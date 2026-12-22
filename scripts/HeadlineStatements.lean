@@ -316,4 +316,14 @@ example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false) {σ : Type
         ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹) :=
   prEvent_bindingBreak_le hp hem adv t hc ho
 
+-- The CRT lift makes the key map injective on the grinding-valid challenges.
+example {p : ParamSet} (hp : p ∈ allParamSets) {t : Crt.Tables} (htab : p.tables = some t)
+    (ht : t.crtLiftHolds = true) : Function.Injective (p.deltaKey t) :=
+  deltaKey_injective hp htab ht
+
+-- There are 2^(λ - w_grind) grinding-valid challenges.
+example {p : ParamSet} (hp : p ∈ allParamSets) :
+    Fintype.card p.GrindChallenge = 2 ^ (p.lambda - p.wGrind) :=
+  card_grindChallenge hp
+
 end FAEST

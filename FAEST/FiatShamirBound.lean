@@ -26,9 +26,10 @@ constraints (`batchesNonzero_zkBatch_exceptions`, counting both of the ZK hash's
 `7 / |X|`.
 
 The constraints are a parameter: that FAEST's verifier evaluates the one-way function's
-constraint polynomials at the keys is the circuit's part (milestone F5.2), and that its
-`Δ = W_CRT · Δ'` is injective on the challenges is the CRT tables'. The bound is on the
-protocol; composing it with the binding bound and the byte-level signatures is not done here.
+constraint polynomials at the keys is the circuit's part (milestone F5.2); its key map, the
+lift `Δ = W_CRT · Δ'` on the grinding-valid challenges, is injective by `deltaKey_injective`
+(`FAEST/CrtLift.lean`). The bound is on the protocol; composing it with the binding bound and
+the byte-level signatures is not done here.
 
 ## Main definitions
 
