@@ -68,6 +68,8 @@ FAEST/
   VoleHashModel.lean     The VOLE hash is Assay's polynomial-evaluation hash, element by element (proofs)
   VoleHashChallenge.lean Challenge bytes are the hash's key; the hash catches nonzero inputs over them (proofs)
   ZkHashModel.lean       The ZK hash batches the constraints by two-point powers; few challenges cancel a nonzero vector (proofs)
+  ConstraintList.lean    Every sink takes the same constraint list: the system commutes with maps of sinks (proofs)
+  QuickSilverCheck.lean  The prover and verifier hash that list; the check with Assay's mask polynomial (proofs)
   Witness.lean           The extended witness
   Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ
   Sign.lean              Signing (executable): challenges, grinding, encoding
