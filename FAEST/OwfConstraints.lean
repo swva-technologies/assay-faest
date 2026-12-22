@@ -43,7 +43,7 @@ theorem owfShape (p : ParamSet) (hp : p ∈ allParamSets) :
     (p.beta = 1 ∨ (p.beta = 2 ∧ p.em = false)) ∧ p.lke = 8 * (p.lke / 8) ∧
     p.lenc = 8 * (4 * p.nst * (p.rounds / 2 - 1)) ∧ p.ell = p.lke + p.beta * p.lenc ∧
     (p.em = false → p.lke = p.lambda + 8 * p.ske ∧ p.nst = 4) ∧
-    (p.em = true → p.lke = p.lambda ∧ 32 * p.nst = p.lambda) := by
+    (p.em = true → p.lke = p.lambda ∧ 32 * p.nst = p.lambda ∧ p.cipher.nk = p.nst ∧ 1 ≤ p.nst) := by
   simp only [allParamSets, List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
@@ -206,7 +206,7 @@ theorem encryptWithSchedule_eq_aesState (hp : p ∈ allParamSets) (hem : p.em = 
 
 /-- **Soundness of the AES circuit (FAEST-λ)**: if the constraints hold on wires that carry
 the bytes `D`, the one-way function of the key in `D` maps the input to the output. -/
-theorem owf_of_holds (hp : p ∈ allParamSets) (hem : p.em = false) {w : Wires} {D : Array UInt8}
+theorem owf_of_holds_aes (hp : p ∈ allParamSets) (hem : p.em = false) {w : Wires} {D : Array UInt8}
     (hw : w.val = bytesBits D) (hD : 8 * D.size = p.ell) {z : Prop} (x y : ByteArray)
     (hx : x.size = 16) (hy : y.size = 16 * p.beta)
     (h : p.owfConstraints p.proverCtx (holdsSink p.field) z w x y) :
@@ -288,6 +288,97 @@ theorem owf_of_holds (hp : p ∈ allParamSets) (hem : p.em = false) {w : Wires} 
       ite_pos_eq (by omega),
       Array.extract_eq_self_of_le (by simp [h1] at hy; rw [← ByteArray.size_data] at hy; omega)]
     exact Array.empty_append
+
+theorem expandKey_size (s : Shape) (hk : 1 ≤ s.nk) (hle : s.nk ≤ s.nb * (s.rounds + 1))
+    (key : ByteArray) : (expandKey s key).size = 4 * s.nb * (s.rounds + 1) := by
+  rw [expandKey_eq, (expandKey_spec_aux s hk key _).1]; rw [Nat.mul_assoc]; congr 1; omega
+
+/-- **Soundness of the circuit for FAEST-EM**: if the constraints hold on wires that carry the
+bytes `D`, the one-way function of the key in `D` maps the input to the output. -/
+theorem owf_of_holds_em (hp : p ∈ allParamSets) (hem : p.em = true) {w : Wires} {D : Array UInt8}
+    (hw : w.val = bytesBits D) (hD : 8 * D.size = p.ell) {z : Prop} (x y : ByteArray)
+    (hy : y.size = 4 * p.nst)
+    (h : p.owfConstraints p.proverCtx (holdsSink p.field) z w x y) :
+    owf p ⟨D.extract 0 (p.lambda / 8)⟩ x = y := by
+  -- The block's input is the witness's key `K`, its output `K ⊕ y`; so `E_x(K) ⊕ K = y`.
+  obtain ⟨hβ, hlke, hlenc, hell, -, hemf⟩ := owfShape p hp
+  obtain ⟨hlke', hlam, hcnk, hnst1⟩ := hemf hem
+  obtain ⟨hcnb, hcr, -⟩ := cipher_facts p hp
+  have h1 : p.beta = 1 := by
+    rcases hβ with h | ⟨-, h⟩
+    · exact h
+    · rw [hem] at h; exact absurd h (by decide)
+  rw [owfConstraints_one _ _ _ _ _ _ h1, hem, ite_pos_eq rfl] at h
+  obtain ⟨K, hK⟩ : ∃ K, K = D.extract 0 (4 * p.nst) := ⟨_, rfl⟩
+  have hKs : K.size = 4 * p.nst := by rw [hK, Array.size_extract]; rw [h1] at hell; omega
+  have hin : (w.extract 0 (32 * p.nst)).val = bytesBits K :=
+    by
+      have := val_extract_of hw (o' := 0) (n' := 32 * p.nst) 0 (4 * p.nst) rfl (by ring)
+      rwa [Nat.zero_add, ← hK] at this
+  have hys : y.data.size = 4 * p.nst := hy
+  have hout : (((w.extract 0 (32 * p.nst)).addConst (Wires.ofBytes y).val).extract 0 (32 * p.nst)).val =
+      bytesBits ((xorBytes K y.data).extract 0 (0 + 4 * p.nst)) := by
+    rw [val_ofBytes]
+    exact val_extract_of (val_addConst hin (by rw [hKs, hys])) (o' := 0) (n' := 32 * p.nst) 0 (4 * p.nst)
+      rfl (by ring)
+  obtain ⟨E, hE⟩ : ∃ E, E = expandKey p.cipher x := ⟨_, rfl⟩
+  have hEs : E.size = 4 * p.nst * (p.rounds + 1) := by
+    rw [hE, expandKey_size _ (by omega) (by rw [hcnk, hcnb, hcr]; nlinarith), hcnb, hcr]
+  rw [← hE] at h
+  have hk : (Wires.ofBytes ⟨E.extract 0 ((p.rounds + 1) * (32 * p.nst / 8))⟩).val = bytesBits E := by
+    rw [val_ofBytes, show (p.rounds + 1) * (32 * p.nst / 8) = E.size by
+      rw [hEs, show 32 * p.nst / 8 = 4 * p.nst by omega]; ring,
+      Array.extract_size]
+  have hoff : w.extract p.lke p.lenc = w.extract (8 * (p.lambda / 8)) p.lenc := by
+    rw [hlke']; congr 1; omega
+  rw [hoff] at h
+  have hb := encBlock_sound hp hw (off := p.lambda / 8) (by rw [h1] at hell; omega) hKs hin hk
+    (by rw [hEs]) hout (by simp [size_xorBytes, hKs]) h
+  have hY := hb.2
+  unfold owf owfEm
+  rw [hem, ite_pos_eq rfl]
+  apply ByteArray.ext
+  simp only
+  rw [encryptBlock, ← hE, encryptWithSchedule_eq, Shape.blockBytes, hcnb, hcr]
+  have hkd : ((Array.range (4 * p.nst)).map fun i => (ByteArray.mk (D.extract 0 (p.lambda / 8))).get! i) = K := by
+    rw [map_range_get! _ (by
+      show (D.extract 0 (p.lambda / 8)).size = _
+      rw [Array.size_extract]; rw [h1] at hell; omega)]
+    show D.extract 0 (p.lambda / 8) = K
+    rw [hK, show p.lambda / 8 = 4 * p.nst by omega]
+  rw [hkd, ← hY]
+  show ((((xorBytes K y.data).extract 0 (0 + 4 * p.nst))).zip (D.extract 0 (p.lambda / 8))).map _ = y.data
+  rw [show p.lambda / 8 = 4 * p.nst by omega, ← hK]
+  apply Array.ext (by simp [size_xorBytes, hKs, hys])
+  intro i h1 h2
+  rw [Array.getElem_map, Array.getElem_zip, Array.getElem_extract]
+  simp only [Nat.zero_add]
+  rw [← getElem!_pos (xorBytes K y.data) i (by simp [size_xorBytes, hKs]; omega),
+    getElem!_xorBytes _ _ (by omega)]
+  show K[i]! ^^^ y.data[i]! ^^^ K[i] = y.data[i]
+  rw [← getElem!_pos K i (by omega), ← getElem!_pos y.data i h2, UInt8.xor_comm K[i]!, UInt8.xor_assoc,
+    UInt8.xor_self, UInt8.xor_zero]
+
+/-- **Soundness of the one-way function's circuit**: if its constraints hold on wires that
+carry the bytes `D`, the one-way function of the key in `D`'s first `λ/8` bytes maps the input
+to the output. -/
+theorem owf_of_holds (hp : p ∈ allParamSets) {w : Wires} {D : Array UInt8}
+    (hw : w.val = bytesBits D) (hD : 8 * D.size = p.ell) {z : Prop} (x y : ByteArray)
+    (hx : x.size = 4 * p.nst) (hy : y.size = 4 * p.nst * p.beta)
+    (h : p.owfConstraints p.proverCtx (holdsSink p.field) z w x y) :
+    owf p ⟨D.extract 0 (p.lambda / 8)⟩ x = y := by
+  -- FAEST-λ and FAEST-EM-λ separately.
+  obtain ⟨hβ, -, -, -, hnem, -⟩ := owfShape p hp
+  cases hem : p.em
+  · have hnst := (hnem hem).2
+    rw [hnst] at hx hy
+    exact owf_of_holds_aes hp hem hw hD x y hx hy h
+  · have h1 : p.beta = 1 := by
+      rcases hβ with h | ⟨-, h⟩
+      · exact h
+      · rw [hem] at h; exact absurd h (by decide)
+    rw [h1, Nat.mul_one] at hy
+    exact owf_of_holds_em hp hem hw hD x y hy h
 
 end ParamSet
 
