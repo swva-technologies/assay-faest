@@ -703,4 +703,130 @@ theorem data_recordedStates (s : Shape) (sched : Array UInt8) (block : ByteArray
   rw [recordedStates_eq, show addRoundKey s sched 0 ((Array.range s.blockBytes).map fun i => block.get! i) =
     aesState s sched ((Array.range s.blockBytes).map fun i => block.get! i) 0 from rfl, recordStep_foldl]
 
+/-! ## The key schedule's recurrence -/
+
+/-- The word that `expandKey` XORs into word `i - Nk` to make word `i`. -/
+def keyWordU (s : Shape) (w : Array UInt8) (rcon : UInt8) (i : ℕ) : UInt8 × UInt8 × UInt8 × UInt8 :=
+  let t0 := w[4 * (i - 1)]!
+  let t1 := w[4 * (i - 1) + 1]!
+  let t2 := w[4 * (i - 1) + 2]!
+  let t3 := w[4 * (i - 1) + 3]!
+  if i % s.nk == 0 then (sub t1 ^^^ rcon, sub t2, sub t3, sub t0)
+  else if s.nk > 6 && i % s.nk == 4 then (sub t0, sub t1, sub t2, sub t3)
+  else (t0, t1, t2, t3)
+
+/-- One word of `expandKey`. -/
+def keyStep (s : Shape) (acc : Array UInt8 × UInt8) (i : ℕ) : Array UInt8 × UInt8 :=
+  let w := acc.1
+  let u := keyWordU s w acc.2 i
+  let w := w.push (w[4 * (i - s.nk)]! ^^^ u.1)
+  let w := w.push (w[4 * (i - s.nk) + 1]! ^^^ u.2.1)
+  let w := w.push (w[4 * (i - s.nk) + 2]! ^^^ u.2.2.1)
+  let w := w.push (w[4 * (i - s.nk) + 3]! ^^^ u.2.2.2)
+  if i % s.nk == 0 then (w, xtime acc.2) else (w, acc.2)
+
+theorem expandKey_eq (s : Shape) (key : ByteArray) :
+    expandKey s key = ((List.range' s.nk (s.nb * (s.rounds + 1) - s.nk)).foldl (keyStep s)
+      ((Array.range (4 * s.nk)).map fun i => key.get! i, 1)).1 := by
+  unfold expandKey
+  simp only [Id.run, Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
+    Nat.add_sub_cancel, Nat.div_one]
+  simp only [Assay.ite_pure_yield, List.forIn_pure_yield_eq_foldl, bind_pure_comp]
+  rfl
+
+
+theorem getElem!_push_lt {A : Array UInt8} (a : UInt8) {x : ℕ} (h : x < A.size) :
+    (A.push a)[x]! = A[x]! := by
+  rw [getElem!_pos _ x (by simp; omega), Array.getElem_push_lt h, ← getElem!_pos]
+
+theorem getElem!_push_size (A : Array UInt8) (a : UInt8) : (A.push a)[A.size]! = a := by
+  rw [getElem!_pos _ A.size (by simp), Array.getElem_push_eq]
+
+/-- The round constant `x^n` of the key schedule, as a byte. -/
+def rconByte (n : ℕ) : UInt8 := (List.range n).foldl (fun r _ => xtime r) 1
+
+theorem rconByte_succ (n : ℕ) : rconByte (n + 1) = xtime (rconByte n) := by
+  simp [rconByte, List.range_succ]
+
+theorem keyWordU_congr (s : Shape) {A B : Array UInt8} (r : UInt8) {i : ℕ} (hi : 1 ≤ i)
+    (h : ∀ x < 4 * i, A[x]! = B[x]!) : keyWordU s A r i = keyWordU s B r i := by
+  unfold keyWordU
+  rw [h _ (by omega), h (4 * (i - 1) + 1) (by omega), h (4 * (i - 1) + 2) (by omega),
+    h (4 * (i - 1) + 3) (by omega)]
+
+theorem div_eq_pred_div {n i : ℕ} (_hn : 0 < n) (hi : 1 ≤ i) :
+    i / n = (i - 1) / n + if n ∣ i then 1 else 0 := by
+  conv_lhs => rw [show i = (i - 1) + 1 by omega]
+  rw [Nat.succ_div, show i - 1 + 1 = i by omega]
+
+/-- The key schedule's array: its size, the key, and the recurrence of every later word. -/
+theorem expandKey_spec_aux (s : Shape) (hk : 1 ≤ s.nk) (key : ByteArray) (m : ℕ) :
+    let acc := (List.range' s.nk m).foldl (keyStep s)
+      ((Array.range (4 * s.nk)).map fun i => key.get! i, 1)
+    acc.1.size = 4 * (s.nk + m) ∧ acc.2 = rconByte ((s.nk + m - 1) / s.nk) ∧
+      (∀ x < 4 * s.nk, acc.1[x]! = key.get! x) ∧
+      ∀ i, s.nk ≤ i → i < s.nk + m → ∀ b < 4, acc.1[4 * i + b]! = acc.1[4 * (i - s.nk) + b]! ^^^
+        [(keyWordU s acc.1 (rconByte ((i - 1) / s.nk)) i).1,
+          (keyWordU s acc.1 (rconByte ((i - 1) / s.nk)) i).2.1,
+          (keyWordU s acc.1 (rconByte ((i - 1) / s.nk)) i).2.2.1,
+          (keyWordU s acc.1 (rconByte ((i - 1) / s.nk)) i).2.2.2][b]! := by
+  induction m with
+  | zero =>
+    simp only [List.range'_zero, List.foldl_nil, Nat.add_zero]
+    refine ⟨by simp, ?_, fun x hx => by rw [getElem!_map_range _ hx], fun i h1 h2 => by omega⟩
+    rw [show (s.nk - 1) / s.nk = 0 from Nat.div_eq_of_lt (by omega)]; rfl
+  | succ m ih =>
+    simp only at ih ⊢
+    rw [List.range'_concat, List.foldl_append, List.foldl_cons, List.foldl_nil, Nat.one_mul]
+    generalize hA : (List.range' s.nk m).foldl (keyStep s)
+      ((Array.range (4 * s.nk)).map fun i => key.get! i, 1) = acc at ih
+    obtain ⟨A, rc⟩ := acc
+    obtain ⟨hsz, hrc, hkey, hrec⟩ := ih
+    simp only at hsz hrc hkey hrec
+    set i := s.nk + m with hi
+    set u := keyWordU s A rc i
+    have hB : (keyStep s (A, rc) i).1 = (((A.push (A[4 * (i - s.nk)]! ^^^ u.1)).push
+        (A[4 * (i - s.nk) + 1]! ^^^ u.2.1)).push (A[4 * (i - s.nk) + 2]! ^^^ u.2.2.1)).push
+        (A[4 * (i - s.nk) + 3]! ^^^ u.2.2.2) := by
+      unfold keyStep; split <;> simp (disch := simp only [Array.size_push, hsz]; omega) only [u, getElem!_push_lt]
+    have hpre : ∀ x < A.size, (keyStep s (A, rc) i).1[x]! = A[x]! := fun x hx => by
+      rw [hB, getElem!_push_lt _ (by simp; omega), getElem!_push_lt _ (by simp; omega),
+        getElem!_push_lt _ (by simp; omega), getElem!_push_lt _ hx]
+    have hu : keyWordU s (keyStep s (A, rc) i).1 rc i = u :=
+      keyWordU_congr s rc (by omega) fun x hx => hpre x (by omega)
+    refine ⟨by rw [hB]; simp [hsz]; omega, ?_, fun x hx => by rw [hpre x (by omega), hkey x hx], ?_⟩
+    · unfold keyStep
+      simp only [beq_iff_eq]
+      split
+      · rw [hrc, ← rconByte_succ]
+        rename_i h; rw [show s.nk + (m + 1) - 1 = i by omega,
+          div_eq_pred_div (n := s.nk) (i := i) (by omega) (by rw [hi]; omega)]
+        simp [Nat.dvd_of_mod_eq_zero (by simpa using h)]
+      · rw [hrc]
+        rename_i h; rw [show s.nk + (m + 1) - 1 = i by omega,
+          div_eq_pred_div (n := s.nk) (i := i) (by omega) (by rw [hi]; omega)]
+        have : ¬ s.nk ∣ i := fun hd => h (by simpa using Nat.mod_eq_zero_of_dvd hd)
+        simp [this]
+    · intro j h1 h2 b hb
+      rw [hpre (4 * (j - s.nk) + b) (by omega)]
+      rcases Nat.lt_succ_iff_lt_or_eq.1 (show j < i + 1 by omega) with hj | rfl
+      · rw [hpre (4 * j + b) (by omega), hrec j h1 hj b hb,
+          keyWordU_congr s _ (by omega) fun x hx => (hpre x (by omega)).symm]
+      · rw [show (i - 1) / s.nk = (s.nk + m - 1) / s.nk from rfl, ← hrc, hu, hB]
+        interval_cases b
+        · rw [getElem!_push_lt _ (by simp; omega), getElem!_push_lt _ (by simp; omega),
+            getElem!_push_lt _ (by simp; omega), show 4 * i + 0 = A.size by omega,
+            getElem!_push_size]; rfl
+        · rw [getElem!_push_lt _ (by simp; omega), getElem!_push_lt _ (by simp; omega),
+            show 4 * i + 1 = (A.push (A[4 * (i - s.nk)]! ^^^ u.1)).size by simp; omega,
+            getElem!_push_size]; rfl
+        · rw [getElem!_push_lt _ (by simp; omega),
+            show 4 * i + 2 = ((A.push (A[4 * (i - s.nk)]! ^^^ u.1)).push
+              (A[4 * (i - s.nk) + 1]! ^^^ u.2.1)).size by simp; omega,
+            getElem!_push_size]; rfl
+        · rw [show 4 * i + 3 = (((A.push (A[4 * (i - s.nk)]! ^^^ u.1)).push
+              (A[4 * (i - s.nk) + 1]! ^^^ u.2.1)).push
+              (A[4 * (i - s.nk) + 2]! ^^^ u.2.2.1)).size by simp; omega,
+            getElem!_push_size]; rfl
+
 end FAEST
