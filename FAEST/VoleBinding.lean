@@ -316,53 +316,30 @@ theorem verifierQueries_cached {p : ParamSet} (hem : p.em = false) {α : Type}
 
 /-! ## No bad event, no break -/
 
-/-- **Without the bad events, no break** (deterministic half on the experiment's support): if
-the `H1` queries do not win the graph game and no cached `H0` answer makes a leaf commitment
-ambiguous, every accepted opening is the extracted response. -/
-theorem not_bindingBreak_of_mem_support {p : ParamSet} (hp : p ∈ allParamSets)
-    (hem : p.em = false) {σ : Type} (adv : BindingAdversary p σ) (t : Crt.Tables)
-    {z : (ByteArray × ByteArray × σ) × (ByteArray × ByteArray × ByteArray × ByteArray) ×
-      BindingAdversary.State p × BindingAdversary.State p}
-    (hz : z ∈ support adv.experiment)
-    (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut z.2.2.2.2)
-    (hbad : ¬ z.2.2.2.1.HasBadAnswer p.uhashBad) :
-    ¬ p.BindingBreak t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2 := by
+/-- **Without the bad events, no break, at two states.** At the commitment's state `s₁`, whose
+trace is its cache, `H0(iv)` and `H1(h)` are cached; the end state `s₂` extends it, its trace is
+its cache, and it caches every `H1` input of the reconstruction. If the `H1` queries of `s₂` do
+not win the graph game and no cached `H0` answer makes a leaf commitment ambiguous, every
+accepted opening is the extracted response of `s₁`. -/
+theorem not_bindingBreak_of_states {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+    (t : Crt.Tables) {h iv : ByteArray} (o : ByteArray × ByteArray × ByteArray × ByteArray)
+    {s₁ s₂ : BindingAdversary.State p}
+    (htr₁ : ∀ t (y : p.bavcSpec.Range t),
+      (⟨t, y⟩ : (t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t) ∈ s₁.2 ↔ s₁.1 t = some y)
+    {u : p.UhashValue} (hu₁ : s₁.1 (.inl iv) = some u) {yh : p.H1Value}
+    (hyh : s₁.1 (.inr h) = some yh) {l : List ((t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t)}
+    (hl : s₂.2 = l ++ s₁.2)
+    (hc₂ : ∀ t (y : p.bavcSpec.Range t), s₁.1 t = some y → s₂.1 t = some y)
+    (htr₂ : ∀ t (y : p.bavcSpec.Range t),
+      (⟨t, y⟩ : (t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t) ∈ s₂.2 ↔ s₂.1 t = some y)
+    (hcov : ∀ qs, p.bavcQueries (p.cacheHash0 s₂.1) (p.cacheHash1 s₂.1) o.2.1
+      (p.decodeChallenge o.1) iv = some qs → ∀ x ∈ qs, (s₂.1 (.inr x)).isSome)
+    (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut s₂.2)
+    (hbad : ¬ s₂.1.HasBadAnswer p.uhashBad) :
+    ¬ p.BindingBreak t h iv o s₁ s₂ := by
   classical
-  simp only [BindingAdversary.experiment, mem_support_bind_iff, support_pure,
-    Set.mem_singleton_iff] at hz
-  obtain ⟨⟨c, s₁⟩, h₁, ⟨o, s₂⟩, h₂, rfl⟩ := hz
-  -- The commitment's time: the trace is the cache, and `H0(iv)`, `H1(h)` are cached.
-  have htr₁ : ∀ t (y : p.bavcSpec.Range t),
-      (⟨t, y⟩ : (t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t) ∈ s₁.2 ↔ s₁.1 t = some y :=
-    fun t y => mem_trace_iff_of_mem_support_tracedOracleImpl _ h₁ y
-  simp only [BindingAdversary.commitStage] at h₁
-  rw [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at h₁
-  obtain ⟨⟨c', s₀⟩, -, h₁⟩ := h₁
-  obtain ⟨u, sa, hua, -, -, hca, h₁⟩ :=
-    exists_of_mem_support_tracedOracleImpl_query_bind (.inl c'.2.1) _ s₀ h₁
-  obtain ⟨yh, sb, hyh, -, -, hcb, h₁⟩ :=
-    exists_of_mem_support_tracedOracleImpl_query_bind (.inr c'.1) _ sa h₁
-  simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-    Prod.mk.injEq] at h₁
-  obtain ⟨hc, hs⟩ := h₁
-  subst hc hs
-  obtain ⟨h, iv, st⟩ := c
-  have hu₁ : s₁.1 (.inl iv) = some u := hcb _ _ hua
-  -- The opening: the end state extends the commitment's, and the verifier's queries cover the
-  -- reconstruction.
-  have hext₂ := extends_of_mem_support_tracedOracleImpl _ s₁ h₂
-  have htr₂ : ∀ t (y : p.bavcSpec.Range t),
-      (⟨t, y⟩ : (t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t) ∈ s₂.2 ↔ s₂.1 t = some y :=
-    fun t y => mem_trace_iff_of_mem_support_tracedOracleImpl_of _ s₁ htr₁ h₂ y
-  simp only [BindingAdversary.openStage] at h₂
-  rw [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at h₂
-  obtain ⟨⟨o', s₃⟩, h₃, h₂⟩ := h₂
-  have hext₃ := extends_of_mem_support_tracedOracleImpl _ s₁ h₃
-  obtain ⟨ho, -, -, hcov⟩ := verifierQueries_cached hem s₃ (hext₃.2 _ _ hu₁) h₂
-  simp only at ho
-  subst ho
-  obtain ⟨⟨l, hl⟩, hc₂⟩ := hext₂
-  simp only at hflag hbad hl hc₂ hcov
+  obtain ⟨chall3, decom, c, cMult⟩ := o
+  simp only at hcov
   set hash0 := p.cacheHash0 s₂.1
   set hash1 := p.cacheHash1 s₂.1
   set K := p.knownInputs s₁.2
@@ -433,6 +410,55 @@ theorem not_bindingBreak_of_mem_support {p : ParamSet} (hp : p ∈ allParamSets)
   refine p.extractedResponse_congr t (fun x hx => ?_) _ _ _ _ _ _
   obtain ⟨y, hy₁, hy₂, -⟩ := hK x hx
   rw [p.cacheHash1_of_eq hy₁, p.cacheHash1_of_eq hy₂]
+
+/-- **Without the bad events, no break** (deterministic half on the experiment's support): if
+the `H1` queries do not win the graph game and no cached `H0` answer makes a leaf commitment
+ambiguous, every accepted opening is the extracted response. -/
+theorem not_bindingBreak_of_mem_support {p : ParamSet} (hp : p ∈ allParamSets)
+    (hem : p.em = false) {σ : Type} (adv : BindingAdversary p σ) (t : Crt.Tables)
+    {z : (ByteArray × ByteArray × σ) × (ByteArray × ByteArray × ByteArray × ByteArray) ×
+      BindingAdversary.State p × BindingAdversary.State p}
+    (hz : z ∈ support adv.experiment)
+    (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut z.2.2.2.2)
+    (hbad : ¬ z.2.2.2.1.HasBadAnswer p.uhashBad) :
+    ¬ p.BindingBreak t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2 := by
+  classical
+  simp only [BindingAdversary.experiment, mem_support_bind_iff, support_pure,
+    Set.mem_singleton_iff] at hz
+  obtain ⟨⟨c, s₁⟩, h₁, ⟨o, s₂⟩, h₂, rfl⟩ := hz
+  -- The commitment's time: the trace is the cache, and `H0(iv)`, `H1(h)` are cached.
+  have htr₁ : ∀ t (y : p.bavcSpec.Range t),
+      (⟨t, y⟩ : (t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t) ∈ s₁.2 ↔ s₁.1 t = some y :=
+    fun t y => mem_trace_iff_of_mem_support_tracedOracleImpl _ h₁ y
+  simp only [BindingAdversary.commitStage] at h₁
+  rw [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at h₁
+  obtain ⟨⟨c', s₀⟩, -, h₁⟩ := h₁
+  obtain ⟨u, sa, hua, -, -, hca, h₁⟩ :=
+    exists_of_mem_support_tracedOracleImpl_query_bind (.inl c'.2.1) _ s₀ h₁
+  obtain ⟨yh, sb, hyh, -, -, hcb, h₁⟩ :=
+    exists_of_mem_support_tracedOracleImpl_query_bind (.inr c'.1) _ sa h₁
+  simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
+    Prod.mk.injEq] at h₁
+  obtain ⟨hc, hs⟩ := h₁
+  subst hc hs
+  obtain ⟨h, iv, st⟩ := c
+  have hu₁ : s₁.1 (.inl iv) = some u := hcb _ _ hua
+  -- The opening: the end state extends the commitment's, and the verifier's queries cover the
+  -- reconstruction.
+  have hext₂ := extends_of_mem_support_tracedOracleImpl _ s₁ h₂
+  have htr₂ : ∀ t (y : p.bavcSpec.Range t),
+      (⟨t, y⟩ : (t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t) ∈ s₂.2 ↔ s₂.1 t = some y :=
+    fun t y => mem_trace_iff_of_mem_support_tracedOracleImpl_of _ s₁ htr₁ h₂ y
+  simp only [BindingAdversary.openStage] at h₂
+  rw [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at h₂
+  obtain ⟨⟨o', s₃⟩, h₃, h₂⟩ := h₂
+  have hext₃ := extends_of_mem_support_tracedOracleImpl _ s₁ h₃
+  obtain ⟨ho, -, -, hcov⟩ := verifierQueries_cached hem s₃ (hext₃.2 _ _ hu₁) h₂
+  simp only at ho
+  subst ho
+  obtain ⟨⟨l, hl⟩, hc₂⟩ := hext₂
+  exact not_bindingBreak_of_states hp hem t _ htr₁ hu₁ hyh hl hc₂
+    htr₂ hcov hflag hbad
 
 /-! ## The probability of the bad events -/
 
