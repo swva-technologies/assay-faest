@@ -359,4 +359,47 @@ example {p : ParamSet} (hp : p ∈ allParamSets) :
     Fintype.card p.GrindChallenge = 2 ^ (p.lambda - p.wGrind) :=
   card_grindChallenge hp
 
+-- On grinding-valid challenges the raw key map (a bijection onto the field) is the verifier's key.
+example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
+    {t : Crt.Tables} (htab : p.tables = some t) (ht : t.crtLiftHolds = true) (c : p.RawChallenge) (hc : p.grindOk c.1 = true) :
+    p.rawKey hp t c = p.deltaKey t ⟨c, hc⟩ :=
+  rawKey_eq_deltaKey hp htab ht c hc
+
+example {p : ParamSet} (hp : p ∈ allParamSets) : Fintype.card p.RawChallenge = 2 ^ p.lambda :=
+  card_rawChallenge hp
+
+/-! ## The byte-level verifier as the protocol's check -/
+
+-- `verify` is the verifier with SHAKE as its hash functions.
+example (p : ParamSet) (t : Crt.Tables) (pk msg sig : ByteArray) :
+    verify p t pk msg sig =
+      p.verifyWith t (fun sep x => p.hash x sep (p.hashLen sep)) pk msg sig :=
+  verify_eq_verifyWith p t pk msg sig
+
+-- An accepted signature is an accepting transcript of the response protocol at `rawKey chall_3`.
+example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
+    {t : Crt.Tables} (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true) {hash : ℕ → ByteArray → ByteArray}
+    (hsize : ∀ x, (hash 10 x).size = 3 * (p.lambda / 8) + 8) {pk msg sig : ByteArray}
+    (h : p.verifyWith t hash pk msg sig = true) :
+    ∃ (hs : (p.sigFields sig).chall3.size = p.lambda / 8) (vr : VoleReconstruction),
+      p.grindOk (p.sigFields sig).chall3 = true ∧
+      p.voleReconstructWith (hash 0) (hash 1) t
+          (p.verifierIv hash (p.verifierMu hash pk msg) (p.sigFields sig))
+          (p.sigFields sig).chall3 (p.sigFields sig).decom (p.sigFields sig).c
+          (p.sigFields sig).cMult = some vr ∧
+      let chall1 := p.verifierChall1 hash (p.verifierMu hash pk msg) vr.h (p.sigFields sig)
+      let chall2 := p.verifierChall2 hash chall1 vr (p.sigFields sig)
+      let a0 := p.verifierA0 pk chall2 vr (p.sigFields sig)
+      hash 11 (chall2 ++ bytesOf a0 (p.lambda / 8) ++ (p.sigFields sig).a1toi ++
+          (p.sigFields sig).ctr) = (p.sigFields sig).chall3 ∧
+      Assay.Vole.ResponseAccepts (d := 7) (p.transcriptConstraints (p.pkIn pk) (p.pkOut pk))
+        (Assay.Vole.polyHash (fun q : Fin 4 → AdjoinRoot p.field.modulus => q)
+          (p.voleHashKey chall1))
+        (p.zkBatch _ ⟨chall2, hsize _⟩) p.transcriptMasks
+        (fun _ => some (p.keyVector vr.qRows vr.qBar)) (p.hashValues (p.sigFields sig).uTilde)
+        (p.hashValues (p.verifierDHash chall1 vr (p.sigFields sig).uTilde))
+        (p.correction (p.sigFields sig).d) (p.checkCoefficients a0 (p.sigFields sig).a1toi)
+        (p.rawKey hp t) ⟨(p.sigFields sig).chall3, hs⟩ :=
+  verifyWith_accepts hp htab hcrt hsize h
+
 end FAEST
