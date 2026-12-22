@@ -29,6 +29,7 @@ public import FAEST.VoleHashChallenge
 public import FAEST.ZkHashModel
 public import FAEST.ConstraintList
 public import FAEST.QuickSilverCheck
+public import FAEST.FiatShamirBound
 public import FAEST.KatScheme
 
 /-!

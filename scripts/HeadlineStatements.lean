@@ -209,6 +209,49 @@ example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modu
           p.field.elem (p.elemAt a1toi i) * p.field.elem delta ^ (i + 1) :=
   elem_verifyOwf_eq_iff hp r d qRows qBar delta owfIn owfOut a1toi a0
 
+-- The round-by-round errors of FAEST's proof.
+example {p : ParamSet} {X : Type} [Fintype X] (hp : p ∈ allParamSets) (n N : ℕ) :
+    Assay.MultiRound.responseError X p.Challenge p.ChallengeRest (p.voleHashExceptions N)
+        (p.zkBatchExceptions n) 7 0 =
+        ((Fintype.card X ^ 3 * p.voleHashExceptions N : ℕ) : ENNReal) / 2 ^ (8 * p.lambda + 64) ∧
+    Assay.MultiRound.responseError X p.Challenge p.ChallengeRest (p.voleHashExceptions N)
+        (p.zkBatchExceptions n) 7 1 =
+        1 / 2 ^ p.lambda + ((n * (n - 1) : ℕ) : ENNReal) / 2 ^ (p.lambda + 64) ∧
+    Assay.MultiRound.responseError X p.Challenge p.ChallengeRest (p.voleHashExceptions N)
+        (p.zkBatchExceptions n) 7 2 = 7 / (Fintype.card X : ENNReal) :=
+  responseError_faest hp n N
+
+-- EUF-NMA of FAEST's proof in the random-oracle model, generic in the constraints.
+open Assay.MultiRound RoundByRound OracleComp in
+example {p : ParamSet} [Fact (Irreducible p.field.modulus)]
+    [Fintype (AdjoinRoot p.field.modulus)] [SampleableType p.Challenge]
+    [SampleableType p.ChallengeRest] {N n : ℕ} {S X : Type} [Fintype X] [SampleableType X]
+    (hp : p ∈ allParamSets)
+    (f : S → Fin n → MvPolynomial (Fin (N + 4)) (AdjoinRoot p.field.modulus))
+    (mask : S → Fin (7 - 1) → Fin (N + 4) → AdjoinRoot p.field.modulus)
+    (ι : X → AdjoinRoot p.field.modulus)
+    [DecidableEq (responseGames 7 (p.voleHashFamily N) (p.zkBatch n) f mask ι).FSQuery]
+    [∀ context message, Decidable
+      ((responseGames 7 (p.voleHashFamily N) (p.zkBatch n) f mask ι).rejects context message)]
+    (hf : ∀ s j, (f s j).totalDegree ≤ 7) (hι : Function.Injective ι)
+    {PK M : Type} {r : PK → (Fin (N + 4) → AdjoinRoot p.field.modulus) → Bool}
+    (hr : GenerableRelation PK (Fin (N + 4) → AdjoinRoot p.field.modulus) r)
+    (statement : PK → M → S)
+    (hrel : ∀ pk message w, Assay.Vole.Satisfies (K := AdjoinRoot p.field.modulus)
+      (f (statement pk message)) w → r pk w = true)
+    (forger : PK → OracleComp
+      (unifSpec + (responseGames 7 (p.voleHashFamily N) (p.zkBatch n) f mask ι).fsSpec)
+      (M × (responseGames 7 (p.voleHashFamily N) (p.zkBatch n) f mask ι).FSProof)) {q : ℕ}
+    (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) :
+    Pr{let b ← nmaExperiment (responseGames 7 (p.voleHashFamily N) (p.zkBatch n) f mask ι)
+        hr statement forger}[b = true] ≤
+      Pr{let b ← hardRelationExperiment hr
+          (nmaKeyRecovery (responseGames 7 (p.voleHashFamily N) (p.zkBatch n) f mask ι) r
+            statement forger)}[b = true] +
+        ((q + 3 : ℕ) : ENNReal) * ⨆ round, responseError X p.Challenge p.ChallengeRest
+          (p.voleHashExceptions N) (p.zkBatchExceptions n) 7 round :=
+  prEvent_nmaExperiment_faest_le hp f mask ι hf hι hr statement hrel forger hq
+
 -- The verifier's VOLE is the response that the seeds off the hidden leaves commit to.
 example {p : ParamSet} {t : Crt.Tables} {iv chall3 decom c cMult : ByteArray}
     {r : VoleReconstruction} (hr : p.voleReconstruct t iv chall3 decom c cMult = some r) :

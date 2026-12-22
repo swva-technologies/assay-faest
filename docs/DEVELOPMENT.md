@@ -202,6 +202,14 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   is the mask polynomial at `Δ` (`sum_masks_eq_eval_maskPoly`). That is
   `Assay.Vole.ResponseAccepts`'s check, once each constraint value is the constraint as a
   polynomial in the keys, which the one-way function's circuit (milestone F5.2) provides.
+* `FiatShamirBound.lean`: Assay's `responseGames` with FAEST's VOLE hash family, ZK-hash
+  batching and masks; `prEvent_nmaExperiment_faest_le` is Assay's EUF-NMA bound for them, for
+  any constraints of degree at most seven and any injective key map, and `responseError_faest`
+  gives the round errors: `|X|³ n₀ / 2^(8λ+64)` (about `|X|³ · 2^-4λ`, the spec's
+  Lemma 10.26 with `ε_v`), `2^-λ + n (n - 1) / 2^(λ+64)` (both of the ZK hash's points
+  counted, `batchesNonzero_zkBatch_exceptions`; the spec's ZK-hash term), `7 / |X|`. Still to do: the constraints as FAEST's (F5.2), `Δ` injective on the
+  challenges, and the composition with `prEvent_bindingBreak_le` and the byte-level
+  signatures.
 
 ## Verification
 
