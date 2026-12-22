@@ -266,7 +266,7 @@ theorem keyShape : ∀ p ∈ allParamSets, p.em = false →
     p.nk ≤ 4 * (p.rounds + 1) ∧ (p.lambda = 256 ↔ p.nk = 8) ∧
     4 * ((4 * (p.rounds + 1) - p.nk + p.iwdInc / 32 - 1) / (p.iwdInc / 32)) = p.ske ∧
     4 * (p.nk - 1) + (p.ske / 4 - 1) * (p.iwdInc / 8) + 4 ≤ 16 * (p.rounds + 1) ∧
-    p.ske % 4 = 0 ∧ 0 < p.ske := by
+    p.ske % 4 = 0 ∧ 0 < p.ske ∧ p.cipher.nk = p.nk ∧ p.cipher.nb = 4 ∧ p.cipher.rounds = p.rounds := by
   decide
 
 /-- One word of `keyForwardBytes`. -/
@@ -531,6 +531,238 @@ theorem expkeyConstraints_holds_iff {p : ParamSet} (hp : p ∈ allParamSets) (he
     rcases Nat.lt_succ_iff_lt_or_eq.1 hj with hj | rfl
     · exact ha jj hj
     · exact hb
+
+/-! ## The key schedule's recurrence -/
+
+/-- On an S-box word, byte `r` of `keyWordU` is `S` of the key byte that the constraints read,
+plus the round constant that `keyexpBackward` adds. -/
+theorem keyWordU_sbox {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+    (G : Array UInt8) {jj r : ℕ} (hr : r < 4) :
+    [(keyWordU p.cipher G (rconByte ((p.nk + jj * (p.iwdInc / 32) - 1) / p.nk))
+          (p.nk + jj * (p.iwdInc / 32))).1,
+        (keyWordU p.cipher G (rconByte ((p.nk + jj * (p.iwdInc / 32) - 1) / p.nk))
+          (p.nk + jj * (p.iwdInc / 32))).2.1,
+        (keyWordU p.cipher G (rconByte ((p.nk + jj * (p.iwdInc / 32) - 1) / p.nk))
+          (p.nk + jj * (p.iwdInc / 32))).2.2.1,
+        (keyWordU p.cipher G (rconByte ((p.nk + jj * (p.iwdInc / 32) - 1) / p.nk))
+          (p.nk + jj * (p.iwdInc / 32))).2.2.2][r]! =
+      sub G[4 * (p.nk + jj * (p.iwdInc / 32) - 1) + p.keyRot jj r]! ^^^
+        if (4 * jj + r) % p.rconEvery = 0 then rconByte ((4 * jj + r) / p.rconEvery) else 0 := by
+  -- Case by case on the shape, the word's position modulo `N_k` and the byte.
+  obtain ⟨-, -, hsh, -, h256, -, -, -, -, hcnk, -, -⟩ := keyShape p hp hem
+  unfold keyWordU keyRot
+  simp only [hcnk, beq_iff_eq, Bool.and_eq_true, decide_eq_true_eq, gt_iff_lt, ne_eq]
+  have hlam : p.lambda = 256 ↔ p.nk = 8 := h256
+  rcases hsh with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩ | ⟨h1, h2, h3, h4⟩ <;>
+    simp only [h1, h2, h3] at hlam ⊢ <;>
+    split_ifs <;> (try omega) <;> interval_cases r <;> simp <;> (congr 1; omega)
+
+/-- Off the S-box words, `keyWordU` is the previous word. -/
+theorem keyWordU_plain {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+    (G : Array UInt8) (rc : UInt8) {i r : ℕ} (hi : p.nk ≤ i) (hs : (i - p.nk) % (p.iwdInc / 32) ≠ 0)
+    (hr : r < 4) :
+    [(keyWordU p.cipher G rc i).1, (keyWordU p.cipher G rc i).2.1, (keyWordU p.cipher G rc i).2.2.1,
+        (keyWordU p.cipher G rc i).2.2.2][r]! = G[4 * (i - 1) + r]! := by
+  obtain ⟨-, -, hsh, -, -, -, -, -, -, hcnk, -, -⟩ := keyShape p hp hem
+  unfold keyWordU
+  simp only [hcnk, beq_iff_eq, Bool.and_eq_true, decide_eq_true_eq, gt_iff_lt]
+  rcases hsh with ⟨h1, h2, -⟩ | ⟨h1, h2, -⟩ | ⟨h1, h2, -⟩ <;> simp only [h1, h2] at hs ⊢ <;>
+    split_ifs <;> (try omega) <;> interval_cases r <;> rfl
+
+end ParamSet
+
+/-- Word `i` of a key schedule `A`: word `i - N_k` plus `keyWordU`. -/
+def KeyRec (s : Shape) (A : Array UInt8) (i : ℕ) : Prop :=
+  ∀ b < 4, A[4 * i + b]! = A[4 * (i - s.nk) + b]! ^^^
+    [(keyWordU s A (rconByte ((i - 1) / s.nk)) i).1, (keyWordU s A (rconByte ((i - 1) / s.nk)) i).2.1,
+      (keyWordU s A (rconByte ((i - 1) / s.nk)) i).2.2.1,
+      (keyWordU s A (rconByte ((i - 1) / s.nk)) i).2.2.2][b]!
+
+/-- Two arrays agree below word `N` if they agree on the first `n` words and each later word
+agrees once the words before it do. -/
+theorem eq_of_words {A B : Array UInt8} {n N : ℕ} (h0 : ∀ x < 4 * n, A[x]! = B[x]!)
+    (hstep : ∀ i, n ≤ i → i < N → (∀ x < 4 * i, A[x]! = B[x]!) → ∀ b < 4, A[4 * i + b]! = B[4 * i + b]!) :
+    ∀ x < 4 * N, A[x]! = B[x]! := by
+  -- Induction on `N`.
+  induction N with
+  | zero => intro x hx; omega
+  | succ N ih =>
+    have ih := ih fun i h1 h2 => hstep i h1 (by omega)
+    intro x hx
+    by_cases hxN : x < 4 * N
+    · exact ih x hxN
+    by_cases hN : N < n
+    · exact h0 x (by omega)
+    obtain ⟨b, hb, rfl⟩ : ∃ b < 4, x = 4 * N + b := ⟨x - 4 * N, by omega, by omega⟩
+    exact hstep N (by omega) (by omega) ih b hb
+
+/-- **Two arrays with the same key that both follow the key schedule's recurrence agree.** -/
+theorem eq_of_keyRec (s : Shape) (hk : 1 ≤ s.nk) {A B : Array UInt8} {N : ℕ}
+    (h0 : ∀ x < 4 * s.nk, A[x]! = B[x]!) (hA : ∀ i, s.nk ≤ i → i < N → KeyRec s A i)
+    (hB : ∀ i, s.nk ≤ i → i < N → KeyRec s B i) : ∀ x < 4 * N, A[x]! = B[x]! :=
+  -- Each word reads only the words before it.
+  eq_of_words h0 fun i h1 h2 hlt b hb => by
+    rw [hA i h1 h2 b hb, hB i h1 h2 b hb, hlt _ (by omega), keyWordU_congr s _ (by omega) hlt]
+
+theorem get!_mk (A : Array UInt8) (x : ℕ) : (ByteArray.mk A).get! x = A[x]! := rfl
+
+theorem xor_xor_cancel (a b c : UInt8) : b ^^^ ((a ^^^ b ^^^ c) ^^^ c) = a := by
+  rw [UInt8.xor_assoc (a ^^^ b), UInt8.xor_self, UInt8.xor_zero, ← UInt8.xor_assoc,
+    UInt8.xor_comm b a, UInt8.xor_assoc, UInt8.xor_self, UInt8.xor_zero]
+
+theorem xor_xor_cancel' (a b c : UInt8) : (b ^^^ (a ^^^ c)) ^^^ b ^^^ c = a := by
+  rw [UInt8.xor_comm b, UInt8.xor_assoc, UInt8.xor_assoc, ← UInt8.xor_assoc b b, UInt8.xor_self,
+    UInt8.zero_xor, UInt8.xor_assoc, UInt8.xor_self, UInt8.xor_zero]
+
+namespace ParamSet
+
+/-- The AES key schedule of the key in the witness's first `λ/8` bytes. -/
+def witnessSchedule (p : ParamSet) (D : Array UInt8) : Array UInt8 :=
+  expandKey p.cipher ⟨D.extract 0 (p.lambda / 8)⟩
+
+theorem witnessSchedule_spec {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+    (D : Array UInt8) :
+    (p.witnessSchedule D).size = 16 * (p.rounds + 1) ∧
+      (∀ x < 4 * p.nk, (p.witnessSchedule D)[x]! = D[x]!) ∧
+      ∀ i, p.nk ≤ i → i < 4 * (p.rounds + 1) → KeyRec p.cipher (p.witnessSchedule D) i := by
+  obtain ⟨hl, -, hsh, hnk, -, -, -, -, -, hcnk, hcnb, hcr⟩ := keyShape p hp hem
+  have h := expandKey_spec_aux p.cipher (by rw [hcnk]; rcases hsh with h | h | h <;> omega)
+    ⟨D.extract 0 (p.lambda / 8)⟩ (p.cipher.nb * (p.cipher.rounds + 1) - p.cipher.nk)
+  simp only at h
+  rw [← expandKey_eq] at h
+  simp only [hcnk, hcnb, hcr] at h
+  obtain ⟨hsz, -, hkey, hrec⟩ := h
+  refine ⟨by rw [witnessSchedule, hsz]; omega, fun x hx => ?_, fun i h1 h2 b hb => ?_⟩
+  · rw [witnessSchedule, hkey x hx, get!_mk, getElem!_extract_eq, ite_pos_eq (by omega), Nat.zero_add]
+  · rw [witnessSchedule, hcnk]; exact hrec i h1 (by omega) b hb
+
+/-- The facts about the key schedule's words and bytes that both directions use. -/
+theorem keySchedule_facts {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+    {D : Array UInt8} (hD : p.lambda / 8 + p.ske ≤ D.size) :
+    (p.keyForwardBytes D).size = 16 * (p.rounds + 1) ∧
+    (∀ x < 4 * p.nk, (p.keyForwardBytes D)[x]! = D[x]!) ∧
+    (∀ i, p.nk ≤ i → i < 4 * (p.rounds + 1) → ¬ (i - p.nk) % (p.iwdInc / 32) = 0 →
+      KeyRec p.cipher (p.keyForwardBytes D) i) ∧
+    (∀ jj < p.ske / 4, ∀ b < 4, (p.keyForwardBytes D)[4 * (p.nk + jj * (p.iwdInc / 32)) + b]! =
+      D[p.lambda / 8 + 4 * jj + b]!) ∧
+    (∀ i, p.nk ≤ i → i < 4 * (p.rounds + 1) → (i - p.nk) % (p.iwdInc / 32) = 0 →
+      i = p.nk + (i - p.nk) / (p.iwdInc / 32) * (p.iwdInc / 32) ∧ (i - p.nk) / (p.iwdInc / 32) < p.ske / 4) ∧
+    (∀ jj < p.ske / 4, p.nk + jj * (p.iwdInc / 32) < 4 * (p.rounds + 1)) ∧
+    ∀ jj < p.ske / 4, ∀ r < 4,
+      (p.keyBackwardBytes (D.extract (p.lambda / 8) (p.lambda / 8 + p.ske)) (p.keyForwardBytes D))[4 * jj + r]! =
+        invAffineByte (D[p.lambda / 8 + 4 * jj + r]! ^^^
+          (p.keyForwardBytes D)[4 * (p.nk + jj * (p.iwdInc / 32) - p.nk) + r]! ^^^
+          if (4 * jj + r) % p.rconEvery = 0 then rconByte ((4 * jj + r) / p.rconEvery) else 0) := by
+  obtain ⟨hl, hinc, hsh, hnk, -, hske, -, h4, -, hcnk, -, -⟩ := keyShape p hp hem
+  have hst : (p.nk = 4 ∧ p.iwdInc / 32 = 4) ∨ (p.nk = 6 ∧ p.iwdInc / 32 = 6) ∨
+      (p.nk = 8 ∧ p.iwdInc / 32 = 4) := by
+    rcases hsh with ⟨h1, h2, _⟩ | ⟨h1, h2, _⟩ | ⟨h1, h2, _⟩ <;> omega
+  have hfw := keyForwardBytes_spec_aux hp hem hD (4 * (p.rounds + 1) - p.nk) le_rfl
+  simp only at hfw
+  rw [← keyForwardBytes_eq] at hfw
+  obtain ⟨hFs, -, hFk, hFr⟩ := hfw
+  set X := D.extract (p.lambda / 8) (p.lambda / 8 + p.ske)
+  have hbw := keyBackwardBytes_spec_aux p (X := X) (K := p.keyForwardBytes D) p.ske
+    (by simp only [X, Array.size_extract]; omega)
+  simp only at hbw
+  rw [← keyBackwardBytes_eq] at hbw
+  obtain ⟨-, -, hBe⟩ := hbw
+  -- the S-box words: `i = N_k + jj · stride` with `jj < ske / 4`
+  have hsb : ∀ i, p.nk ≤ i → i < 4 * (p.rounds + 1) → (i - p.nk) % (p.iwdInc / 32) = 0 →
+      i = p.nk + (i - p.nk) / (p.iwdInc / 32) * (p.iwdInc / 32) ∧
+        (i - p.nk) / (p.iwdInc / 32) < p.ske / 4 := by
+    intro i h1 h2 h3
+    rw [← hske]
+    rcases hst with ⟨h5, h6⟩ | ⟨h5, h6⟩ | ⟨h5, h6⟩ <;> rw [h6] at h3 ⊢ <;> omega
+  have hbd : ∀ jj < p.ske / 4, p.nk + jj * (p.iwdInc / 32) < 4 * (p.rounds + 1) := by
+    intro jj hjj
+    have : jj * (p.iwdInc / 32) ≤ (p.ske / 4 - 1) * (p.iwdInc / 32) := Nat.mul_le_mul_right _ (by omega)
+    rw [← hske] at hjj this
+    rcases hst with ⟨h5, h6⟩ | ⟨h5, h6⟩ | ⟨h5, h6⟩ <;> rw [h6] at hjj this ⊢ <;> omega
+  refine ⟨by rw [hFs]; omega, hFk, fun i h1 h2 h3 b hb => ?_, fun jj hjj b hb => ?_, hsb, hbd,
+    fun jj hjj r hr => ?_⟩
+  · rw [hFr i h1 (by omega) b hb, ite_neg_eq h3, keyWordU_plain hp hem _ _ h1 h3 hb, hcnk]
+  · rw [hFr (p.nk + jj * (p.iwdInc / 32)) (by omega) (by have := hbd jj hjj; omega) b hb, ite_pos_eq (by simp),
+      show p.nk + jj * (p.iwdInc / 32) - p.nk = jj * (p.iwdInc / 32) by omega, Nat.mul_div_cancel _ ?_]
+    rcases hst with ⟨_, h6⟩ | ⟨_, h6⟩ | ⟨_, h6⟩ <;> rw [h6] <;> norm_num
+  · have hX : X[4 * jj + r]! = D[p.lambda / 8 + 4 * jj + r]! := by
+      rw [getElem!_extract_eq, ite_pos_eq (by omega), Nat.add_assoc]
+    rw [hBe _ (by omega), hX, show (4 * jj + r) / 4 = jj by omega, show (4 * jj + r) % 4 = r by omega,
+      show p.nk + jj * (p.iwdInc / 32) - p.nk = jj * (p.iwdInc / 32) by omega]
+    congr 4
+    have : p.iwdInc / 8 = 4 * (p.iwdInc / 32) := by omega
+    rw [this]; ring
+
+/-- **The key schedule's constraints hold exactly when the witness's S-box words are those of
+the AES key schedule of the witness's key**, and then `keyForwardBytes` is that key schedule. -/
+theorem keySchedule_iff {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+    {D : Array UInt8} (hD : p.lambda / 8 + p.ske ≤ D.size) :
+    ((∀ jj < p.ske / 4, ∀ r < 4,
+        (p.keyBackwardBytes (D.extract (p.lambda / 8) (p.lambda / 8 + p.ske)) (p.keyForwardBytes D))[4 * jj + r]! =
+          invAffineByte (sub (p.keyForwardBytes D)[4 * (p.nk - 1) + jj * (p.iwdInc / 8) + p.keyRot jj r]!)) ↔
+      ∀ jj < p.ske / 4, ∀ r < 4,
+        D[p.lambda / 8 + 4 * jj + r]! = (p.witnessSchedule D)[4 * (p.nk + jj * (p.iwdInc / 32)) + r]!) ∧
+    ((∀ jj < p.ske / 4, ∀ r < 4,
+        D[p.lambda / 8 + 4 * jj + r]! = (p.witnessSchedule D)[4 * (p.nk + jj * (p.iwdInc / 32)) + r]!) →
+      ∀ x < 16 * (p.rounds + 1), (p.keyForwardBytes D)[x]! = (p.witnessSchedule D)[x]!) := by
+  -- Soundness: the constraints make every S-box word follow the recurrence, so the forward
+  -- words are the key schedule. Completeness: with the schedule's S-box words in the witness,
+  -- the forward words are the schedule, whose recurrence gives the constraints.
+  obtain ⟨-, hinc, hsh, hnk, -, -, -, -, -, hcnk, -, -⟩ := keyShape p hp hem
+  obtain ⟨hFs, hFk, hFp, hFs', hsb, hbd, hW⟩ := keySchedule_facts hp hem hD
+  obtain ⟨hEs, hEk, hEr⟩ := witnessSchedule_spec hp hem D
+  have hk1 : 1 ≤ p.cipher.nk := by rw [hcnk]; rcases hsh with h | h | h <;> omega
+  have hidx : ∀ jj, 4 * (p.nk - 1) + jj * (p.iwdInc / 8) = 4 * (p.nk + jj * (p.iwdInc / 32) - 1) := by
+    intro jj
+    have h8 : p.iwdInc / 8 = 4 * (p.iwdInc / 32) := by omega
+    rw [h8, show jj * (4 * (p.iwdInc / 32)) = 4 * (jj * (p.iwdInc / 32)) by ring]
+    rcases hsh with h | h | h <;> omega
+  have h0 : ∀ x < 4 * p.cipher.nk, (p.keyForwardBytes D)[x]! = (p.witnessSchedule D)[x]! :=
+    fun x hx => by rw [hcnk] at hx; rw [hFk x hx, hEk x hx]
+  have hEsb : ∀ jj < p.ske / 4, ∀ r < 4,
+      (p.witnessSchedule D)[4 * (p.nk + jj * (p.iwdInc / 32)) + r]! =
+        (p.witnessSchedule D)[4 * (p.nk + jj * (p.iwdInc / 32) - p.nk) + r]! ^^^
+          (sub (p.witnessSchedule D)[4 * (p.nk + jj * (p.iwdInc / 32) - 1) + p.keyRot jj r]! ^^^
+            if (4 * jj + r) % p.rconEvery = 0 then rconByte ((4 * jj + r) / p.rconEvery) else 0) := by
+    intro jj hjj r hr
+    have h := hEr _ (by omega) (hbd jj hjj) r hr
+    rw [hcnk, keyWordU_sbox hp hem _ hr] at h
+    exact h
+  have hcomp : (∀ jj < p.ske / 4, ∀ r < 4,
+        D[p.lambda / 8 + 4 * jj + r]! = (p.witnessSchedule D)[4 * (p.nk + jj * (p.iwdInc / 32)) + r]!) →
+      ∀ x < 16 * (p.rounds + 1), (p.keyForwardBytes D)[x]! = (p.witnessSchedule D)[x]! := by
+    intro hE x hx
+    refine eq_of_words h0 (N := 4 * (p.rounds + 1)) (fun i h1 h2 hlt b hb => ?_) x (by omega)
+    rw [hcnk] at h1
+    by_cases h3 : (i - p.nk) % (p.iwdInc / 32) = 0
+    · obtain ⟨hi, hjj⟩ := hsb i h1 h2 h3
+      generalize (i - p.nk) / (p.iwdInc / 32) = jj at hi hjj
+      subst hi
+      rw [hFs' jj hjj b hb, hE jj hjj b hb]
+    · rw [hFp i h1 h2 h3 b hb, hEr i h1 h2 b hb, hlt _ (by omega),
+        keyWordU_congr _ _ (by omega) hlt]
+  refine ⟨⟨fun h => ?_, fun hE => ?_⟩, hcomp⟩
+  · have hrec : ∀ i, p.cipher.nk ≤ i → i < 4 * (p.rounds + 1) → KeyRec p.cipher (p.keyForwardBytes D) i := by
+      intro i h1 h2
+      rw [hcnk] at h1
+      by_cases h3 : (i - p.nk) % (p.iwdInc / 32) = 0
+      · obtain ⟨hi, hjj⟩ := hsb i h1 h2 h3
+        generalize (i - p.nk) / (p.iwdInc / 32) = jj at hi hjj
+        subst hi
+        intro b hb
+        have hinj := invAffineByte_injective ((hW jj hjj b hb).symm.trans (h jj hjj b hb))
+        rw [hFs' jj hjj b hb, hcnk, keyWordU_sbox hp hem _ hb, ← hidx, ← hinj]
+        exact (xor_xor_cancel _ _ _).symm
+      · exact hFp i h1 h2 h3
+    have heq := eq_of_keyRec p.cipher hk1 h0 hrec fun i h1 h2 => hEr i (by rwa [hcnk] at h1) h2
+    intro jj hjj r hr
+    rw [← hFs' jj hjj r hr]
+    exact heq _ (by have := hbd jj hjj; omega)
+  · have heq := hcomp hE
+    intro jj hjj r hr
+    have hb := hbd jj hjj
+    rw [hW jj hjj r hr, hE jj hjj r hr, heq _ (by omega), hidx, heq _ (by unfold keyRot; split <;> omega),
+      hEsb jj hjj r hr, xor_xor_cancel']
 
 end ParamSet
 
