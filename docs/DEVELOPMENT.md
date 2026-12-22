@@ -188,6 +188,20 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   determines the challenge (`zkKey_injective`, from `restPoints_injective`), and Assay's
   `batchesNonzero_twoPointBatch` gives the share of challenges that cancel a nonzero vector,
   about `n · 2^-λ` (`batchesNonzero_zkBatch`).
+* `ConstraintList.lean`: the constraint system is written once, generic in its sink, and its
+  control flow never reads the sink's state. A map of states that commutes with taking a
+  constraint commutes with the whole system (`owfConstraints_map`, by relating the two runs'
+  loops in `Id`, Assay's `forIn_range_rel`), so every sink takes the list the recording sink
+  keeps (`owfConstraints_eq_feed`).
+* `QuickSilverCheck.lean`: the prover and the verifier hash the same constraint list on their
+  own wires (`proveOwf_eq`, `verifyOwf_eq`). In the field, coefficient `d` of the prover's `ã`
+  is the coefficient vectors batched by `zkBatch` plus coefficient `d` of Assay's `maskPoly` on
+  the six masks with the identity rows (`elem_proveOwf`, `elem_maskCoefficients`), and the
+  recomputed `ã_0` is the prover's exactly when `Σ_{i≤6} ã_i Δ^i` is the batched constraint
+  values plus `Σ_{i<6} q̄_i Δ^i` (`elem_verifyOwf_eq_iff`), which on keys `q̄_i = v̄_i + ū_i Δ`
+  is the mask polynomial at `Δ` (`sum_masks_eq_eval_maskPoly`). That is
+  `Assay.Vole.ResponseAccepts`'s check, once each constraint value is the constraint as a
+  polynomial in the keys, which the one-way function's circuit (milestone F5.2) provides.
 
 ## Verification
 

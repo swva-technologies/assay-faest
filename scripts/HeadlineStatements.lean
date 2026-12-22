@@ -178,6 +178,37 @@ example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modu
       ((n - 1) * 2 ^ (2 * p.lambda) * 2 ^ 64 + 2 ^ (2 * p.lambda) * 2 ^ 64) :=
   batchesNonzero_zkBatch hp n
 
+-- Every sink takes the same constraint list.
+example (p : ParamSet) {σ : Type} (ctx : ProverCtx) (s : ConstraintSink σ) (z : σ) (w : Wires)
+    (owfIn owfOut : ByteArray) :
+    p.owfConstraints ctx s z w owfIn owfOut = s.feed z (p.owfConstraintList ctx w owfIn owfOut) :=
+  p.owfConstraints_eq_feed ctx s z w owfIn owfOut
+
+-- The prover's coefficients: the batched coefficient vectors plus the mask polynomial.
+example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modulus)]
+    (r : p.ChallengeRest) (witness : ByteArray) (tags uBar vBar : Array Nat)
+    (owfIn owfOut : ByteArray) {d : ℕ} (hd : d < 7) :
+    let vs := (p.constraintList p.proverCtx (p.proverWires witness tags) owfIn owfOut).map
+      coeffVector
+    p.field.elem (p.proveOwf witness tags uBar vBar owfIn owfOut r.1)[d]! =
+      ∑ j : Fin vs.length, p.zkBatch vs.length r j * p.field.elem vs[j][d]! +
+        (Assay.Vole.maskPoly p.maskRows
+          (fun i => p.field.elem vBar[(i : ℕ)]!) (fun i => p.field.elem uBar[(i : ℕ)]!)).coeff d :=
+  elem_proveOwf hp r witness tags uBar vBar owfIn owfOut hd
+
+-- The verifier's check: Σ ã_i Δ^i is the batched constraint values plus the masks at Δ.
+example {p : ParamSet} (hp : p ∈ allParamSets) [Fact (Irreducible p.field.modulus)]
+    (r : p.ChallengeRest) (d : ByteArray) (qRows qBar : Array Nat) (delta : Nat)
+    (owfIn owfOut a1toi : ByteArray) (a0 : AdjoinRoot p.field.modulus) :
+    let vs := (p.constraintList p.proverCtx (p.verifierWires d qRows) owfIn owfOut).map
+      (valueVector p.field delta (p.field.pow delta 5))
+    p.field.elem (p.verifyOwf d qRows qBar delta owfIn owfOut r.1 a1toi) = a0 ↔
+      ∑ j : Fin vs.length, p.zkBatch vs.length r j * p.field.elem vs[j][0]! +
+          ∑ i ∈ Finset.range 6, p.field.elem qBar[i]! * p.field.elem delta ^ i =
+        a0 + ∑ i ∈ Finset.range 6,
+          p.field.elem (p.elemAt a1toi i) * p.field.elem delta ^ (i + 1) :=
+  elem_verifyOwf_eq_iff hp r d qRows qBar delta owfIn owfOut a1toi a0
+
 -- The verifier's VOLE is the response that the seeds off the hidden leaves commit to.
 example {p : ParamSet} {t : Crt.Tables} {iv chall3 decom c cMult : ByteArray}
     {r : VoleReconstruction} (hr : p.voleReconstruct t iv chall3 decom c cMult = some r) :
