@@ -222,7 +222,8 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   read back from its bytes (`elemAt_elemsBytes`, the VOLE hash's outputs being below `2^λ`), so
   `responseAccepts_of_voleReconstructWith` reads any reconstruction as an accepting transcript of
   `Assay.Vole.ResponseAccepts`, and `verifyWith_accepts` does so for every accepted signature,
-  at the raw challenge `chall_3` with the key map `rawKey` (`CrtLift.lean`).
+  at the raw challenge `chall_3` with the key map `rawKey` (`CrtLift.lean`), given the tables'
+  lift check `crtLiftHolds` as a hypothesis.
 * `CrtLift.lean`: the verifier's key `Δ = W_CRT · Δ'` (`challengeDelta`) is injective on the
   grinding-valid challenges, so FAEST's key map `deltaKey` is an injective `ι` for
   `prEvent_nmaExperiment_faest_le`, on `2^(λ - w_grind)` keys (`card_grindChallenge`). Reducing
