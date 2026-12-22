@@ -32,14 +32,6 @@ open Assay Assay.BinaryField Polynomial VCVio.Algorithms.Rijndael
 
 /-! ## Byte encodings without size conditions -/
 
-/-- An `if` whose condition holds is its first branch. -/
-theorem ite_pos_eq {α : Type} {c : Prop} [Decidable c] (h : c) (a b : α) :
-    (if c then a else b) = a := by simp [h]
-
-/-- An `if` whose condition fails is its second branch. -/
-theorem ite_neg_eq {α : Type} {c : Prop} [Decidable c] (h : ¬c) (a b : α) :
-    (if c then a else b) = b := by simp [h]
-
 /-- Bit `i` of the bits of `B` is bit `i % 8` of byte `i / 8`, with no bound on `i` (both sides
 are `0` past the end). -/
 theorem getElem!_bytesBits_eq (B : Array UInt8) (i : ℕ) :
@@ -271,7 +263,7 @@ theorem keyByte_holds_iff {p : ParamSet} (hp : p ∈ allParamSets) {k wf : Wires
   rw [c1.zero_iff, c2.zero_iff]
   simp only [show p.proverCtx.F = p.field from rfl, BinaryField.elem_xor,
     p.field.elem_mul hF, elem_conjValue hF, pow_zero, pow_one, elem_byteCombineBits hp
-    (toNat_lt_256 _)]
+    (uint8_toNat_lt_256 _)]
   rw [inv_iff_char_two, ← map_inv₀, ← elem_ginvK, ← invAffineByte_sub]
   constructor
   · intro h
@@ -470,14 +462,6 @@ of `λ = 256`. -/
 def keyRot (p : ParamSet) (jj r : ℕ) : ℕ :=
   if p.lambda = 256 && 4 * jj % 8 ≠ 0 then r else (r + 1) % 4
 
-/-- A fold that conjoins two conditions on each element holds exactly when the start holds and
-every element meets both. -/
-theorem foldl_and_iff {α : Type} (A B : α → Prop) (l : List α) (z : Prop) :
-    l.foldl (fun z x => (z ∧ A x) ∧ B x) z ↔ z ∧ ∀ x ∈ l, A x ∧ B x := by
-  induction l generalizing z with
-  | nil => simp
-  | cons a l ih => rw [List.foldl_cons, ih]; simp [and_assoc]
-
 /-- **One S-box word of the key schedule's constraints holds exactly when its four witness
 bytes are the inverse-affine images of `S` of the key bytes it reads.** -/
 theorem expkeyStep_holds_iff {p : ParamSet} (hp : p ∈ allParamSets) {k wf : Wires}
@@ -612,24 +596,6 @@ def KeyRec (s : Shape) (A : Array UInt8) (i : ℕ) : Prop :=
       (keyWordU s A (rconByte ((i - 1) / s.nk)) i).2.2.1,
       (keyWordU s A (rconByte ((i - 1) / s.nk)) i).2.2.2][b]!
 
-/-- Two arrays agree below word `N` if they agree on the first `n` words and each later word
-agrees once the words before it do. -/
-theorem eq_of_words {A B : Array UInt8} {n N : ℕ} (h0 : ∀ x < 4 * n, A[x]! = B[x]!)
-    (hstep : ∀ i, n ≤ i → i < N → (∀ x < 4 * i, A[x]! = B[x]!) → ∀ b < 4, A[4 * i + b]! = B[4 * i + b]!) :
-    ∀ x < 4 * N, A[x]! = B[x]! := by
-  -- Induction on `N`.
-  induction N with
-  | zero => intro x hx; omega
-  | succ N ih =>
-    have ih := ih fun i h1 h2 => hstep i h1 (by omega)
-    intro x hx
-    by_cases hxN : x < 4 * N
-    · exact ih x hxN
-    by_cases hN : N < n
-    · exact h0 x (by omega)
-    obtain ⟨b, hb, rfl⟩ : ∃ b < 4, x = 4 * N + b := ⟨x - 4 * N, by omega, by omega⟩
-    exact hstep N (by omega) (by omega) ih b hb
-
 /-- **Two arrays with the same key that both follow the key schedule's recurrence agree.** -/
 theorem eq_of_keyRec (s : Shape) (hk : 1 ≤ s.nk) {A B : Array UInt8} {N : ℕ}
     (h0 : ∀ x < 4 * s.nk, A[x]! = B[x]!) (hA : ∀ i, s.nk ≤ i → i < N → KeyRec s A i)
@@ -640,16 +606,6 @@ theorem eq_of_keyRec (s : Shape) (hk : 1 ≤ s.nk) {A B : Array UInt8} {N : ℕ}
 
 /-- `ByteArray.get!` of a byte array is `getElem!` of its data. -/
 theorem get!_mk (A : Array UInt8) (x : ℕ) : (ByteArray.mk A).get! x = A[x]! := rfl
-
-/-- XOR cancellation: `b ⊕ ((a ⊕ b ⊕ c) ⊕ c) = a`. -/
-theorem xor_xor_cancel (a b c : UInt8) : b ^^^ ((a ^^^ b ^^^ c) ^^^ c) = a := by
-  rw [UInt8.xor_assoc (a ^^^ b), UInt8.xor_self, UInt8.xor_zero, ← UInt8.xor_assoc,
-    UInt8.xor_comm b a, UInt8.xor_assoc, UInt8.xor_self, UInt8.xor_zero]
-
-/-- XOR cancellation: `(b ⊕ (a ⊕ c)) ⊕ b ⊕ c = a`. -/
-theorem xor_xor_cancel' (a b c : UInt8) : (b ^^^ (a ^^^ c)) ^^^ b ^^^ c = a := by
-  rw [UInt8.xor_comm b, UInt8.xor_assoc, UInt8.xor_assoc, ← UInt8.xor_assoc b b, UInt8.xor_self,
-    UInt8.zero_xor, UInt8.xor_assoc, UInt8.xor_self, UInt8.xor_zero]
 
 namespace ParamSet
 
@@ -791,7 +747,7 @@ theorem keySchedule_iff {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = f
         intro b hb
         have hinj := invAffineByte_injective ((hW jj hjj b hb).symm.trans (h jj hjj b hb))
         rw [hFs' jj hjj b hb, hcnk, keyWordU_sbox hp hem _ hb, ← hidx, ← hinj]
-        exact (xor_xor_cancel _ _ _).symm
+        exact (uint8_xor_xor_cancel_mid _ _ _).symm
       · exact hFp i h1 h2 h3
     have heq := eq_of_keyRec p.cipher hk1 h0 hrec fun i h1 h2 => hEr i (by rwa [hcnk] at h1) h2
     intro jj hjj r hr
@@ -801,7 +757,7 @@ theorem keySchedule_iff {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = f
     intro jj hjj r hr
     have hb := hbd jj hjj
     rw [hW jj hjj r hr, hE jj hjj r hr, heq _ (by omega), hidx, heq _ (by unfold keyRot; split <;> omega),
-      hEsb jj hjj r hr, xor_xor_cancel']
+      hEsb jj hjj r hr, uint8_xor_xor_cancel_outer]
 
 end ParamSet
 

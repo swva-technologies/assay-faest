@@ -113,16 +113,6 @@ theorem elem_xtime (b : UInt8) :
   rw [toNat_xtime, ← field8.mul_eq_mulBits field8_wellFormed (lt_field8 b) (by decide),
     field8.elem_mul field8_wellFormed]
 
-/-- The low bit of a byte, as a decision. -/
-theorem and_one_ne_zero (y : UInt8) : (y &&& 1 != 0) = decide (y.toNat % 2 = 1) := by
-  have : (y &&& 1).toNat = y.toNat % 2 := by simp [UInt8.toNat_and, Nat.and_one_is_mod]
-  rcases Nat.mod_two_eq_zero_or_one y.toNat with h | h
-  · have : y &&& 1 = 0 := UInt8.toNat_inj.1 (by simp [this, h])
-    simp [this, h]
-  · have : y &&& 1 ≠ 0 := fun h0 => by
-      have := congrArg UInt8.toNat h0; simp_all
-    simp [this, h]
-
 /-- The embedding of the low `k + 1` bits splits off bit `k`. -/
 theorem elem_mod_two_pow_succ (F : BinaryField) (b k : ℕ) :
     F.elem (b % 2 ^ (k + 1)) = F.elem (b % 2 ^ k) + F.elem ((b >>> k) % 2) * F.elem 2 ^ k := by
@@ -160,7 +150,7 @@ theorem gmulK_invariant (a b : UInt8) (k : ℕ) :
       simp [UInt8.toNat_shiftRight, hy, Nat.shiftRight_add]
     rw [elem_mod_two_pow_succ, mul_add]
     unfold gmulStep
-    simp only [and_one_ne_zero, hy]
+    simp only [uint8_and_one_ne_zero, hy]
     rcases Nat.mod_two_eq_zero_or_one (b.toNat >>> k) with h | h
     · simp [h, hy', elem_xtime, hx, hacc, field8.elem_zero, pow_succ, mul_assoc]
     · simp [h, hy', elem_xtime, hx, hacc, field8.elem_one, pow_succ, mul_assoc,
@@ -209,14 +199,6 @@ theorem elem_ginvK (b : UInt8) : field8.elem (ginvK b).toNat = (field8.elem b.to
 
 /-! ## Structural versions of the field computations -/
 
-/-- Two folds agree when their step functions agree on the list's elements. -/
-theorem foldl_congr_mem {α β : Type} {f g : α → β → α} :
-    ∀ (l : List β) (init : α), (∀ b ∈ l, ∀ a, f a b = g a b) → l.foldl f init = l.foldl g init
-  | [], _, _ => rfl
-  | b :: l, init, h => by
-    rw [List.foldl_cons, List.foldl_cons, h b (by simp) init]
-    exact foldl_congr_mem l _ fun b' hb' a => h b' (by simp [hb']) a
-
 /-- `mulPow` on `mulBits`. -/
 def mulPowK (F : BinaryField) (a : ℕ) : ℕ → ℕ
   | 0 => 1
@@ -259,12 +241,6 @@ theorem conjValue_eq_K {F : BinaryField} (hF : F.WellFormed) {v : ℕ} (hv : v <
 /-- A bit lies below the field's size. -/
 theorem bit_lt {F : BinaryField} (hF : F.WellFormed) (b i : ℕ) : (b >>> i) % 2 < 2 ^ F.bits :=
   lt_of_lt_of_le (Nat.mod_lt _ (by omega)) (by have := one_lt_two_pow hF; omega)
-
-/-- A fold of XORs of reduced values stays reduced. -/
-theorem foldl_xor_lt {N : ℕ} (g : ℕ → ℕ) (hg : ∀ i, g i < 2 ^ N) :
-    ∀ (l : List ℕ) (a : ℕ), a < 2 ^ N → l.foldl (fun acc i => acc ^^^ g i) a < 2 ^ N
-  | [], _, ha => ha
-  | i :: l, _, ha => foldl_xor_lt g hg l _ (Nat.xor_lt_two_pow ha (hg i))
 
 /-- `byteCombineBits` stays reduced and equals its structural mirror `byteCombineK`. -/
 theorem byteCombineBits_eq_K {p : ParamSet} (hp : p ∈ allParamSets) (b : ℕ) :
@@ -380,9 +356,6 @@ theorem elem_sboxValue_conj {F : BinaryField} (hF : F.WellFormed) (c : Array ℕ
   ring
 
 
-/-- A byte lies below 256. -/
-theorem toNat_lt_256 (b : UInt8) : b.toNat < 256 := b.toNat_lt
-
 /-- The basis check, as statements about `linK`, `byteCombineK` and the S-box constants. -/
 theorem sboxBasisOk_spec {p : ParamSet} (hp : p ∈ allParamSets) :
     (∀ k < 8, linK p (byteCombineK p (2 ^ k)) =
@@ -414,7 +387,7 @@ theorem sbox_basis {p : ParamSet} (hp : p ∈ allParamSets) {k : ℕ} (hk : k < 
       byteEmbedding hp (field8.elem (affineLin (2 ^ k : ℕ).toUInt8).toNat) := by
   have h2k : 2 ^ k < 256 := by interval_cases k <;> decide
   obtain ⟨hlt, heq⟩ := byteCombineBits_eq_K hp (2 ^ k)
-  rw [← elem_byteCombineBits hp h2k, ← elem_byteCombineBits hp (toNat_lt_256 _), ← elem_linK hp hlt,
+  rw [← elem_byteCombineBits hp h2k, ← elem_byteCombineBits hp (uint8_toNat_lt_256 _), ← elem_linK hp hlt,
     heq, (sboxBasisOk_spec hp).1 k hk, (byteCombineBits_eq_K hp _).2]
 
 /-- Every nonzero element of `F_{2^8}` has order dividing 255. -/
@@ -456,8 +429,8 @@ theorem elem_sboxValue {p : ParamSet} (hp : p ∈ allParamSets) (x : UInt8) :
   let := Fact.mk (irreducible_field hp)
   have : CharP (AdjoinRoot p.field.modulus) 2 :=
     charP_of_injective_algebraMap (algebraMap (ZMod 2) _).injective 2
-  rw [elem_sboxValue_conj hF, elem_byteCombineBits hp (toNat_lt_256 x),
-    elem_byteCombineBits hp (toNat_lt_256 _)]
+  rw [elem_sboxValue_conj hF, elem_byteCombineBits hp (uint8_toNat_lt_256 x),
+    elem_byteCombineBits hp (uint8_toNat_lt_256 _)]
   have h1 : ∀ i ∈ Finset.range 8, p.field.elem p.sboxConstants[i]! *
       byteEmbedding hp (field8.elem x.toNat) ^ (255 - 2 ^ i) =
       p.field.elem p.sboxConstants[i]! * byteEmbedding hp (field8.elem (ginvK x).toNat) ^ 2 ^ i := by
@@ -510,8 +483,8 @@ theorem elem_invSboxValue {p : ParamSet} (hp : p ∈ allParamSets) (t : UInt8) :
     p.field.elem (invSboxValue p.field
         (conjValue p.field (p.byteCombineBits (invAffineByte (sub t)).toNat))) =
       p.field.elem (p.byteCombineBits t.toNat) := by
-  rw [elem_invSboxValue_conj (field_wellFormed hp), elem_byteCombineBits hp (toNat_lt_256 _),
-    elem_byteCombineBits hp (toNat_lt_256 _), ← map_pow, invAffineByte_sub, elem_ginvK_pow,
+  rw [elem_invSboxValue_conj (field_wellFormed hp), elem_byteCombineBits hp (uint8_toNat_lt_256 _),
+    elem_byteCombineBits hp (uint8_toNat_lt_256 _), ← map_pow, invAffineByte_sub, elem_ginvK_pow,
     pow_254_pow_254_field8]
 
 /-- `invAffineByte` inverts the S-box's affine map on every byte (checked by the kernel). -/
@@ -543,8 +516,8 @@ theorem elem_invSboxValue_eq_iff {p : ParamSet} (hp : p ∈ allParamSets) (y t :
     p.field.elem (invSboxValue p.field (conjValue p.field (p.byteCombineBits y.toNat))) =
         p.field.elem (p.byteCombineBits t.toNat) ↔ y = invAffineByte (sub t) := by
   -- Both sides through the embedding: `y^254 = t` in `F_{2^8}`, that is `y = t^254`.
-  rw [elem_invSboxValue_conj (field_wellFormed hp), elem_byteCombineBits hp (toNat_lt_256 _),
-    elem_byteCombineBits hp (toNat_lt_256 _), ← map_pow, invAffineByte_sub, ← elem_ginvK_pow]
+  rw [elem_invSboxValue_conj (field_wellFormed hp), elem_byteCombineBits hp (uint8_toNat_lt_256 _),
+    elem_byteCombineBits hp (uint8_toNat_lt_256 _), ← map_pow, invAffineByte_sub, ← elem_ginvK_pow]
   constructor
   · intro h
     have h' := field8.elem_inj field8_wellFormed (toNat_lt_field8 _) (toNat_lt_field8 _)

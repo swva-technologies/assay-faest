@@ -85,14 +85,6 @@ theorem getElem!_bytesBits (B : Array UInt8) {i : ℕ} (hi : i < 8 * B.size) :
     (bytesBits B)[i]! = (B[i / 8]!.toNat >>> (i % 8)) % 2 := by
   rw [bytesBits, getElem!_map_range _ hi]
 
-/-- Two arrays of naturals of the same size that agree under `getElem!` below it are equal. -/
-theorem getElem!_eq_of_ext {a b : Array ℕ} (hs : a.size = b.size)
-    (h : ∀ i < a.size, a[i]! = b[i]!) : a = b := by
-  apply Array.ext hs
-  intro i h1 h2
-  have := h i h1
-  rwa [getElem!_pos a i h1, getElem!_pos b i h2] at this
-
 /-- The eight bits of byte `j` are `byteBits` of that byte. -/
 theorem extract_bytesBits_byte (B : Array UInt8) {j : ℕ} (hj : j < B.size) :
     (bytesBits B).extract (8 * j) (8 * j + 8) = byteBits B[j]!.toNat := by
@@ -267,18 +259,6 @@ theorem bitwiseMixColumns_eq (w : Wires) (nst : ℕ) :
   generalize i % 8 = k
   rcases k with _ | _ | _ | _ | _ | k <;> rfl
 
-/-- XOR with the same number twice cancels. -/
-theorem xor_xor_cancel_left (x y : ℕ) : x ^^^ (x ^^^ y) = y := by
-  rw [← Nat.xor_assoc, Nat.xor_self, Nat.zero_xor]
-
-/-- A fold of XORs from `a` is `a` XOR the fold from `0`. -/
-theorem foldl_xor_init (f : ℕ → ℕ) (l : List ℕ) (a : ℕ) :
-    l.foldl (fun x y => x ^^^ f y) a = a ^^^ l.foldl (fun x y => x ^^^ f y) 0 := by
-  induction l generalizing a with
-  | nil => simp
-  | cons t l ih => rw [List.foldl_cons, List.foldl_cons, ih, ih (0 ^^^ f t), Nat.zero_xor,
-      Nat.xor_assoc]
-
 /-- `xtList k` lists bit positions below 8. -/
 theorem lt_of_mem_xtList {k t : ℕ} (hk : k < 8) (ht : t ∈ xtList k) : t < 8 := by
   interval_cases k <;> simp [xtList] at ht <;> omega
@@ -320,7 +300,7 @@ theorem val_bitwiseMixColumns {a : Wires} {A : Array UInt8} (ha : a.val = bytesB
   all_goals
     simp only [Nat.zero_add, Nat.reduceAdd, Nat.reduceMod, Nat.add_zero, Nat.zero_xor]
     ac_nf
-    simp only [xor_xor_cancel_left, Nat.xor_self, Nat.xor_zero]
+    simp only [nat_xor_xor_cancel_left, Nat.xor_self, Nat.xor_zero]
 
 /-! ## One round pair's constraints -/
 
@@ -354,14 +334,14 @@ theorem bc_extract {p : ParamSet} {v : Array ℕ} {B : Array UInt8} (hv : v = by
 theorem elem_bcb_xor {p : ParamSet} (hp : p ∈ allParamSets) (a b : UInt8) :
     p.field.elem (p.byteCombineBits (a ^^^ b).toNat) =
       p.field.elem (p.byteCombineBits a.toNat) + p.field.elem (p.byteCombineBits b.toNat) := by
-  rw [elem_byteCombineBits hp (toNat_lt_256 _), elem_byteCombineBits hp (toNat_lt_256 _),
-    elem_byteCombineBits hp (toNat_lt_256 _), UInt8.toNat_xor, field8.elem_xor, map_add]
+  rw [elem_byteCombineBits hp (uint8_toNat_lt_256 _), elem_byteCombineBits hp (uint8_toNat_lt_256 _),
+    elem_byteCombineBits hp (uint8_toNat_lt_256 _), UInt8.toNat_xor, field8.elem_xor, map_add]
 
 /-- The byte embedding maps `xtime` to multiplication by the image of `2`. -/
 theorem elem_bcb_xtime {p : ParamSet} (hp : p ∈ allParamSets) (a : UInt8) :
     p.field.elem (p.byteCombineBits (xtime a).toNat) =
       p.field.elem (p.byteCombineBits a.toNat) * p.field.elem (p.byteCombineBits 2) := by
-  rw [elem_byteCombineBits hp (toNat_lt_256 _), elem_byteCombineBits hp (toNat_lt_256 _),
+  rw [elem_byteCombineBits hp (uint8_toNat_lt_256 _), elem_byteCombineBits hp (uint8_toNat_lt_256 _),
     elem_byteCombineBits hp (by decide), elem_xtime, map_mul]
 
 /-- The prover's power `pw[1]` is the image of the byte `2`. -/
@@ -993,42 +973,6 @@ theorem recordedStates_eq (s : Shape) (sched : Array UInt8) (block : ByteArray) 
   rfl
 
 
-/-- The concatenation `f 0 ++ f 1 ++ … ++ f (n - 1)`. -/
-def concatBlocks (f : ℕ → Array UInt8) : ℕ → Array UInt8
-  | 0 => #[]
-  | n + 1 => concatBlocks f n ++ f n
-
-/-- The size of `concatBlocks` of blocks of size `b`. -/
-theorem size_concatBlocks {f : ℕ → Array UInt8} {b : ℕ} (h : ∀ q, (f q).size = b) (n : ℕ) :
-    (concatBlocks f n).size = b * n := by
-  induction n with
-  | zero => rfl
-  | succ n ih => simp [concatBlocks, ih, h, Nat.mul_succ]
-
-/-- Byte `i` of block `q` of `concatBlocks`. -/
-theorem getElem!_concatBlocks {f : ℕ → Array UInt8} {b : ℕ} (h : ∀ q, (f q).size = b) {n q i : ℕ}
-    (hq : q < n) (hi : i < b) : (concatBlocks f n)[b * q + i]! = (f q)[i]! := by
-  induction n with
-  | zero => omega
-  | succ n ih =>
-    simp only [concatBlocks, getElem!_def]
-    rcases Nat.lt_succ_iff_lt_or_eq.1 hq with hq | rfl
-    · rw [Array.getElem?_append_left (by rw [size_concatBlocks h]; nlinarith)]
-      have := ih hq
-      simpa only [getElem!_def] using this
-    · rw [Array.getElem?_append_right (by rw [size_concatBlocks h]; exact Nat.le_add_right _ _),
-        size_concatBlocks h, Nat.add_sub_cancel_left]
-
-/-- Block `q` of `concatBlocks`, extracted. -/
-theorem extract_concatBlocks {f : ℕ → Array UInt8} {b : ℕ} (h : ∀ q, (f q).size = b) {n q : ℕ}
-    (hq : q < n) : (concatBlocks f n).extract (b * q) (b * q + b) = f q := by
-  have hle : b * q + b ≤ b * n := by
-    rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left _ hq
-  apply Array.ext (by simp [size_concatBlocks h, h]; omega)
-  intro i h1 h2
-  rw [h] at h2
-  rw [Array.getElem_extract, ← getElem!_pos, ← getElem!_pos (f q) i, getElem!_concatBlocks h hq h2]
-
 /-- The fold of `recordStep` over the first `m` rounds gives the state after them and the recorded
 states before them. -/
 theorem recordStep_foldl (s : Shape) (sched X : Array UInt8) (m : ℕ) :
@@ -1093,15 +1037,6 @@ theorem expandKey_eq (s : Shape) (key : ByteArray) :
   rfl
 
 
-/-- Pushing a byte leaves the earlier bytes unchanged. -/
-theorem getElem!_push_lt {A : Array UInt8} (a : UInt8) {x : ℕ} (h : x < A.size) :
-    (A.push a)[x]! = A[x]! := by
-  rw [getElem!_pos _ x (by simp; omega), Array.getElem_push_lt h, ← getElem!_pos]
-
-/-- The pushed byte is at the old size. -/
-theorem getElem!_push_size (A : Array UInt8) (a : UInt8) : (A.push a)[A.size]! = a := by
-  rw [getElem!_pos _ A.size (by simp), Array.getElem_push_eq]
-
 /-- The round constant `x^n` of the key schedule, as a byte. -/
 def rconByte (n : ℕ) : UInt8 := (List.range n).foldl (fun r _ => xtime r) 1
 
@@ -1115,12 +1050,6 @@ theorem keyWordU_congr (s : Shape) {A B : Array UInt8} (r : UInt8) {i : ℕ} (hi
   unfold keyWordU
   rw [h _ (by omega), h (4 * (i - 1) + 1) (by omega), h (4 * (i - 1) + 2) (by omega),
     h (4 * (i - 1) + 3) (by omega)]
-
-/-- `i / n` is `(i - 1) / n`, plus one when `n` divides `i`. -/
-theorem div_eq_pred_div {n i : ℕ} (_hn : 0 < n) (hi : 1 ≤ i) :
-    i / n = (i - 1) / n + if n ∣ i then 1 else 0 := by
-  conv_lhs => rw [show i = (i - 1) + 1 by omega]
-  rw [Nat.succ_div, show i - 1 + 1 = i by omega]
 
 /-- The key schedule's array: its size, the key, and the recurrence of every later word. -/
 theorem expandKey_spec_aux (s : Shape) (hk : 1 ≤ s.nk) (key : ByteArray) (m : ℕ) :

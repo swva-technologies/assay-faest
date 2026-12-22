@@ -8,6 +8,7 @@ module
 
 public import FAEST.Prover
 public import FAEST.FieldAlgebra
+public import Assay.BinaryField.Words
 
 /-!
 # The prover's polynomials
@@ -152,9 +153,6 @@ theorem Poly.toPolynomial_replicate (F : BinaryField) (n : ℕ) :
   simp only [Array.getD_eq_getD_getElem?, Array.getElem?_replicate]
   split_ifs <;> simp [BinaryField.elem_zero]
 
-/-- `pure` in `Id` is the value. -/
-theorem id_pure_eq {α : Type} (x : α) : (pure x : Id α) = x := rfl
-
 /-- **`Poly.mul` is multiplication of polynomials.** -/
 theorem Poly.toPolynomial_mul {F : BinaryField} (hF : F.WellFormed) (a b : Poly) :
     Poly.toPolynomial F (Poly.mul F a b) = Poly.toPolynomial F a * Poly.toPolynomial F b := by
@@ -265,11 +263,6 @@ theorem top_conjugates (ctx : ProverCtx) (w : Wires) (j : ℕ) {i : ℕ} (hi : i
   rw [getElem!_pos _ i hs, Array.getElem_map, Array.getElem_range]
   exact Poly.top_pair _ _ _
 
-
-/-- Entry `k` of `(range n).map f` is `f k`. -/
-theorem getElem!_map_range {α : Type} [Inhabited α] (f : ℕ → α) {n k : ℕ} (hk : k < n) :
-    ((Array.range n).map f)[k]! = f k := by
-  rw [getElem!_pos _ k (by simpa using hk), Array.getElem_map, Array.getElem_range]
 
 /-- A constant has degree zero and top value itself. -/
 theorem Poly.top_const (F : BinaryField) (c : ℕ) : Poly.Top F 0 #[c] c := by

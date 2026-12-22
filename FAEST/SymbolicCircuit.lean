@@ -28,48 +28,6 @@ namespace FAEST
 open Assay Assay.BinaryField Polynomial
 open Assay.Vole (checkPoly line)
 
-/-- An entry of a mapped array, in range or not. -/
-theorem getElem!_map_eq {α β : Type} [Inhabited β] (a : Array α) (f : α → β) (i : ℕ) :
-    (a.map f)[i]! = if h : i < a.size then f a[i] else default := by
-  split_ifs with h
-  · rw [getElem!_pos _ i (by simpa using h), Array.getElem_map]
-  · rw [getElem!_neg _ i (by simpa using h)]
-
-/-- An entry of `(range n).map f`, in range or not. -/
-theorem getElem!_map_range_eq {β : Type} [Inhabited β] (f : ℕ → β) (n i : ℕ) :
-    ((Array.range n).map f)[i]! = if i < n then f i else default := by
-  rw [getElem!_map_eq]; simp
-
-/-- An entry of an extract, in range or not. -/
-theorem getElem!_extract_eq {α : Type} [Inhabited α] (a : Array α) (b e i : ℕ) :
-    (a.extract b e)[i]! = if b + i < e then a[b + i]! else default := by
-  by_cases h1 : i < (a.extract b e).size
-  · rw [getElem!_pos _ i h1, Array.getElem_extract]
-    simp only [Array.size_extract] at h1
-    rw [getElem!_pos _ _ (by omega)]; simp only [show b + i < e by omega, ite_true]
-  · rw [getElem!_neg _ i h1]
-    simp only [Array.size_extract, not_lt] at h1
-    split_ifs with h2
-    · rw [getElem!_neg _ _ (by omega)]
-    · rfl
-
-/-- `getD` with default `0` is `getElem!`. -/
-theorem getD_zero_eq (a : Array ℕ) (i : ℕ) : a.getD i 0 = a[i]! := by
-  by_cases h : i < a.size
-  · rw [getElem!_pos a i h]; simp [Array.getD, h]
-  · rw [getElem!_neg a i h]; simp [Array.getD, h]
-
-/-- An entry of an append, in range or not. -/
-theorem getElem!_append_eq {α : Type} [Inhabited α] (a b : Array α) (i : ℕ) :
-    (a ++ b)[i]! = if i < a.size then a[i]! else b[i - a.size]! := by
-  split_ifs with h
-  · rw [getElem!_pos (a ++ b) i (by simp; omega), Array.getElem_append_left h,
-      getElem!_pos a i h]
-  · by_cases h2 : i - a.size < b.size
-    · rw [getElem!_pos (a ++ b) i (by simp; omega), Array.getElem_append_right (by omega),
-        getElem!_pos b _ h2]
-    · rw [getElem!_neg (a ++ b) i (by simp; omega), getElem!_neg b _ h2]
-
 section Forms
 
 variable {F : BinaryField} {σ : Type}
@@ -175,10 +133,6 @@ theorem GRel.const (c : AdjoinRoot F.modulus) :
 /-- `GRel` holds at a variable, with its tag and value. -/
 theorem GRel.var (i : σ) : GRel F T V (T i) (V i) (MvPolynomial.X i) :=
   ⟨by simp [MvPolynomial.totalDegree_X], Vole.checkPoly_X i T V⟩
-
-/-- The XOR of two bits is a bit. -/
-theorem bit_xor_le {a b : ℕ} (ha : a ≤ 1) (hb : b ≤ 1) : a ^^^ b ≤ 1 := by
-  interval_cases a <;> interval_cases b <;> decide
 
 /-- `LRel` is closed under XOR, as addition of forms. -/
 theorem LRel.add {t v t' v' : ℕ} {ℓ ℓ' : MvPolynomial σ (AdjoinRoot F.modulus)}
@@ -293,16 +247,6 @@ theorem WRel.ofBytes (b : ByteArray) :
 
 end Linear
 
-
-/-- Loops over `[m:n]` in `Id` keep a relation between their states when their bodies do. -/
-theorem forIn_range_from_rel {α β : Type} (R : α → β → Prop) (m n : ℕ) (a : α) (b : β)
-    (f : ℕ → α → Id (ForInStep α)) (g : ℕ → β → Id (ForInStep β)) (hab : R a b)
-    (hfg : ∀ i, m ≤ i → i < n → ∀ x y, R x y → ForInStep.Rel R (f i x).run (g i y).run) :
-    R (forIn [m:n] a f).run (forIn [m:n] b g).run := by
-  -- A range is the list `range' m (n - m)`.
-  simp only [Std.Legacy.Range.forIn_eq_forIn_range']
-  exact forIn_list_rel R _ a b f g hab fun i hi x y hxy =>
-    hfg i (by simp [List.mem_range'] at hi; omega) (by simp [List.mem_range'] at hi; omega) x y hxy
 
 section Circuit
 
