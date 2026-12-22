@@ -179,6 +179,15 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   reading in the field is injective), so Assay's `catchesNonzero_polyHash_of_injective` gives the
   spec's Lemma 4.6 share, about `(ℓ' - 1)^5 · 2^-(4λ+64) + 2^-4λ`
   (`catchesNonzero_voleHashChallenge_points`).
+* `ZkHashModel.lean`: the ZK hash's `update` is a Horner step at `s` and at the 64-bit `t` on
+  each of the seven coefficients, so after the vectors `v_0, …, v_{n-1}` from `zkHashInit`,
+  `finalize x1` has coefficient `d` equal to `Σ_j (r₀ s^(n-1-j) + r₁ t^(n-1-j)) · v_j[d] + x1[d]`:
+  Assay's `twoPointBatch` under the key `(r₀, r₁, s, t)` (`elem_finalize_updateAll`). A
+  degree-two constraint is the vector with its coefficients at degrees five and six
+  (`raiseAndUpdate_eq`). The key is read from `chall_2` as the VOLE hash's last points, so it
+  determines the challenge (`zkKey_injective`, from `restPoints_injective`), and Assay's
+  `batchesNonzero_twoPointBatch` gives the share of challenges that cancel a nonzero vector,
+  about `n · 2^-λ` (`batchesNonzero_zkBatch`).
 
 ## Verification
 
