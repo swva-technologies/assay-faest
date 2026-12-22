@@ -208,8 +208,21 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   any constraints of degree at most seven and any injective key map, and `responseError_faest`
   gives the round errors: `|X|³ n₀ / 2^(8λ+64)` (about `|X|³ · 2^-4λ`, the spec's
   Lemma 10.26 with `ε_v`), `2^-λ + n (n - 1) / 2^(λ+64)` (both of the ZK hash's points
-  counted, `batchesNonzero_zkBatch_exceptions`; the spec's ZK-hash term), `7 / |X|`. The constraints are FAEST's through `constraintPolys` (below). Still to
-  do: the composition with `prEvent_bindingBreak_le` and the byte-level signatures.
+  counted, `batchesNonzero_zkBatch_exceptions`; the spec's ZK-hash term), `7 / |X|`. The constraints are FAEST's through `constraintPolys` (below), and the
+  byte-level verifier's transcripts are the protocol's (`VerifierTranscript.lean`, below). Still
+  to do: the random-oracle reduction from a byte-level forger, with `prEvent_bindingBreak_le`.
+* `VerifierTranscript.lean`: `verifyWith` is the verifier with its hashes `H0, H1, H4, H8–H11`
+  as functions (`verify` is it with SHAKE, by `rfl`), and `verifyWith_eq_true_iff` lists what it
+  checks: sizes, grinding, a VOLE reconstruction at `chall_3`, and `chall_3` as the hash of the
+  chained transcript. Each value the verifier feeds the ZK hash is QuickSilver's value at degree
+  seven of its constraint (degree-two values times `Δ^5`, `Assay.Vole.checkValue_raise`) on the
+  keys `Q_row + d Δ` (`elem_constraintValues`); the constraints, `signatureConstraints`, are the
+  bit constraints `w_i (w_i + 1)` followed by the circuit's `constraintPolys`, renamed onto the
+  `ℓ + 10` keys (rows, six QuickSilver masks, four hash masks). The recomputed `ṽ` is `q̃ + ũ Δ`
+  read back from its bytes (`elemAt_elemsBytes`, the VOLE hash's outputs being below `2^λ`), so
+  `responseAccepts_of_voleReconstructWith` reads any reconstruction as an accepting transcript of
+  `Assay.Vole.ResponseAccepts`, and `verifyWith_accepts` does so for every accepted signature,
+  at the raw challenge `chall_3` with the key map `rawKey` (`CrtLift.lean`).
 * `CrtLift.lean`: the verifier's key `Δ = W_CRT · Δ'` (`challengeDelta`) is injective on the
   grinding-valid challenges, so FAEST's key map `deltaKey` is an injective `ι` for
   `prEvent_nmaExperiment_faest_le`, on `2^(λ - w_grind)` keys (`card_grindChallenge`). Reducing
@@ -219,6 +232,11 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   theorems, run on every derived table set by `lake exe crt_tables` (deciding it in the kernel
   would need the table derivation in the kernel). It compares residues by position rather than
   by modulus value, so it does not rely on the tree moduli being distinct.
+  For the Fiat–Shamir bound the key map is taken on all `2^λ` raw challenges: `rawKey` is a
+  bijection onto `F_{2^λ}` that equals `deltaKey` on every grinding-valid challenge
+  (`rawKey_eq_deltaKey`, by extending the injective partial map; both sides have `2^λ`
+  elements), so the last round's error is `7 / 2^λ` and grinding costs the forger nothing it
+  could use.
 * The one-way function's circuit (F5.2). `ProverAlgebra.lean` reads the prover's coefficient
   arrays as polynomials in `Δ` (`Poly.toPolynomial`; `Poly.Top F e p v`: degree at most `e`, top
   coefficient the embedded `v`). `SboxAlgebra.lean` evaluates the S-box polynomials on embedded
