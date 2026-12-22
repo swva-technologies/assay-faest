@@ -8,6 +8,7 @@ module
 
 public import FAEST.KeySchedule
 public import FAEST.ConstraintList
+public import Mathlib.Algebra.BigOperators.Fin
 
 /-!
 # The one-way function's constraints are the AES circuit
@@ -379,6 +380,88 @@ theorem owf_of_holds (hp : p ∈ allParamSets) {w : Wires} {D : Array UInt8}
       · rw [hem] at h; exact absurd h (by decide)
     rw [h1, Nat.mul_one] at hy
     exact owf_of_holds_em hp hem hw hD x y hy h
+
+end ParamSet
+
+/-! ## Witnesses of bits -/
+
+/-- Every byte of eight bits, as a sum of powers of two, reads back its bits (checked by the
+kernel). -/
+theorem byte_bit_all : ∀ a : Fin 8 → Fin 2, ∀ i : Fin 8,
+    ((∑ k : Fin 8, (a k : ℕ) * 2 ^ (k : ℕ)) >>> (i : ℕ)) % 2 = a i ∧
+      ∑ k : Fin 8, (a k : ℕ) * 2 ^ (k : ℕ) < 256 := by
+  decide +kernel
+
+/-- The bytes of the bits `b`: byte `j` holds bits `8 j, …, 8 j + 7`, least significant first. -/
+def packBits (n : ℕ) (b : ℕ → ℕ) : Array UInt8 :=
+  (Array.range n).map fun j => (∑ k : Fin 8, b (8 * j + k) * 2 ^ (k : ℕ)).toUInt8
+
+theorem bytesBits_packBits {n : ℕ} {b : ℕ → ℕ} (hb : ∀ i, b i ≤ 1) :
+    bytesBits (packBits n b) = (Array.range (8 * n)).map b := by
+  -- Bit `i` of byte `i / 8` is `b i`.
+  apply getElem!_eq_of_ext (by simp [size_bytesBits, packBits])
+  intro i hi
+  have hi : i < 8 * n := by simpa [size_bytesBits, packBits] using hi
+  rw [getElem!_bytesBits_eq, getElem!_map_range _ hi, packBits, getElem!_map_range _ (by omega)]
+  have h := byte_bit_all (fun k => ⟨b (8 * (i / 8) + k), by have := hb (8 * (i / 8) + k); omega⟩)
+    ⟨i % 8, by omega⟩
+  simp only at h
+  have h3 : ∀ m < 256, m.toUInt8.toNat = m := fun m hm => by simp; omega
+  rw [h3 _ h.2, h.1, show 8 * (i / 8) + i % 8 = i by omega]
+
+namespace ParamSet
+
+variable {p : ParamSet}
+
+/-- Bit `i` of a witness of field elements: `0` for zero, `1` otherwise. -/
+noncomputable def bitOf (w : Fin p.ell → AdjoinRoot p.field.modulus) (i : ℕ) : ℕ :=
+  if h : i < p.ell then (if w ⟨i, h⟩ = 0 then 0 else 1) else 0
+
+/-- The witness's bytes: its `ℓ` bits, eight to a byte. -/
+noncomputable def witnessBytes (w : Fin p.ell → AdjoinRoot p.field.modulus) : Array UInt8 :=
+  packBits (p.ell / 8) (bitOf w)
+
+/-- The key a witness holds: its first `λ / 8` bytes. -/
+noncomputable def witnessKey (w : Fin p.ell → AdjoinRoot p.field.modulus) : ByteArray :=
+  ⟨(witnessBytes w).extract 0 (p.lambda / 8)⟩
+
+variable [Fact (Irreducible p.field.modulus)]
+
+/-- **Soundness of the one-way function's constraints**: a binary witness at which every
+constraint polynomial vanishes holds a key that the one-way function maps from the input to
+the output. -/
+theorem owf_witnessKey (hp : p ∈ allParamSets) (x y : ByteArray) (hx : x.size = 4 * p.nst)
+    (hy : y.size = 4 * p.nst * p.beta) (w : Fin p.ell → AdjoinRoot p.field.modulus)
+    (hbin : ∀ i, w i = 0 ∨ w i = 1)
+    (h : ∀ j, MvPolynomial.eval w (p.constraintPolys x y j) = 0) :
+    owf p (p.witnessKey w) x = y := by
+  -- The bits as wires with zero tags; their constraints hold, and soundness on bytes applies.
+  obtain ⟨-, hlke, hlenc, hell, -⟩ := owfShape p hp
+  have h8 : 8 * (p.ell / 8) = p.ell := by
+    have : p.beta * p.lenc = 8 * (p.beta * (4 * p.nst * (p.rounds / 2 - 1))) := by rw [hlenc]; ring
+    omega
+  have hbit : ∀ i, bitOf w i ≤ 1 := fun i => by unfold bitOf; split_ifs <;> omega
+  set wv : Wires := ⟨bytesBits (witnessBytes w), Array.replicate p.ell 0⟩
+  have hval : wv.val = (Array.range p.ell).map (bitOf w) := by
+    show bytesBits (packBits (p.ell / 8) (bitOf w)) = _
+    rw [bytesBits_packBits hbit, h8]
+  have hv : wv.val.size = p.ell := by rw [hval]; simp
+  have ht : wv.tag.size = p.ell := by simp [wv]
+  have hb : ∀ i : ℕ, wv.val[i]! ≤ 1 := fun i => by
+    rw [hval]
+    by_cases hi : i < p.ell
+    · rw [getElem!_map_range _ hi]; exact hbit i
+    · rw [getElem!_neg _ i (by simpa using hi)]; exact Nat.zero_le 1
+  have hw : (fun i : Fin p.ell => p.field.elem wv.val[i.1]!) = w := by
+    funext i
+    rw [hval, getElem!_map_range _ i.2]
+    unfold bitOf
+    simp only [i.2, dite_true]
+    rcases hbin i with h0 | h1
+    · rw [ite_pos_eq h0, BinaryField.elem_zero, ← h0]
+    · rw [ite_neg_eq (by rw [h1]; exact one_ne_zero), BinaryField.elem_one, ← h1]
+  have hholds := (owfConstraints_holds_iff_eval hp hv ht hb x y).2 (by rw [hw]; exact h)
+  exact owf_of_holds hp rfl (by simp [witnessBytes, packBits, h8]) x y hx hy hholds
 
 end ParamSet
 
