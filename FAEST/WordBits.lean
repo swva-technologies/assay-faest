@@ -21,7 +21,8 @@ compute.
 
 ## Main results
 
-* `FAEST.parity_xor` — `parity` is XOR-linear.
+* `FAEST.parity_xor`, `FAEST.parity_and_two_pow` — `parity` is XOR-linear, and reads bit `j`
+  of a word masked to that bit.
 * `FAEST.testBit_matMulTbl`, `FAEST.matMulTbl_xor` — bit `j` of `matMulTbl` is the parity of
   table row `j` on the input; it is XOR-linear.
 * `FAEST.mem_bits` — `bits x` lists exactly the set bits of `x`.
@@ -119,6 +120,50 @@ theorem parity_xor (a b : ℕ) : parity (a ^^^ b) = (parity a ^^ parity b) := by
 /-- The parity of `0`. -/
 theorem parity_zero : parity 0 = false := by
   rw [parity_eq_wordsXor 0 0 (by decide)]; decide
+
+/-- The parity of each one-bit word is odd. -/
+theorem parity64_two_pow : ∀ r : Fin 64, parity64 ((2 ^ r.val : ℕ).toUInt64) = true := by decide
+
+/-- The words of `2^j` below the one that holds its bit are zero. -/
+theorem wordsXor_two_pow_low (j : ℕ) : ∀ K ≤ j / 64, wordsXor (2 ^ j) K = 0
+  | 0, _ => rfl
+  | K + 1, hK => by
+    simp only [wordsXor, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    rw [show (List.range K).foldl _ 0 = wordsXor (2 ^ j) K from rfl,
+      wordsXor_two_pow_low j K (by omega)]
+    have : (2 ^ j >>> (64 * K)) % 2 ^ 64 = 0 := by
+      rw [Nat.shiftRight_eq_div_pow, Nat.pow_div (by omega) (by omega),
+        show j - 64 * K = 64 + (j - 64 * K - 64) by omega, pow_add, Nat.mul_mod_right]
+    rw [this]; rfl
+
+/-- A single set bit has odd parity. -/
+theorem parity_two_pow (j : ℕ) : parity (2 ^ j) = true := by
+  -- Only the word `j / 64` is nonzero, and it is `2^(j % 64)`.
+  have hx : 2 ^ j < 2 ^ (64 * (j / 64 + 1)) := Nat.pow_lt_pow_right (by omega) (by omega)
+  rw [parity_eq_wordsXor _ _ hx]
+  simp only [wordsXor, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+  rw [show (List.range (j / 64)).foldl _ 0 = wordsXor (2 ^ j) (j / 64) from rfl,
+    wordsXor_two_pow_low j _ le_rfl]
+  have : (2 ^ j >>> (64 * (j / 64))) % 2 ^ 64 = 2 ^ (j % 64) := by
+    rw [Nat.shiftRight_eq_div_pow, Nat.pow_div (by omega) (by omega),
+      show j - 64 * (j / 64) = j % 64 by omega]
+    exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by omega) (Nat.mod_lt _ (by omega)))
+  rw [this]
+  simpa using parity64_two_pow ⟨j % 64, Nat.mod_lt _ (by omega)⟩
+
+/-- The parity of `x` masked to bit `j` is bit `j` of `x`. -/
+theorem parity_and_two_pow (x j : ℕ) : parity (x &&& 2 ^ j) = x.testBit j := by
+  have h : x &&& 2 ^ j = if x.testBit j then 2 ^ j else 0 := by
+    apply Nat.eq_of_testBit_eq
+    intro i
+    rw [Nat.testBit_and, Nat.testBit_two_pow]
+    by_cases hij : j = i
+    · subst hij; cases x.testBit j <;> simp
+    · cases x.testBit j <;> simp [hij]
+  rw [h]
+  cases x.testBit j
+  · exact parity_zero
+  · exact parity_two_pow j
 
 /-- Bit `j` of `matMulTbl`: the parity of row `j` of the table on `src`, for `j < cols`. -/
 theorem testBit_matMulTbl (table : Array ℕ) (src cols j : ℕ) :

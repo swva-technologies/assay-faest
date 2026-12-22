@@ -77,6 +77,7 @@ FAEST/
   SymbolicCircuit.lean   Each constraint is checkPoly of constraintPolys, of degree 2 or 7 (proofs)
   KeySchedule.lean       The key schedule's constraints hold iff the witness holds the AES schedule (proofs)
   OwfConstraints.lean    The constraints are the AES circuit: soundness on binary witnesses, completeness (proofs)
+  CrtLift.lean           Reducing modulo the tree moduli inverts W_CRT: Δ is injective on grinding-valid challenges (proofs)
   Witness.lean           The extended witness
   Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ
   Sign.lean              Signing (executable): challenges, grinding, encoding

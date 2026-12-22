@@ -36,6 +36,7 @@ public import FAEST.OwfCircuit
 public import FAEST.SymbolicCircuit
 public import FAEST.KeySchedule
 public import FAEST.OwfConstraints
+public import FAEST.CrtLift
 public import FAEST.KatScheme
 
 /-!

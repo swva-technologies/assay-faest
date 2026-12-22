@@ -349,5 +349,14 @@ example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParam
     Assay.Vole.Satisfies (K := AdjoinRoot p.field.modulus) (p.constraintPolys x (owf p key x))
       (p.extendedBits key x) :=
   ParamSet.satisfies_extendedBits hp hkey hx hacc
+-- The CRT lift makes the key map injective on the grinding-valid challenges.
+example {p : ParamSet} (hp : p ∈ allParamSets) {t : Crt.Tables} (htab : p.tables = some t)
+    (ht : t.crtLiftHolds = true) : Function.Injective (p.deltaKey t) :=
+  deltaKey_injective hp htab ht
+
+-- There are 2^(λ - w_grind) grinding-valid challenges.
+example {p : ParamSet} (hp : p ∈ allParamSets) :
+    Fintype.card p.GrindChallenge = 2 ^ (p.lambda - p.wGrind) :=
+  card_grindChallenge hp
 
 end FAEST
