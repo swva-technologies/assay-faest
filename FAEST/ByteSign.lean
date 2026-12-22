@@ -81,9 +81,9 @@ def ParamSet.grindBy (bavc : Bavc) (pre3 : ByteArray) :
   | 0, _ => pure none
   | fuel + 1, ctr => do
     let chall3 ← byteQ (.inr (.chall3, pre3 ++ u32le ctr))
-    match p.grindOk chall3.1, p.bavcOpen bavc (p.decodeChallenge chall3.1) with
-    | true, some decom => pure (some (decom, chall3.1, ctr))
-    | _, _ => ParamSet.grindBy bavc pre3 fuel (ctr + 1)
+    match p.grindOpen bavc chall3.1 with
+    | some decom => pure (some (decom, chall3.1, ctr))
+    | none => ParamSet.grindBy bavc pre3 fuel (ctr + 1)
 
 /-- The batch vector commitment with the hashes asked through `byteQ`: `uhash = H0(iv)` (none for
 FAEST-EM), `H1` of each small tree's commitments, and `h = H1` of their concatenation. -/
@@ -285,10 +285,9 @@ theorem simulateQ_answerImpl_grindBy (f : (q : _) → p.cmaSpec.Range q) (bavc :
   | fuel + 1, ctr => by
     simp only [ParamSet.grindBy, ParamSet.grindWith, simulateQ_bind,
       simulateQ_answerImpl_cmaQuery, pure_bind]
-    change simulateQ (p.answerImpl f) (match p.grindOk (p.hashOfAnswers f 11 (pre3 ++ u32le ctr)),
-      p.bavcOpen bavc (p.decodeChallenge (p.hashOfAnswers f 11 (pre3 ++ u32le ctr))) with
-      | true, some decom => pure (some (decom, p.hashOfAnswers f 11 (pre3 ++ u32le ctr), ctr))
-      | _, _ => p.grindBy p.cmaQuery bavc pre3 fuel (ctr + 1)) = _
+    change simulateQ (p.answerImpl f) (match p.grindOpen bavc (p.hashOfAnswers f 11 (pre3 ++ u32le ctr)) with
+      | some decom => pure (some (decom, p.hashOfAnswers f 11 (pre3 ++ u32le ctr), ctr))
+      | none => p.grindBy p.cmaQuery bavc pre3 fuel (ctr + 1)) = _
     split <;> simp_all [simulateQ_answerImpl_grindBy f bavc pre3 fuel (ctr + 1)]
 
 /-- `H1` queries over a list, against fixed answers. -/

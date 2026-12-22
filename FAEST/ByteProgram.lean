@@ -8,6 +8,7 @@ module
 
 public import FAEST.ByteSalt
 public import Assay.RandomOracle.SignerHop
+public import Assay.RandomOracle.Sampling
 public import Assay.BinaryField.Bytes
 
 /-!
@@ -184,47 +185,6 @@ theorem ParamSet.challEntries_of_mem_support_commitBy (sk msg : ByteArray)
 
 open MeasureTheory
 
-/-- A uniform bound on the continuations over the support of a common prefix bounds the total
-variation after it. -/
-theorem measureETVDist_bind_le_of_mem_support {α β : Type} [MeasurableSpace β] (oa : ProbComp α)
-    (f g : α → ProbComp β) {δ : ENNReal}
-    (h : ∀ a ∈ support oa, measureETVDist (f a) (g a) ≤ δ) :
-    measureETVDist (oa >>= f) (oa >>= g) ≤ δ :=
-  calc measureETVDist (oa >>= f) (oa >>= g)
-      ≤ ∑' x, Pr{let y ← oa}[y = x] * measureETVDist (f x) (g x) :=
-        OracleComp.measureETVDist_bind_left_le_tsum oa f g
-    _ ≤ ∑' x, Pr{let y ← oa}[y = x] * δ := by
-        refine tsum_le_tsum fun x => ?_
-        by_cases hx : x ∈ support oa
-        · exact mul_le_mul' le_rfl (h x hx)
-        · rw [prEvent_eq_zero_of_not_mem_support _ hx]
-          simp
-    _ = δ := by rw [ENNReal.tsum_mul_right, tsum_prEvent_eq_one, one_mul]
-
-open Classical in
-/-- The total variation after a common prefix is at most the probability of an event of the
-prefix plus a bound on the continuations off that event. -/
-theorem measureETVDist_bind_le_prEvent_add {α β : Type} [MeasurableSpace β] (oa : ProbComp α)
-    (f g : α → ProbComp β) (E : α → Prop) {δ : ENNReal}
-    (h : ∀ a ∈ support oa, ¬ E a → measureETVDist (f a) (g a) ≤ δ) :
-    measureETVDist (oa >>= f) (oa >>= g) ≤ Pr{let a ← oa}[E a] + δ :=
-  calc measureETVDist (oa >>= f) (oa >>= g)
-      ≤ ∑' x, Pr{let y ← oa}[y = x] * measureETVDist (f x) (g x) :=
-        OracleComp.measureETVDist_bind_left_le_tsum oa f g
-    _ ≤ ∑' x, ((if E x then Pr{let y ← oa}[y = x] else 0) + Pr{let y ← oa}[y = x] * δ) := by
-        refine tsum_le_tsum fun x => ?_
-        by_cases hx : x ∈ support oa
-        · by_cases hE : E x
-          · simp only [hE, ↓reduceIte]
-            exact (mul_le_of_le_one_right' (measureETVDist_le_one _ _)).trans le_self_add
-          · simp only [hE, ↓reduceIte, zero_add]
-            exact mul_le_mul' le_rfl (h x hx hE)
-        · rw [prEvent_eq_zero_of_not_mem_support _ hx]
-          simp
-    _ = Pr{let a ← oa}[E a] + δ := by
-        rw [tsum_add, ENNReal.tsum_mul_right, tsum_prEvent_eq_one, one_mul,
-          prEvent_eq_tsum_ite]
-
 /-- The keys under `tag` that the cache holds, read through `proj`. -/
 def cachedUnder (s : p.byteSpec.QueryCache) (tag : HashTag) (proj : ByteArray → ByteArray) :
     Set ByteArray :=
@@ -241,62 +201,6 @@ theorem encard_cachedUnder_le (s : p.byteSpec.QueryCache) (tag : HashTag)
     obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 hx
     exact ⟨⟨.inr (tag, x), u⟩, hu, rfl⟩
   exact (Set.encard_le_encard hsub).trans (Set.encard_image_le _ _)
-
-/-- A uniform value, read injectively as a byte string, lies in a set of byte strings with
-probability at most the set's size over the number of values. -/
-theorem prEvent_uniform_mem_le {V : Type} [Fintype V] [SampleableType V] (f : V → ByteArray)
-    (hf : Function.Injective f) (B : Set ByteArray) :
-    Pr{let v ← ($ᵗ V)}[f v ∈ B] ≤ (B.encard : ENNReal) / Fintype.card V := by
-  let : MeasurableSpace V := ⊤
-  rw [prEvent_eq_evalDist_of_discrete]
-  have hpre : ({x | f x ∈ B} : Set V).encard ≤ B.encard := by
-    rw [← hf.encard_image]
-    exact Set.encard_le_encard (Set.image_subset_iff.2 fun x hx => hx)
-  cases hn : B.encard using ENat.recTopCoe with
-  | top =>
-    simp only [ENat.toENNReal_top]
-    rw [ENNReal.top_div_of_ne_top (ENNReal.natCast_ne_top _)]
-    exact le_top
-  | coe n =>
-    refine (SampleableType.evalDist_uniformSample_le_of_encard_le _ n (hpre.trans hn.le)).trans ?_
-    simp
-
-/-- The last `n` bytes of a uniform byte string of length `m + n` lie in a set `B` with probability
-at most `|B| / 2^(8n)`. -/
-theorem prEvent_uniform_suffix_mem_le (m n : ℕ) [SampleableType {b : ByteArray // b.size = m + n}]
-    (B : Set ByteArray) :
-    Pr{let v ← ($ᵗ {b : ByteArray // b.size = m + n})}[v.1.extract m (m + n) ∈ B] ≤
-      (B.encard : ENNReal) / 2 ^ (8 * n) := by
-  let : MeasurableSpace {b : ByteArray // b.size = m + n} := ⊤
-  rw [prEvent_eq_evalDist_of_discrete]
-  set e := Assay.byteStringAppendEquiv m n
-  set T : Set {b : ByteArray // b.size = n} := Subtype.val ⁻¹' B
-  have hT : T.encard ≤ B.encard := by
-    rw [← Subtype.val_injective.encard_image]
-    exact Set.encard_le_encard (Set.image_subset_iff.2 fun x hx => hx)
-  have hS : ({v | v.1.extract m (m + n) ∈ B} : Set {b : ByteArray // b.size = m + n}).encard =
-      ((Set.univ : Set {b : ByteArray // b.size = m}) ×ˢ T).encard := by
-    have hpre : ({v | v.1.extract m (m + n) ∈ B} : Set {b : ByteArray // b.size = m + n}) =
-        e ⁻¹' ((Set.univ : Set {b : ByteArray // b.size = m}) ×ˢ T) := by
-      ext v
-      simp only [Set.mem_preimage, Set.mem_prod, Set.mem_univ, true_and, T]
-      rfl
-    rw [hpre, Set.encard_preimage_of_injective_subset_range e.injective (by simp)]
-  rw [Set.encard_prod, Set.encard_univ, ENat.card_eq_coe_fintype_card, Assay.card_byteString] at hS
-  cases hn : B.encard using ENat.recTopCoe with
-  | top =>
-    simp only [ENat.toENNReal_top]
-    rw [ENNReal.top_div_of_ne_top (by simp)]
-    exact le_top
-  | coe k =>
-    refine (SampleableType.evalDist_uniformSample_le_of_encard_le _ (2 ^ (8 * m) * k)
-      (hS.le.trans ?_)).trans ?_
-    · rw [Nat.cast_mul]
-      gcongr
-      exact hT.trans hn.le
-    · rw [Assay.card_byteString, mul_add, pow_add]
-      push_cast
-      rw [ENNReal.mul_div_mul_left _ _ (by simp) (by simp)]
 
 /-- A grinding counter as four bytes. -/
 theorem size_u32le (j : ℕ) : (u32le j).size = 4 := Assay.size_toLE _ _
@@ -511,28 +415,6 @@ theorem ParamSet.measureETVDist_challengePhase_le (P1 : ByteArray) (P2 : p.Chall
     exact (Assay.Kat.Bytes.extract_append_of_le _ _ hsize).trans (hpre3 c1 c2)
   · exact le_rfl
 
-/-- The last `n` bytes of `A ++ b`, for `b` of length `n`, are `b`. -/
-theorem extract_suffix (A b : ByteArray) {n : ℕ} (hb : b.size = n) :
-    (A ++ b).extract ((A ++ b).size - n) (A ++ b).size = b := by
-  have : (A ++ b).size - n = A.size := by
-    rw [ByteArray.size_append, hb]
-    omega
-  rw [this]
-  exact Assay.Kat.Bytes.extract_append_size_size A b
-
-/-- An event after a step implies an event of the step's input: its probability is at most the
-input event's. -/
-theorem prEvent_bind_le_prEvent_of_support {α β : Type} (mx : ProbComp α) (f : α → ProbComp β)
-    (q : β → Prop) (r : α → Prop) (h : ∀ a, ∀ b ∈ support (f a), q b → r a) :
-    Pr{let y ← mx >>= f}[q y] ≤ Pr{let a ← mx}[r a] := by
-  calc Pr{let y ← mx >>= f}[q y] ≤ Pr{let y ← mx >>= pure}[r y] := by
-        refine prEvent_bind_mono_of_forall_le _ _ _ _ _ fun a => ?_
-        by_cases ha : r a
-        · simp [ha]
-        · rw [prEvent_eq_zero_of_forall_mem_support _ _ fun b hb hq => ha (h a b hb hq)]
-          exact zero_le
-    _ = _ := by rw [bind_pure]
-
 /-- The real signer's oracles: a hash query is the random oracle's step. -/
 @[simp] theorem ParamSet.simulateQ_realSignImpl_cmaQuery (q) :
     simulateQ p.realSignImpl (p.cmaQuery q) = p.byteSpec.randomOracle q := by
@@ -561,9 +443,10 @@ theorem ParamSet.prEvent_chall1Point_cached_le (sk msg : ByteArray) (c : p.byteS
   rw [StateT.run_bind]
   refine prEvent_bind_le_of_forall_le _ _ _ fun z1 => ?_
   rw [StateT.run_bind, StateT.run_mk, bind_map_left]
-  refine (prEvent_bind_le_prEvent_of_support _ _ _
+  refine (prEvent_bind_le_prEvent_of_support _ _
     (fun u : p.RandValue => u.1.extract (p.lambda / 8) (p.lambda / 8 + ivBytes) ∈
-      cachedUnder p c .chall1 fun x => x.extract (x.size - ivBytes) x.size) fun u z hz hc => ?_).trans
+      cachedUnder p c .chall1 fun x => x.extract (x.size - ivBytes) x.size) _
+    fun u _ hr => prEvent_eq_zero_of_forall_mem_support _ _ fun z hz hc => hr ?_).trans
     (prEvent_uniform_suffix_mem_le (p.lambda / 8) ivBytes _)
   rw [StateT.run_bind] at hz
   simp only [support_bind, Set.mem_iUnion] at hz
@@ -578,12 +461,7 @@ theorem ParamSet.prEvent_chall1Point_cached_le (sk msg : ByteArray) (c : p.byteS
     omega
   dsimp only [ParamSet.chall1Point]
   generalize (u : ByteArray).extract (p.lambda / 8) (p.lambda / 8 + ivBytes) = ivPre at hsz ⊢
-  exact extract_suffix _ _ hsz
-
-/-- The first `L` bytes of `a ++ b`, for `a` of length `L`, are `a`. -/
-theorem extract_prefix (a b : ByteArray) {L : ℕ} (ha : a.size = L) : (a ++ b).extract 0 L = a := by
-  subst ha
-  rw [Assay.Kat.Bytes.extract_append_of_le _ _ le_rfl, ByteArray.extract_zero_size]
+  exact Assay.Kat.Bytes.extract_suffix_of_size _ _ hsz
 
 /-- The challenge entries of a cache. -/
 noncomputable def challCount (s : p.byteSpec.QueryCache) : ENNReal :=
@@ -638,9 +516,9 @@ theorem ParamSet.measureETVDist_signBy_le (sk msg : ByteArray) (c : p.byteSpec.Q
     refine (p.measureETVDist_challengePhase_le _ _ _ _ _ (fun c1 => ?_) (fun c1 c2 => ?_)
       z.2).trans ?_
     · simp only [ByteArray.append_assoc]
-      exact extract_prefix _ _ c1.2
+      exact Assay.Kat.Bytes.extract_prefix_of_size _ _ c1.2
     · simp only [ByteArray.append_assoc]
-      exact extract_prefix _ _ c2.2
+      exact Assay.Kat.Bytes.extract_prefix_of_size _ _ c2.2
     · have h1 : (z.2 (p.chall1Point t z.1)).isSome = false := by
         rw [hinv _ rfl]
         simpa using hE

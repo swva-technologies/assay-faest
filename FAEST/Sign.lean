@@ -52,6 +52,11 @@ def grindFuel : Nat := 2 ^ 24
 def ParamSet.elemsBytes (p : ParamSet) (xs : Array Nat) : ByteArray :=
   xs.foldl (fun acc x => acc ++ bytesOf x (p.lambda / 8)) ByteArray.empty
 
+/-- The opening for `chall_3`, if `chall_3` passes the grinding check: the check comes first, so a
+rejected counter builds no opening. -/
+def ParamSet.grindOpen (p : ParamSet) (bavc : Bavc) (chall3 : ByteArray) : Option ByteArray :=
+  if p.grindOk chall3 then p.bavcOpen bavc (p.decodeChallenge chall3) else none
+
 /-- Grinding with `H2_3` given as a function: from counter `ctr`, for at most `fuel` counters,
 the first whose `chall_3 = H2_3(pre_3 ‖ ctr)` passes the grinding check and opens the
 commitment; its opening, `chall_3` and the counter. -/
@@ -60,9 +65,9 @@ def ParamSet.grindWith (p : ParamSet) (hash11 : ByteArray → ByteArray) (bavc :
   | 0, _ => none
   | fuel + 1, ctr =>
     let chall3 := hash11 (pre3 ++ u32le ctr)
-    match p.grindOk chall3, p.bavcOpen bavc (p.decodeChallenge chall3) with
-    | true, some decom => some (decom, chall3, ctr)
-    | _, _ => p.grindWith hash11 bavc pre3 fuel (ctr + 1)
+    match p.grindOpen bavc chall3 with
+    | some decom => some (decom, chall3, ctr)
+    | none => p.grindWith hash11 bavc pre3 fuel (ctr + 1)
 
 /-- FAEST signing with the hashes `H_sep` given as functions `hash sep`. -/
 def ParamSet.signWith (p : ParamSet) (t : Crt.Tables) (hash : ℕ → ByteArray → ByteArray) (sk msg rho : ByteArray) :

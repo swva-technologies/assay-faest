@@ -38,11 +38,6 @@ open OracleSpec OracleComp Assay.RandomOracle
 
 variable (p : ParamSet) (t : Crt.Tables)
 
-/-- A uniform byte string of length `n`. -/
-noncomputable def uniformBytes (n : ℕ) : ProbComp ByteArray := do
-  let v ← $ᵗ (Vector UInt8 n)
-  return ⟨v.toArray⟩
-
 /-- **The simulator's grinding**: from counter `ctr`, for at most `fuel` counters, draw `chall_3`
 until it passes the grinding check and opens the commitment. Returns the opening, the passing
 challenge and its counter, if any, and the challenges drawn, in order. -/
@@ -51,9 +46,9 @@ noncomputable def ParamSet.simGrind (bavc : Bavc) :
   | 0, _ => pure (none, [])
   | fuel + 1, ctr => do
     let chall3 ← $ᵗ p.byteSpec.Range (.inr (.chall3, ByteArray.empty))
-    match p.grindOk chall3.1, p.bavcOpen bavc (p.decodeChallenge chall3.1) with
-    | true, some decom => pure (some (decom, chall3.1, ctr), [chall3])
-    | _, _ => do
+    match p.grindOpen bavc chall3.1 with
+    | some decom => pure (some (decom, chall3.1, ctr), [chall3])
+    | none => do
       let (out, rest) ← ParamSet.simGrind bavc fuel (ctr + 1)
       pure (out, chall3 :: rest)
 
