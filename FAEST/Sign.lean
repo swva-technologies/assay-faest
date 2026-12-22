@@ -52,36 +52,52 @@ def grindFuel : Nat := 2 ^ 24
 def ParamSet.elemsBytes (p : ParamSet) (xs : Array Nat) : ByteArray :=
   xs.foldl (fun acc x => acc ++ bytesOf x (p.lambda / 8)) ByteArray.empty
 
+/-- The opening for `chall_3`, if `chall_3` passes the grinding check: the check comes first, so a
+rejected counter builds no opening. -/
+def ParamSet.grindOpen (p : ParamSet) (bavc : Bavc) (chall3 : ByteArray) : Option ByteArray :=
+  if p.grindOk chall3 then p.bavcOpen bavc (p.decodeChallenge chall3) else none
+
+/-- Grinding with `H2_3` given as a function: from counter `ctr`, for at most `fuel` counters,
+the first whose `chall_3 = H2_3(pre_3 ‖ ctr)` passes the grinding check and opens the
+commitment; its opening, `chall_3` and the counter. -/
+def ParamSet.grindWith (p : ParamSet) (hash11 : ByteArray → ByteArray) (bavc : Bavc)
+    (pre3 : ByteArray) : ℕ → ℕ → Option (ByteArray × ByteArray × ℕ)
+  | 0, _ => none
+  | fuel + 1, ctr =>
+    let chall3 := hash11 (pre3 ++ u32le ctr)
+    match p.grindOpen bavc chall3 with
+    | some decom => some (decom, chall3, ctr)
+    | none => p.grindWith hash11 bavc pre3 fuel (ctr + 1)
+
+/-- FAEST signing with the hashes `H_sep` given as functions `hash sep`. -/
+def ParamSet.signWith (p : ParamSet) (t : Crt.Tables) (hash : ℕ → ByteArray → ByteArray) (sk msg rho : ByteArray) :
+    Option ByteArray :=
+  let lb := p.lambda / 8
+  let owfIn := sk.extract 0 p.owfInputBytes
+  let owfKey := sk.extract p.owfInputBytes (p.owfInputBytes + lb)
+  let owfOut := owf p owfKey owfIn
+  let witness := p.extendWitness owfKey owfIn
+  let mu := hash 8 (owfIn ++ owfOut ++ msg)
+  let h3 := hash 3 (owfKey ++ mu ++ rho)
+  let rootKey := h3.extract 0 lb
+  let ivPre := h3.extract lb (lb + ivBytes)
+  let iv := hash 4 (ivPre ++ mu)
+  let vc := p.voleCommitWith (hash 0) (hash 1) (hash 5) t rootKey iv
+  let chall1 := hash 9 (mu ++ vc.bavc.h ++ vc.c ++ vc.cMult ++ ivPre)
+  let uBits := (Array.range p.ell).map fun i => if bit vc.u i then 1 else 0
+  let uTilde := p.elemsBytes (p.voleHash chall1 (uBits ++ vc.uBar))
+  let vTilde := p.elemsBytes (p.voleHash chall1 (vc.vRows ++ vc.vBar))
+  let d := bytesOf (bitsOf witness ^^^ vc.u) (p.ell / 8)
+  let chall2 := hash 10 (chall1 ++ uTilde ++ vTilde ++ d)
+  let a := p.proveOwf witness vc.vRows vc.uBar vc.vBar owfIn owfOut chall2
+  let a1toi := p.elemsBytes (a.extract 1 7)
+  let pre3 := chall2 ++ bytesOf a[0]! lb ++ a1toi
+  (p.grindWith (hash 11) vc.bavc pre3 grindFuel 0).map fun (decom, chall3, ctr) =>
+    vc.c ++ vc.cMult ++ uTilde ++ d ++ a1toi ++ decom ++ chall3 ++ ivPre ++ u32le ctr
+
 /-- FAEST signing of `msg` under the secret key `sk = owf_in ‖ owf_key`, with the CRT tables
 `t` and the randomness `ρ`; `none` if the grinding counter runs past `grindFuel`. -/
 def sign (p : ParamSet) (t : Crt.Tables) (sk msg rho : ByteArray) : Option ByteArray :=
-  Id.run do
-    let lb := p.lambda / 8
-    let owfIn := sk.extract 0 p.owfInputBytes
-    let owfKey := sk.extract p.owfInputBytes (p.owfInputBytes + lb)
-    let owfOut := owf p owfKey owfIn
-    let witness := p.extendWitness owfKey owfIn
-    let mu := p.hash (owfIn ++ owfOut ++ msg) 8 (2 * lb)
-    let h3 := p.hash (owfKey ++ mu ++ rho) 3 (lb + ivBytes)
-    let rootKey := h3.extract 0 lb
-    let ivPre := h3.extract lb (lb + ivBytes)
-    let iv := p.hash (ivPre ++ mu) 4 ivBytes
-    let vc := p.voleCommit t rootKey iv
-    let chall1 := p.hash (mu ++ vc.bavc.h ++ vc.c ++ vc.cMult ++ ivPre) 9 (8 * lb + 8)
-    let uBits := (Array.range p.ell).map fun i => if bit vc.u i then 1 else 0
-    let uTilde := p.elemsBytes (p.voleHash chall1 (uBits ++ vc.uBar))
-    let vTilde := p.elemsBytes (p.voleHash chall1 (vc.vRows ++ vc.vBar))
-    let d := bytesOf (bitsOf witness ^^^ vc.u) (p.ell / 8)
-    let chall2 := p.hash (chall1 ++ uTilde ++ vTilde ++ d) 10 (3 * lb + 8)
-    let a := p.proveOwf witness vc.vRows vc.uBar vc.vBar owfIn owfOut chall2
-    let a1toi := p.elemsBytes (a.extract 1 7)
-    let pre3 := chall2 ++ bytesOf a[0]! lb ++ a1toi
-    for ctr in [0:grindFuel] do
-      let chall3 := p.hash (pre3 ++ u32le ctr) 11 lb
-      if p.grindOk chall3 then
-        if let some decom := p.bavcOpen vc.bavc (p.decodeChallenge chall3) then
-          return some (vc.c ++ vc.cMult ++ uTilde ++ d ++ a1toi ++ decom ++ chall3 ++ ivPre ++
-            u32le ctr)
-    return none
+  p.signWith t p.shakeHash sk msg rho
 
 end FAEST

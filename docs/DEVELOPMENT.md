@@ -273,6 +273,25 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   one-way function the solver recovers a key mapping the public key's input to its output
   (`prEvent_byteNmaExperiment_le_owf`). The FAEST-EM sets are not covered: their commitment has
   no `H0` hash and its binding is not modelled.
+* EUF-CMA of the byte-level signatures, under an assumption. `ByteSign.lean` signs with the
+  hashes as random oracles (`byteSigAlg`, with `H3` a random oracle and fresh randomness `ρ`).
+  `ByteSalt.lean` makes `H3` private to each signature (Assay's fresh-salt hop), and
+  `ByteProgram.lean` with `ByteProgramGame.lean` samples the challenge answers and writes them
+  over the cache (Assay's signer hop: each `chall_1`, `chall_2`, `chall_3` point is fresh except
+  with a cost per cached challenge entry). `ByteSimulator.lean` is the simulator from the public
+  key: it commits to a GGM tree from a fresh root key, grinds with uniform `chall_3` values,
+  draws the corrections, `d` and `ã_1 … ã_6` uniformly, asks `chall_1` and `chall_2` at the
+  verifier's points and programs each `chall_3`. The step from the programming signer to the
+  simulator is assumed (`SimulatesSigner`, for the given forger): it is the zero-knowledge step
+  of the specification's Theorem 10.42 (hiding of the VOLE commitment through the PRG, the
+  masked responses uniform) and is not proved here. `ByteOverlay.lean` reduces the simulator's
+  game to byte-level EUF-NMA with Assay's overlay forger: a verification that asks a programmed
+  `chall_3` point has a chain `pk ‖ msg → μ → chall_1 → chall_2` to it from the forged message,
+  and the simulator's point has one from a signed message, so two distinct inputs among the
+  `μ`, `chall_1`, `chall_2` queries have equal answers (`(qH + 3N + 3)² · collisionCost`).
+  `ByteUnforgeable.lean` chains the hops (`unforgeableAdvantage_le_byteNma`) and then the
+  EUF-NMA bound, for a relation generator with the scheme's public keys
+  (`unforgeableAdvantage_le_owf`).
 
 ## Verification
 
