@@ -161,7 +161,7 @@ theorem encBlock_sound (hp : p ∈ allParamSets) {z : Prop} {input output k w : 
     val_extract_of hw off _ rfl hlenc
   have hwit : ∀ r < p.rounds / 2 - 1, ((w.extract (8 * off) p.lenc).extract (32 * p.nst * r) (32 * p.nst)).val =
       bytesBits (Ss r) := fun r hr => by
-    simp only [Ss, ite_pos_eq hr]
+    simp only [Ss, ite_eq_left hr]
     exact val_extract_of hblk (4 * p.nst * r) (4 * p.nst) (by ring) (by ring)
   have hSs : ∀ r, (Ss r).size = 4 * p.nst := fun r => by
     simp only [Ss]
@@ -260,7 +260,7 @@ theorem owf_of_holds_aes (hp : p ∈ allParamSets) (hem : p.em = false) {w : Wir
   have hst : p.lke / 8 + 4 * p.nst * (p.rounds / 2 - 1) ≤ D.size := by
     rcases hβ with h1 | ⟨h1, -⟩ <;> rw [h1] at hell <;> omega
   rcases hβ with h1 | ⟨h1, -⟩
-  · rw [owfConstraints_one _ _ _ _ _ _ h1, hem, ite_neg_eq (by simp), hlke] at h
+  · rw [owfConstraints_one _ _ _ _ _ _ h1, hem, ite_eq_right (by simp), hlke] at h
     have hb := encBlock_sound hp hw hst hxs hin hkz2 hW (hout 0) (hys 0 (by omega)) h
     have hy1 := hb.2
     rw [hFE hb.1] at hy1
@@ -290,7 +290,7 @@ theorem owf_of_holds_aes (hp : p ∈ allParamSets) (hem : p.em = false) {w : Wir
     unfold owf
     rw [hem]
     simp only [Bool.false_eq_true, ↓reduceIte, owfBlocks, h1]
-    rw [ite_neg_eq (by decide)]
+    rw [ite_eq_right (by decide)]
     simp only [List.foldl_cons, List.foldl_nil]
     rw [show expandKey p.cipher ⟨D.extract 0 (p.lambda / 8)⟩ = p.witnessSchedule D from rfl,
       encryptWithSchedule_eq_aesState hp hem _ hx,
@@ -302,8 +302,8 @@ theorem owf_of_holds_aes (hp : p ∈ allParamSets) (hem : p.em = false) {w : Wir
     apply ByteArray.ext
     rw [ByteArray.data_append, ByteArray.data_append]
     simp only [ByteArray.empty, ByteArray.emptyWithCapacity, Nat.mul_zero, Nat.zero_add, Nat.mul_one]
-    rw [Array.append_assoc, Array.extract_append_extract, Nat.min_def, Nat.max_def, ite_pos_eq (by omega),
-      ite_pos_eq (by omega),
+    rw [Array.append_assoc, Array.extract_append_extract, Nat.min_def, Nat.max_def, ite_eq_left (by omega),
+      ite_eq_left (by omega),
       Array.extract_eq_self_of_le (by simp [h1] at hy; rw [← ByteArray.size_data] at hy; omega)]
     exact Array.empty_append
 
@@ -327,7 +327,7 @@ theorem owf_of_holds_em (hp : p ∈ allParamSets) (hem : p.em = true) {w : Wires
     rcases hβ with h | ⟨-, h⟩
     · exact h
     · rw [hem] at h; exact absurd h (by decide)
-  rw [owfConstraints_one _ _ _ _ _ _ h1, hem, ite_pos_eq rfl] at h
+  rw [owfConstraints_one _ _ _ _ _ _ h1, hem, ite_eq_left rfl] at h
   obtain ⟨K, hK⟩ : ∃ K, K = D.extract 0 (4 * p.nst) := ⟨_, rfl⟩
   have hKs : K.size = 4 * p.nst := by rw [hK, Array.size_extract]; rw [h1] at hell; omega
   have hin : (w.extract 0 (32 * p.nst)).val = bytesBits K :=
@@ -355,7 +355,7 @@ theorem owf_of_holds_em (hp : p ∈ allParamSets) (hem : p.em = true) {w : Wires
     (by rw [hEs]) hout (by simp [size_xorBytes, hKs]) h
   have hY := hb.2
   unfold owf owfEm
-  rw [hem, ite_pos_eq rfl]
+  rw [hem, ite_eq_left rfl]
   apply ByteArray.ext
   simp only
   rw [encryptBlock, ← hE, encryptWithSchedule_eq, Shape.blockBytes, hcnb, hcr]
@@ -477,8 +477,8 @@ theorem owf_witnessKey (hp : p ∈ allParamSets) (x y : ByteArray) (hx : x.size 
     unfold bitOf
     simp only [i.2, dite_true]
     rcases hbin i with h0 | h1
-    · rw [ite_pos_eq h0, BinaryField.elem_zero, ← h0]
-    · rw [ite_neg_eq (by rw [h1]; exact one_ne_zero), BinaryField.elem_one, ← h1]
+    · rw [ite_eq_left h0, BinaryField.elem_zero, ← h0]
+    · rw [ite_eq_right (by rw [h1]; exact one_ne_zero), BinaryField.elem_one, ← h1]
   have hholds := (owfConstraints_holds_iff_eval hp hv ht hb x y).2 (by rw [hw]; exact h)
   exact owf_of_holds hp rfl (by simp [witnessBytes, packBits, h8]) x y hx hy hholds
 
@@ -629,7 +629,7 @@ theorem owfConstraints_extendWitness_aes (hp : p ∈ allParamSets) (hem : p.em =
     rw [hWS, hDeq, Array.append_assoc, getElem!_append_ge (by omega), hks,
       show p.lambda / 8 + 4 * jj + r - p.lambda / 8 = 4 * jj + r by omega,
       getElem!_append_lt (by omega), hSP, getElem!_concatBlocks_of hSPb hjj hr, getElem!_extract_eq,
-      ite_pos_eq (by omega)]
+      ite_eq_left (by omega)]
   have hFE : p.keyForwardBytes D = E := by
     have h := (keySchedule_iff hp hem hDk).2 hske'
     obtain ⟨hFs, -⟩ := keySchedule_facts hp hem hDk
@@ -700,7 +700,7 @@ theorem owfConstraints_extendWitness_aes (hp : p ∈ allParamSets) (hem : p.em =
       simp only [Bool.false_eq_true, ↓reduceIte, owfBlocks, h1, List.foldl_cons, List.foldl_nil, ← hE,
         ByteArray.data_append]
       exact Array.empty_append
-    rw [owfConstraints_one _ _ _ _ _ _ h1, hem, ite_neg_eq (by simp), hlke]
+    rw [owfConstraints_one _ _ _ _ _ _ h1, hem, ite_eq_right (by simp), hlke]
     refine encBlock_complete hp hkz hw' hxs hin hk2 hW hstate ?_
     have := hout (owf p key x) 0
     rw [Nat.mul_zero, Nat.mul_zero, Nat.zero_add, hy, Array.extract_eq_self_of_le (by rw [hencs x hx]),
@@ -800,7 +800,7 @@ theorem owfConstraints_extendWitness_em (hp : p ∈ allParamSets) (hem : p.em = 
     rw [hC]; simp [addRoundKey, shiftRows, Shape.blockBytes, hcnb]
   have hy : (owf p key x).data = (C.zip key.data).map fun (u, v) => u ^^^ v := by
     unfold owf owfEm
-    rw [hem, ite_pos_eq rfl]
+    rw [hem, ite_eq_left rfl]
     show ((encryptWithSchedule p.cipher (expandKey p.cipher x) key).data.zip key.data).map _ = _
     rw [← hE, encryptWithSchedule_eq, Shape.blockBytes, hcnb, hcr, map_range_get! key (by omega), ← hC]
   have hys : (owf p key x).data.size = 4 * p.nst := by rw [hy]; simp [hCs, hks]
@@ -829,7 +829,7 @@ theorem owfConstraints_extendWitness_em (hp : p ∈ allParamSets) (hem : p.em = 
     rw [hD00]; exact hacc
   have hoff : w.extract p.lke p.lenc = w.extract (8 * (p.lambda / 8)) p.lenc := by
     rw [hlke']; congr 1; omega
-  rw [owfConstraints_one _ _ _ _ _ _ h1, hem, ite_pos_eq rfl, ← hE, hoff]
+  rw [owfConstraints_one _ _ _ _ _ _ h1, hem, ite_eq_left rfl, ← hE, hoff]
   exact encBlock_complete hp hkb hw' hks hin hk (by rw [hEs]) hst (hC ▸ hout)
 
 /-- **Completeness of the one-way function's circuit on bytes**: the extended witness of an

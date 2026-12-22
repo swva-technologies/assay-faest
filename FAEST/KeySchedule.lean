@@ -263,7 +263,7 @@ theorem keyByte_holds_iff {p : ParamSet} (hp : p ∈ allParamSets) {k wf : Wires
   rw [c1.zero_iff, c2.zero_iff]
   simp only [show p.proverCtx.F = p.field from rfl, BinaryField.elem_xor,
     p.field.elem_mul hF, elem_conjValue hF, pow_zero, pow_one, elem_byteCombineBits hp
-    (uint8_toNat_lt_256 _)]
+    (UInt8.toNat_lt _)]
   rw [inv_iff_char_two, ← map_inv₀, ← elem_ginvK, ← invAffineByte_sub]
   constructor
   · intro h
@@ -338,7 +338,7 @@ theorem keyForwardBytes_spec_aux {p : ParamSet} (hp : p ∈ allParamSets) (hem :
     simp only [List.range'_zero, List.foldl_nil, Nat.add_zero, Nat.zero_add]
     refine ⟨by simp; omega, ?_, fun x hx => ?_, fun i h1 h2 => by omega⟩
     · rcases hst with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> simp
-    · rw [getElem!_extract_eq, ite_pos_eq (by omega), Nat.zero_add]
+    · rw [getElem!_extract_eq, ite_eq_left (by omega), Nat.zero_add]
   | succ m ih =>
     simp only at ih ⊢
     obtain ⟨hsz, hiwd, hkey, hrec⟩ := ih (by omega)
@@ -355,11 +355,11 @@ theorem keyForwardBytes_spec_aux {p : ParamSet} (hp : p ∈ allParamSets) (hem :
     -- the new word's four bytes, and the earlier entries kept
     have happ : ∀ (B : Array UInt8), B.size = 4 → (∀ x < 4 * j, (y ++ B)[x]! = y[x]!) ∧
         ∀ b < 4, (y ++ B)[4 * j + b]! = B[b]! := fun B hB =>
-      ⟨fun x hx => by rw [getElem!_append_eq, ite_pos_eq (by omega)],
-       fun b hb => by rw [getElem!_append_eq, ite_neg_eq (by omega), show 4 * j + b - y.size = b by omega]⟩
+      ⟨fun x hx => by rw [getElem!_append_eq, ite_eq_left (by omega)],
+       fun b hb => by rw [getElem!_append_eq, ite_eq_right (by omega), show 4 * j + b - y.size = b by omega]⟩
     unfold keyForwardStep
     by_cases hc : (j % p.nk = 0 || (p.nk > 6 && j % p.nk = 4)) = true
-    · rw [ite_pos_eq hc]
+    · rw [ite_eq_left hc]
       have hc' := hcond.1 hc
       have hoff : iwd + 4 ≤ D.size := by
         rw [hiwd]
@@ -374,10 +374,10 @@ theorem keyForwardBytes_spec_aux {p : ParamSet} (hp : p ∈ allParamSets) (hem :
       · intro i h1 h2 b hb
         rcases Nat.lt_succ_iff_lt_or_eq.1 (show i < j + 1 by omega) with hi | rfl
         · rw [hpre _ (by omega), hrec i h1 (by omega) b hb, hpre _ (by omega), hpre _ (by omega)]
-        · rw [hnew b hb, ite_pos_eq hc', getElem!_extract_eq, ite_pos_eq (by omega), hiwd]
+        · rw [hnew b hb, ite_eq_left hc', getElem!_extract_eq, ite_eq_left (by omega), hiwd]
           congr 2
           rcases hst with ⟨h1, rfl⟩ | ⟨h1, rfl⟩ | ⟨h1, rfl⟩ <;> simp only [j, h1] at hc' ⊢ <;> omega
-    · rw [ite_neg_eq hc]
+    · rw [ite_eq_right hc]
       have hc' : ¬ (j - p.nk) % st = 0 := fun h => hc (hcond.2 h)
       obtain ⟨hpre, hnew⟩ := happ (xorBytes (y.extract (4 * (j - p.nk)) (4 * (j - p.nk) + 4))
         (y.extract (4 * (j - 1)) (4 * (j - 1) + 4))) (by simp [size_xorBytes]; omega)
@@ -387,8 +387,8 @@ theorem keyForwardBytes_spec_aux {p : ParamSet} (hp : p ∈ allParamSets) (hem :
       · intro i h1 h2 b hb
         rcases Nat.lt_succ_iff_lt_or_eq.1 (show i < j + 1 by omega) with hi | rfl
         · rw [hpre _ (by omega), hrec i h1 (by omega) b hb, hpre _ (by omega), hpre _ (by omega)]
-        · rw [hnew b hb, ite_neg_eq hc', getElem!_xorBytes _ _ (by simp; omega), getElem!_extract_eq,
-            getElem!_extract_eq, ite_pos_eq (by omega), ite_pos_eq (by omega), hpre _ (by omega),
+        · rw [hnew b hb, ite_eq_right hc', getElem!_xorBytes _ _ (by simp; omega), getElem!_extract_eq,
+            getElem!_extract_eq, ite_eq_left (by omega), ite_eq_left (by omega), hpre _ (by omega),
             hpre _ (by omega)]
 
 /-- One byte of `keyBackwardBytes`. -/
@@ -435,7 +435,7 @@ theorem keyBackwardBytes_spec_aux (p : ParamSet) {X K : Array UInt8} (m : ℕ) (
     have hbyte : (xorBytes (X.extract m (m + 1)) (K.extract (iwd + m % 4) (iwd + m % 4 + 1)))[0]! =
         X[m]! ^^^ K[iwd + m % 4]! := by
       rw [getElem!_xorBytes _ _ (by simp; omega),
-        getElem!_extract_eq, getElem!_extract_eq, ite_pos_eq (by omega), ite_pos_eq (by omega),
+        getElem!_extract_eq, getElem!_extract_eq, ite_eq_left (by omega), ite_eq_left (by omega),
         Nat.add_zero, Nat.add_zero]
     unfold keyBackwardStep
     simp only
@@ -450,8 +450,8 @@ theorem keyBackwardBytes_spec_aux (p : ParamSet) {X K : Array UInt8} (m : ℕ) (
       · rw [hiwd, show (m + 1) / 4 = m / 4 by omega]
     · rw [getElem!_append_eq]
       rcases Nat.lt_succ_iff_lt_or_eq.1 hj with hj | rfl
-      · rw [ite_pos_eq (by omega), hent j hj]
-      · rw [ite_neg_eq (by omega), hsz, Nat.sub_self, getElem!_pos _ 0 (by rw [Array.size_map, hsz1]; omega),
+      · rw [ite_eq_left (by omega), hent j hj]
+      · rw [ite_eq_right (by omega), hsz, Nat.sub_self, getElem!_pos _ 0 (by rw [Array.size_map, hsz1]; omega),
           Array.getElem_map, ← getElem!_pos, ← hiwd]
         split_ifs with hr
         · rw [getElem!_xorBytes _ _ (by rw [hx1]; omega), hbyte]; simp
@@ -628,7 +628,7 @@ theorem witnessSchedule_spec {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.e
   simp only [hcnk, hcnb, hcr] at h
   obtain ⟨hsz, -, hkey, hrec⟩ := h
   refine ⟨by rw [witnessSchedule, hsz]; omega, fun x hx => ?_, fun i h1 h2 b hb => ?_⟩
-  · rw [witnessSchedule, hkey x hx, get!_mk, getElem!_extract_eq, ite_pos_eq (by omega), Nat.zero_add]
+  · rw [witnessSchedule, hkey x hx, get!_mk, getElem!_extract_eq, ite_eq_left (by omega), Nat.zero_add]
   · rw [witnessSchedule, hcnk]; exact hrec i h1 (by omega) b hb
 
 /-- The facts about the key schedule's words and bytes that both directions use. -/
@@ -676,12 +676,12 @@ theorem keySchedule_facts {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em =
     rcases hst with ⟨h5, h6⟩ | ⟨h5, h6⟩ | ⟨h5, h6⟩ <;> rw [h6] at hjj this ⊢ <;> omega
   refine ⟨by rw [hFs]; omega, hFk, fun i h1 h2 h3 b hb => ?_, fun jj hjj b hb => ?_, hsb, hbd,
     fun jj hjj r hr => ?_⟩
-  · rw [hFr i h1 (by omega) b hb, ite_neg_eq h3, keyWordU_plain hp hem _ _ h1 h3 hb, hcnk]
-  · rw [hFr (p.nk + jj * (p.iwdInc / 32)) (by omega) (by have := hbd jj hjj; omega) b hb, ite_pos_eq (by simp),
+  · rw [hFr i h1 (by omega) b hb, ite_eq_right h3, keyWordU_plain hp hem _ _ h1 h3 hb, hcnk]
+  · rw [hFr (p.nk + jj * (p.iwdInc / 32)) (by omega) (by have := hbd jj hjj; omega) b hb, ite_eq_left (by simp),
       show p.nk + jj * (p.iwdInc / 32) - p.nk = jj * (p.iwdInc / 32) by omega, Nat.mul_div_cancel _ ?_]
     rcases hst with ⟨_, h6⟩ | ⟨_, h6⟩ | ⟨_, h6⟩ <;> rw [h6] <;> norm_num
   · have hX : X[4 * jj + r]! = D[p.lambda / 8 + 4 * jj + r]! := by
-      rw [getElem!_extract_eq, ite_pos_eq (by omega), Nat.add_assoc]
+      rw [getElem!_extract_eq, ite_eq_left (by omega), Nat.add_assoc]
     rw [hBe _ (by omega), hX, show (4 * jj + r) / 4 = jj by omega, show (4 * jj + r) % 4 = r by omega,
       show p.nk + jj * (p.iwdInc / 32) - p.nk = jj * (p.iwdInc / 32) by omega]
     congr 4

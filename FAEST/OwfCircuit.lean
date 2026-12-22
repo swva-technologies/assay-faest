@@ -289,7 +289,7 @@ theorem val_bitwiseMixColumns {a : Wires} {A : Array UInt8} (ha : a.val = bytesB
       a ^^^ ((xtime A[4 * c + q]!).toNat >>> k) % 2 := fun q hq a => by
     rw [foldl_xor_init, ← xtime_bits _ hk]
     congr 1
-    exact foldl_congr_mem _ _ fun t ht _ => by rw [hbit q hq t (lt_of_mem_xtList hk ht)]
+    exact List.foldl_ext _ _ _ fun _ t ht => by rw [hbit q hq t (lt_of_mem_xtList hk ht)]
   rw [hxt _ (by omega), hxt _ hr, hbit r hr k hk, hbit 0 (by omega) k hk, hbit 1 (by omega) k hk,
     hbit 2 (by omega) k hk, hbit 3 (by omega) k hk, getElem!_bytesBits _ (by simp [mixColumns, hn]; omega)]
   simp only [show (32 * c + 8 * r + k) / 8 = 4 * c + r by omega,
@@ -335,14 +335,14 @@ theorem bc_extract {p : ParamSet} {v : Array ℕ} {B : Array UInt8} (hv : v = by
 theorem elem_bcb_xor {p : ParamSet} (hp : p ∈ allParamSets) (a b : UInt8) :
     p.field.elem (p.byteCombineBits (a ^^^ b).toNat) =
       p.field.elem (p.byteCombineBits a.toNat) + p.field.elem (p.byteCombineBits b.toNat) := by
-  rw [elem_byteCombineBits hp (uint8_toNat_lt_256 _), elem_byteCombineBits hp (uint8_toNat_lt_256 _),
-    elem_byteCombineBits hp (uint8_toNat_lt_256 _), UInt8.toNat_xor, field8.elem_xor, map_add]
+  rw [elem_byteCombineBits hp (UInt8.toNat_lt _), elem_byteCombineBits hp (UInt8.toNat_lt _),
+    elem_byteCombineBits hp (UInt8.toNat_lt _), UInt8.toNat_xor, field8.elem_xor, map_add]
 
 /-- The byte embedding maps `xtime` to multiplication by the image of `2`. -/
 theorem elem_bcb_xtime {p : ParamSet} (hp : p ∈ allParamSets) (a : UInt8) :
     p.field.elem (p.byteCombineBits (xtime a).toNat) =
       p.field.elem (p.byteCombineBits a.toNat) * p.field.elem (p.byteCombineBits 2) := by
-  rw [elem_byteCombineBits hp (uint8_toNat_lt_256 _), elem_byteCombineBits hp (uint8_toNat_lt_256 _),
+  rw [elem_byteCombineBits hp (UInt8.toNat_lt _), elem_byteCombineBits hp (UInt8.toNat_lt _),
     elem_byteCombineBits hp (by decide), elem_xtime, map_mul]
 
 /-- The prover's power `pw[1]` is the image of the byte `2`. -/
