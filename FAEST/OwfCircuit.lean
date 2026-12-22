@@ -444,6 +444,106 @@ theorem round_constraint {p : ParamSet} (hp : p ∈ allParamSets) {state k sTild
   linear_combination (p.field.elem (p.byteCombineBits MC[j]!.toNat) +
     p.field.elem (p.byteCombineBits W[4 * p.nst * (2 * r + 1) + j]!.toNat)) * two_eq_zero_field p
 
+/-- A polynomial of degree at most `e` with top value `v` has top value `0` exactly when
+`v` embeds to zero. -/
+theorem Poly.Top.zero_iff {F : BinaryField} {e : ℕ} {c : Poly} {v : ℕ} (h : c.Top F e v) :
+    c.Top F e 0 ↔ F.elem v = 0 := by
+  rw [show (0 : AdjoinRoot F.modulus) = F.elem 0 from F.elem_zero.symm]
+  exact ⟨fun h0 => h.2.symm.trans h0.2, fun hv => ⟨h.1, h.2.trans hv⟩⟩
+
+theorem add_eq_zero_iff_field {p : ParamSet} (a b : AdjoinRoot p.field.modulus) :
+    a + b = 0 ↔ a = b := by
+  constructor
+  · intro h; linear_combination h - b * two_eq_zero_field p
+  · rintro rfl; linear_combination a * two_eq_zero_field p
+
+/-- **A round's S-box constraint holds exactly when the witness's state is the AES state**:
+for any bytes `S` on the wires `sTilde`, the constraint of byte `j` holds iff byte `j` of
+`S` before ShiftRows is `S(·)` of the state after the round's AddRoundKey. -/
+theorem round_holds_iff {p : ParamSet} (hp : p ∈ allParamSets) {state k sTilde : Wires}
+    {ST W S : Array UInt8} {r : ℕ} (hST : state.val = bytesBits ST) (hSTs : ST.size = 4 * p.nst)
+    (hk : k.val = bytesBits W) (hW : 4 * p.nst * (2 * r + 2) ≤ W.size)
+    (hS : sTilde.val = bytesBits S) (hSs : S.size = 4 * p.nst) {j : ℕ} (hj : j < 4 * p.nst) :
+    Poly.Top p.field 7
+      ((p.proverCtx.invSbox (invAffine (sTilde.permuteBytes (4 * p.nst)
+          fun i => invShiftSource p.nst (i / 4) (i % 4)) (4 * p.nst)) j).add
+        ((p.proverCtx.mixColumns ((Array.range (4 * p.nst)).map fun i =>
+            ((Array.range (4 * p.nst)).map fun j => p.proverCtx.sbox state j)[
+              shiftSource p.nst (i / 4) (i % 4)]!) p.nst)[j]!.add
+          (Poly.shift 6 (p.proverCtx.conjugates (k.extract (32 * p.nst * (2 * r + 1)) (32 * p.nst))
+            j)[0]!))) 0 ↔
+      S[invShiftSource p.nst (j / 4) (j % 4)]! =
+        sub (addRoundKey p.cipher W (2 * r + 1) (mixColumns (shiftRows p.cipher (subBytes ST))))[j]! := by
+  -- The constraint's top value is `ỹ^254 + ST'_j` with `ỹ` the inverse-affine image of the
+  -- witness byte; it vanishes iff `ỹ = A⁻¹(S(ST'_j))`, and `A⁻¹` is injective.
+  obtain ⟨hnb, hR, hidx⟩ := cipher_facts p hp
+  have hF := field_wellFormed hp
+  have hbb : p.cipher.blockBytes = 4 * p.nst := by rw [Shape.blockBytes, hnb]
+  set ctx := p.proverCtx
+  set SB := subBytes ST
+  set SR := shiftRows p.cipher SB
+  set MC := mixColumns SR
+  set ST' := addRoundKey p.cipher W (2 * r + 1) MC
+  have hSRs : SR.size = 4 * p.nst := by simp [SR, shiftRows, hbb]
+  set y := invAffineByte S[invShiftSource p.nst (j / 4) (j % 4)]! with hy
+  -- the inverse S-box term
+  have h1 := top_invSbox ctx hF (invAffine (sTilde.permuteBytes (4 * p.nst)
+    fun i => invShiftSource p.nst (i / 4) (i % 4)) (4 * p.nst)) j
+  have hS' : (invAffine (sTilde.permuteBytes (4 * p.nst)
+      fun i => invShiftSource p.nst (i / 4) (i % 4)) (4 * p.nst)).val =
+      bytesBits ((permBytes S (4 * p.nst)
+        fun i => invShiftSource p.nst (i / 4) (i % 4)).map invAffineByte) :=
+    val_invAffine (val_permuteBytes hS fun i hi => by rw [hSs]; exact (hidx i hi).2.2.1)
+      (by simp [permBytes])
+  have hv1 : ctx.bc ((invAffine (sTilde.permuteBytes (4 * p.nst)
+      fun i => invShiftSource p.nst (i / 4) (i % 4)) (4 * p.nst)).val.extract (8 * j) (8 * j + 8)) =
+      p.byteCombineBits y.toNat := by
+    rw [bc_extract hS' (by simpa [permBytes] using hj)]
+    rw [getElem!_pos _ j (by simpa [permBytes] using hj), Array.getElem_map]
+    simp only [permBytes, Array.getElem_map, Array.getElem_range, hy]
+  -- the S-box terms of the state, after ShiftRows
+  set sv : ℕ → ℕ := fun i => sboxValue ctx.F ctx.c (conjValue ctx.F
+    (ctx.bc (state.val.extract (8 * shiftSource p.nst (i / 4) (i % 4))
+      (8 * shiftSource p.nst (i / 4) (i % 4) + 8)))) with hsvdef
+  have hst : ∀ i < 4 * p.nst, Poly.Top ctx.F 7 ((Array.range (4 * p.nst)).map fun i =>
+      ((Array.range (4 * p.nst)).map fun j => ctx.sbox state j)[
+        shiftSource p.nst (i / 4) (i % 4)]!)[i]! (sv i) := fun i hi => by
+    rw [getElem!_map_range _ hi, getElem!_map_range _ (by rw [(hidx i hi).1]; exact (hidx i hi).2.1)]
+    exact top_sbox ctx hF state _
+  have h2 := top_mixColumns ctx hF hst hj
+  have hsv : ∀ i, i < SR.size → p.field.elem (sv i) = p.field.elem (p.byteCombineBits SR[i]!.toNat) :=
+    fun i hi => by
+      rw [hSRs] at hi
+      have hsrc := (hidx i hi).2.1
+      simp only [hsvdef]
+      rw [bc_extract hST (by rw [hSTs, (hidx i hi).1]; exact hsrc), (hidx i hi).1]
+      rw [show ctx.F = p.field from rfl, show ctx.c = p.sboxConstants from rfl, elem_sboxValue hp,
+        getElem!_shiftRows _ _ (by rw [hbb]; exact hi), getElem!_subBytes _ (by rw [hSTs]; exact hsrc)]
+  have hmc := elem_mixValue hp sv SR hsv (by rw [hSRs]; omega) (by rw [hSRs]; exact hj)
+  -- the round key
+  have hk' : (k.extract (32 * p.nst * (2 * r + 1)) (32 * p.nst)).val =
+      bytesBits (W.extract (4 * p.nst * (2 * r + 1)) (4 * p.nst * (2 * r + 1) + 4 * p.nst)) := by
+    rw [show 32 * p.nst * (2 * r + 1) = 8 * (4 * p.nst * (2 * r + 1)) by ring,
+      show 32 * p.nst = 8 * (4 * p.nst) by ring]
+    exact val_extract hk (by nlinarith)
+  have h3 := top_conjugates ctx (k.extract (32 * p.nst * (2 * r + 1)) (32 * p.nst)) j
+    (show 0 < 8 by omega)
+  have hWle : 4 * p.nst * (2 * r + 1) + 4 * p.nst ≤ W.size := by
+    have : 4 * p.nst * (2 * r + 2) = 4 * p.nst * (2 * r + 1) + 4 * p.nst := by ring
+    omega
+  have hv3 : ctx.bc ((k.extract (32 * p.nst * (2 * r + 1)) (32 * p.nst)).val.extract (8 * j)
+      (8 * j + 8)) = p.byteCombineBits W[4 * p.nst * (2 * r + 1) + j]!.toNat := by
+    rw [bc_extract hk' (by simp; omega), getElem!_pos _ j (by simp; omega), Array.getElem_extract,
+      ← getElem!_pos]
+  refine (h1.add (h2.add (h3.shift 6))).zero_iff.trans ?_
+  simp only [conjValue, Function.iterate_zero, id] at hv3 ⊢
+  rw [BinaryField.elem_xor, BinaryField.elem_xor, hv3, show ctx.F = p.field from rfl, hmc]
+  have hST'j : ST'[j]! = MC[j]! ^^^ W[4 * p.nst * (2 * r + 1) + j]! := by
+    rw [getElem!_addRoundKey _ _ _ _ (by rw [hbb]; exact hj), hbb]
+  rw [← elem_bcb_xor hp, ← hST'j, add_eq_zero_iff_field, hv1]
+  rw [elem_invSboxValue_eq_iff hp, hy]
+  exact invAffineByte_injective.eq_iff
+
 /-! ## The constraints of one block -/
 
 /-- The sink that records whether every constraint vanishes: its polynomial has degree at most
@@ -620,6 +720,194 @@ theorem encConstraints_holds {p : ParamSet} (hp : p ∈ allParamSets) {z : Prop}
       rw [this.2 (by omega)]
       congr 2
   exact (key _ le_rfl).1
+
+/-! ## Soundness of one block -/
+
+theorem encSboxes_sound {ctx : ProverCtx} {z : Prop} {s : Wires} {st7 : Array Poly} {nb : ℕ}
+    (h : encSboxes ctx (holdsSink ctx.F) z s st7 nb) :
+    z ∧ ∀ j < nb, Poly.Top ctx.F 7 ((ctx.invSbox s j).add st7[j]!) 0 := by
+  -- The sink's state is the conjunction of the constraints taken so far.
+  unfold encSboxes at h
+  suffices ∀ (l : List ℕ) (z : Prop),
+      l.foldl (fun z j => (holdsSink ctx.F).deg7 z ((ctx.invSbox s j).add st7[j]!)) z →
+        z ∧ ∀ j ∈ l, Poly.Top ctx.F 7 ((ctx.invSbox s j).add st7[j]!) 0 by
+    obtain ⟨hz, hl⟩ := this _ z h
+    exact ⟨hz, fun j hj => hl j (by simp [List.mem_range']; omega)⟩
+  intro l
+  induction l with
+  | nil => exact fun z hz => ⟨hz, by simp⟩
+  | cons j l ih =>
+    intro z hz
+    obtain ⟨⟨hz', hj⟩, hl⟩ := ih _ hz
+    exact ⟨hz', fun t ht => by
+      rcases List.mem_cons.1 ht with rfl | ht
+      · exact hj
+      · exact hl t ht⟩
+
+theorem invShift_shiftRowsIndex : ∀ p ∈ allParamSets, ∀ i < 4 * p.nst,
+    invShiftSource p.nst (shiftRowsIndex p.cipher i / 4) (shiftRowsIndex p.cipher i % 4) = i := by
+  decide +kernel
+
+/-- Bytes whose inverse-ShiftRows image is `S(·)` of `A` are ShiftRows of SubBytes of `A`. -/
+theorem eq_shiftRows_subBytes {p : ParamSet} (hp : p ∈ allParamSets) {S A : Array UInt8}
+    (hS : S.size = 4 * p.nst) (hA : A.size = 4 * p.nst)
+    (h : ∀ j < 4 * p.nst, S[invShiftSource p.nst (j / 4) (j % 4)]! = sub A[j]!) :
+    S = shiftRows p.cipher (subBytes A) := by
+  -- Byte `i` of the right side is `S(A[shiftRowsIndex i])`, and `invShift ∘ shiftRowsIndex = id`.
+  obtain ⟨hnb, -, hidx⟩ := cipher_facts p hp
+  have hbb : p.cipher.blockBytes = 4 * p.nst := by rw [Shape.blockBytes, hnb]
+  apply Array.ext (by simp [shiftRows, hbb, hS])
+  intro i h1 h2
+  rw [hS] at h1
+  rw [← getElem!_pos S i (by omega), ← getElem!_pos (shiftRows p.cipher (subBytes A)) i h2,
+    getElem!_shiftRows _ _ (by rw [hbb]; exact h1),
+    getElem!_subBytes _ (by rw [hA]; exact (hidx i h1).2.1)]
+  have := h _ (hidx i h1).2.1
+  rwa [invShift_shiftRowsIndex p hp i h1] at this
+
+theorem addRoundKey_xorBytes (s : Shape) {Y W : Array UInt8} (hY : Y.size = s.blockBytes) {r : ℕ}
+    (hW : s.blockBytes * r + s.blockBytes ≤ W.size) :
+    addRoundKey s W r (xorBytes Y (W.extract (s.blockBytes * r) (s.blockBytes * r + s.blockBytes))) =
+      Y := by
+  rw [← xorBytes_extract s (by simp [xorBytes, hY]) hW]
+  apply Array.ext (by simp [xorBytes, hY])
+  intro i h1 h2
+  simp only [xorBytes, Array.getElem_map, Array.getElem_range]
+  rw [getElem!_map_range _ (by simpa [xorBytes] using h1), ← getElem!_pos Y i (by simpa [xorBytes] using h1)]
+  rw [UInt8.xor_assoc, UInt8.xor_self, UInt8.xor_zero]
+
+/-- One round pair, soundness: if its constraints vanish on state wires holding the AES state,
+the witness holds the next recorded state (the output, in the last pair), and the next state
+wires hold the AES state. -/
+theorem encStep_sound {p : ParamSet} (hp : p ∈ allParamSets) {output w k : Wires}
+    {W X Y : Array UInt8} {Ss : ℕ → Array UInt8} (hk : k.val = bytesBits W)
+    (hW : 4 * p.nst * (p.rounds + 1) ≤ W.size)
+    (hwit : ∀ r < p.rounds / 2 - 1, (w.extract (32 * p.nst * r) (32 * p.nst)).val = bytesBits (Ss r))
+    (hSs : ∀ r, (Ss r).size = 4 * p.nst)
+    (hout : output.val = bytesBits Y) (hY : Y.size = 4 * p.nst)
+    {zs : Prop × Wires} {r : ℕ} (hr : r < p.rounds / 2)
+    (hs : zs.2.val = bytesBits (aesState p.cipher W X (2 * r)))
+    (h : (encStep p p.proverCtx (holdsSink p.field) output w k zs r).1) :
+    zs.1 ∧ (r ≠ p.rounds / 2 - 1 →
+        Ss r = shiftRows p.cipher (subBytes (aesState p.cipher W X (2 * r + 1))) ∧
+        (encStep p p.proverCtx (holdsSink p.field) output w k zs r).2.val =
+          bytesBits (aesState p.cipher W X (2 * r + 2))) ∧
+      (r = p.rounds / 2 - 1 → Y = addRoundKey p.cipher W p.rounds
+        (shiftRows p.cipher (subBytes (aesState p.cipher W X (p.rounds - 1))))) := by
+  obtain ⟨hnb, hR, hidx⟩ := cipher_facts p hp
+  obtain ⟨hev, h4⟩ := rounds_facts p hp
+  have hbb : p.cipher.blockBytes = 4 * p.nst := by rw [Shape.blockBytes, hnb]
+  have hWr : ∀ i ≤ p.rounds, 4 * p.nst * i + 4 * p.nst ≤ W.size := fun i hi => by
+    have : 4 * p.nst * i + 4 * p.nst = 4 * p.nst * (i + 1) := by ring
+    rw [this]; exact le_trans (Nat.mul_le_mul_left _ (by omega)) hW
+  have hSTs : (aesState p.cipher W X (2 * r)).size = 4 * p.nst := by rw [size_aesState, hbb]
+  have hW2 : 4 * p.nst * (2 * r + 2) ≤ W.size := by
+    have := hWr (2 * r + 1) (by omega); nlinarith
+  have hA : (aesState p.cipher W X (2 * r + 1)).size = 4 * p.nst := by rw [size_aesState, hbb]
+  unfold encStep at h ⊢
+  dsimp only at h ⊢
+  by_cases hl : r = p.rounds / 2 - 1
+  · simp only [hl, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h ⊢
+    have hS : (output.xor (k.extract (32 * p.nst * p.rounds) (32 * p.nst))).val =
+        bytesBits (xorBytes Y (W.extract (4 * p.nst * p.rounds) (4 * p.nst * p.rounds + 4 * p.nst))) :=
+      val_xor hout (val_rk hk p (hWr _ le_rfl))
+        (by have := hWr p.rounds le_rfl; simp [hY]; omega)
+    obtain ⟨hz, hj⟩ := encSboxes_sound h
+    refine ⟨hz, fun hne => absurd rfl hne, fun _ => ?_⟩
+    have hxs : (xorBytes Y (W.extract (4 * p.nst * p.rounds) (4 * p.nst * p.rounds + 4 * p.nst))).size =
+        4 * p.nst := by simp only [xorBytes, Array.size_map, Array.size_range, hY]
+    have heq := eq_shiftRows_subBytes hp hxs hA fun j hjl => by
+      have := hj j hjl
+      rw [getElem!_map_range _ hjl] at this
+      rw [← hl] at this
+      exact (round_holds_iff hp hs hSTs hk hW2 hS hxs hjl).1 this
+    have e := addRoundKey_xorBytes p.cipher (Y := Y) (r := p.rounds) (by rw [hY, hbb])
+      (by rw [hbb]; exact hWr _ le_rfl)
+    rw [hbb] at e
+    conv_lhs => rw [← e]
+    rw [heq, show 2 * r + 1 = p.rounds - 1 by omega]
+  · have hS := hwit r (by omega)
+    simp only [hl, decide_false, Bool.not_false, ↓reduceIte] at h ⊢
+    obtain ⟨hz, hj⟩ := encSboxes_sound h
+    have heq := eq_shiftRows_subBytes hp (hSs r) hA fun j hjl => by
+      have := hj j hjl
+      rw [getElem!_map_range _ hjl] at this
+      exact (round_holds_iff hp hs hSTs hk hW2 hS (hSs r) hjl).1 this
+    refine ⟨hz, fun _ => ⟨heq, ?_⟩, fun h' => h'.elim⟩
+    rw [heq] at hS
+    rw [val_xor (val_bitwiseMixColumns hS (by simp [shiftRows, hbb, hnb]))
+      (val_rk hk p (hWr _ (by omega)))
+      (by have := hWr (2 * r + 2) (by omega); simp [mixColumns, shiftRows, hbb]; omega), ← hbb,
+      xorBytes_extract _ (by simp [mixColumns, shiftRows]) (by rw [hbb]; exact hWr _ (by omega))]
+    rfl
+
+theorem encStep_fst {p : ParamSet} {output w k : Wires} {zs : Prop × Wires} {r : ℕ}
+    (h : (encStep p p.proverCtx (holdsSink p.field) output w k zs r).1) : zs.1 := by
+  unfold encStep at h
+  dsimp only at h
+  by_cases hl : r = p.rounds / 2 - 1
+  · simp only [hl, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+    exact (encSboxes_sound h).1
+  · simp only [hl, decide_false, Bool.not_false, ↓reduceIte] at h
+    exact (encSboxes_sound h).1
+
+/-- **Soundness of one block**: if the encryption constraints vanish on wires holding the input
+block `X`, the key schedule `W`, any witness states `Ss` and any output `Y`, then the witness
+states are the AES states and `Y` is the encryption of `X` under `W`. -/
+theorem encConstraints_sound {p : ParamSet} (hp : p ∈ allParamSets) {z : Prop}
+    {input output w k : Wires} {W X Y : Array UInt8} {Ss : ℕ → Array UInt8}
+    (hX : X.size = 4 * p.nst) (hin : input.val = bytesBits X) (hk : k.val = bytesBits W)
+    (hW : 4 * p.nst * (p.rounds + 1) ≤ W.size)
+    (hwit : ∀ r < p.rounds / 2 - 1, (w.extract (32 * p.nst * r) (32 * p.nst)).val = bytesBits (Ss r))
+    (hSs : ∀ r, (Ss r).size = 4 * p.nst)
+    (hout : output.val = bytesBits Y) (hY : Y.size = 4 * p.nst)
+    (h : p.encConstraints p.proverCtx (holdsSink p.field) z input output w k) :
+    z ∧ (∀ r < p.rounds / 2 - 1, Ss r = shiftRows p.cipher (subBytes (aesState p.cipher W X (2 * r + 1)))) ∧
+      Y = addRoundKey p.cipher W p.rounds
+        (shiftRows p.cipher (subBytes (aesState p.cipher W X (p.rounds - 1)))) := by
+  -- Induction on the round pairs, as in `encConstraints_holds`, reading each step backwards.
+  obtain ⟨hnb, -, -⟩ := cipher_facts p hp
+  obtain ⟨hev, h4⟩ := rounds_facts p hp
+  have hbb : p.cipher.blockBytes = 4 * p.nst := by rw [Shape.blockBytes, hnb]
+  have hb4 : 4 * p.nst ≤ W.size := le_trans (Nat.le_mul_of_pos_right _ (by omega)) hW
+  rw [encConstraints_eq] at h
+  set f := encStep p p.proverCtx (holdsSink p.field) output w k
+  set z0 : Prop × Wires := (z, input.xor (k.extract 0 (32 * p.nst)))
+  have key : ∀ n ≤ p.rounds / 2, ((List.range' 0 n).foldl f z0).1 →
+      z ∧ (∀ r < n, r ≠ p.rounds / 2 - 1 →
+        Ss r = shiftRows p.cipher (subBytes (aesState p.cipher W X (2 * r + 1)))) ∧
+      (n < p.rounds / 2 → ((List.range' 0 n).foldl f z0).2.val =
+        bytesBits (aesState p.cipher W X (2 * n))) ∧
+      (n = p.rounds / 2 → Y = addRoundKey p.cipher W p.rounds
+        (shiftRows p.cipher (subBytes (aesState p.cipher W X (p.rounds - 1))))) := by
+    intro n
+    induction n with
+    | zero =>
+      intro _ hz
+      refine ⟨hz, fun r hr => absurd hr (by omega), fun _ => ?_, fun h0 => by omega⟩
+      have h0 := val_rk hk p (i := 0) (by nlinarith)
+      simp only [Nat.mul_zero, Nat.zero_add] at h0
+      simp only [List.range'_zero, List.foldl_nil, z0]
+      rw [val_xor hin h0 (by simp; omega), ← hbb]
+      show _ = bytesBits (addRoundKey p.cipher W 0 X)
+      exact congrArg bytesBits (by
+        have := xorBytes_extract p.cipher (X := X) (W := W) (r := 0) (by rw [hX, hbb])
+          (by rw [hbb]; nlinarith)
+        simpa using this)
+    | succ n ih =>
+      intro hn hf
+      rw [List.range'_concat, List.foldl_append, List.foldl_cons, List.foldl_nil, Nat.zero_add,
+        Nat.one_mul] at hf ⊢
+      obtain ⟨hz, hS, hst, -⟩ := ih (by omega) (encStep_fst hf)
+      obtain ⟨-, hnl, hl⟩ := encStep_sound hp hk hW hwit hSs hout hY (by omega) (hst (by omega)) hf
+      refine ⟨hz, fun r hr hne => ?_, fun hlt => ?_, fun heq => hl (by omega)⟩
+      · rcases Nat.lt_succ_iff_lt_or_eq.1 hr with hr | rfl
+        · exact hS r hr hne
+        · exact (hnl hne).1
+      · rw [(hnl (by omega)).2]
+        congr 2
+  obtain ⟨hz, hS, -, hY'⟩ := key _ le_rfl h
+  exact ⟨hz, fun r hr => hS r (by omega) (by omega), hY' rfl⟩
 
 /-! ## The recorded states -/
 

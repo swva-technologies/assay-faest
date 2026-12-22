@@ -463,4 +463,42 @@ theorem elem_invSboxValue {p : ParamSet} (hp : p ∈ allParamSets) (t : UInt8) :
     elem_byteCombineBits hp (toNat_lt_256 _), ← map_pow, invAffineByte_sub, elem_ginvK_pow,
     pow_254_pow_254_field8]
 
+/-- `invAffineByte` inverts the S-box's affine map on every byte (checked by the kernel). -/
+theorem affine_invAffineByte_all : (List.range 256).all (fun s =>
+    affineLin (invAffineByte s.toUInt8) ^^^ 0x63 == s.toUInt8) = true := by decide +kernel
+
+/-- The inverse affine map is injective. -/
+theorem invAffineByte_injective : Function.Injective invAffineByte := by
+  -- It has the affine map as a left inverse.
+  have h : ∀ s : UInt8, affineLin (invAffineByte s) ^^^ 0x63 = s := fun s => by
+    have := List.all_eq_true.1 affine_invAffineByte_all s.toNat (List.mem_range.2 s.toNat_lt)
+    simpa using this
+  intro a b hab
+  rw [← h a, ← h b, hab]
+
+theorem toNat_lt_field8 (b : UInt8) : b.toNat < 2 ^ field8.bits := b.toNat_lt
+
+/-- `ginvK` is an involution. -/
+theorem ginvK_ginvK (b : UInt8) : ginvK (ginvK b) = b := by
+  -- Its image is `x ↦ x^254`, and `(x^254)^254 = x` in `F_{2^8}`.
+  apply UInt8.toNat_inj.1
+  refine field8.elem_inj field8_wellFormed (toNat_lt_field8 _) (toNat_lt_field8 _) ?_
+  rw [elem_ginvK_pow, elem_ginvK_pow, pow_254_pow_254_field8]
+
+/-- **The inverse S-box polynomial's value is the embedded `t` exactly when its input is the
+inverse-affine image of `S(t)`**: the soundness of one S-box constraint. -/
+theorem elem_invSboxValue_eq_iff {p : ParamSet} (hp : p ∈ allParamSets) (y t : UInt8) :
+    p.field.elem (invSboxValue p.field (conjValue p.field (p.byteCombineBits y.toNat))) =
+        p.field.elem (p.byteCombineBits t.toNat) ↔ y = invAffineByte (sub t) := by
+  -- Both sides through the embedding: `y^254 = t` in `F_{2^8}`, that is `y = t^254`.
+  rw [elem_invSboxValue_conj (field_wellFormed hp), elem_byteCombineBits hp (toNat_lt_256 _),
+    elem_byteCombineBits hp (toNat_lt_256 _), ← map_pow, invAffineByte_sub, ← elem_ginvK_pow]
+  constructor
+  · intro h
+    have h' := field8.elem_inj field8_wellFormed (toNat_lt_field8 _) (toNat_lt_field8 _)
+      (byteEmbedding_injective hp h)
+    rw [← UInt8.toNat_inj.1 h', ginvK_ginvK]
+  · rintro rfl
+    rw [ginvK_ginvK]
+
 end FAEST
