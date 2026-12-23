@@ -92,6 +92,10 @@ FAEST/
   ByteOverlay.lean       The simulator's game: byte EUF-NMA of the overlay forger plus a chain collision (proofs)
   ByteUnforgeable.lean   EUF-CMA under the named signing-simulator assumption SimulatesSigner; to OWF key recovery (proofs)
   ByteGrind.lean         The programming signer draws its grinding challenges first, in distribution (proofs)
+  GgmTree.lean           The GGM tree node by node: a recursion on the node index; hidden paths closed upwards (proofs)
+  GgmOpening.lean        The opening reads only nodes off the hidden paths (proofs)
+  GgmView.lean           The GGM tree with its hidden seeds' expansions as Assay's keyed tree; the view the signer reads (proofs)
+  GgmSigner.lean         The signer from the tree's view; its paths and hidden seeds give way to uniform strings, PRG hybrid (proofs)
   Witness.lean           The extended witness
   Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ
   Sign.lean              Signing (executable): challenges, grinding, encoding

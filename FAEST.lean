@@ -52,6 +52,10 @@ public import FAEST.ByteSimulator
 public import FAEST.ByteOverlay
 public import FAEST.ByteUnforgeable
 public import FAEST.ByteGrind
+public import FAEST.GgmTree
+public import FAEST.GgmOpening
+public import FAEST.GgmView
+public import FAEST.GgmSigner
 
 /-!
 # FAEST

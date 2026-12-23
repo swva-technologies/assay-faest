@@ -288,8 +288,16 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   that the programming signer may draw its grinding challenges first: whether a `chall_3` is
   accepted depends on `chall_3` alone (the grinding check and the opening's node count), so
   programmed grinding is fresh draws until one is accepted, independent of the commitment, and
-  swaps to the front in distribution (`signerOn_progSignImpl_evalDistEq`). `ByteOverlay.lean` reduces the simulator's
-  game to byte-level EUF-NMA with Assay's overlay forger: a verification that asks a programmed
+  swaps to the front in distribution (`signerOn_progSignImpl_evalDistEq`). Then the GGM tree:
+  `GgmView.lean` writes it as Assay's keyed tree, extended by one level below the leaves (a leaf's
+  seed keys a child that expands it into the bytes of the small VOLEs), with the hidden paths and
+  the hidden seeds marked; `GgmSigner.lean` shows that the signer reads the tree only through the
+  view (the opening reads no node on a hidden path, `GgmOpening.lean`), so the programming signer
+  samples the real view (`grindFirstSigner_evalDistEq`), and Assay's keyed-tree hybrid replaces it
+  depth by depth by uniform strings at the PRG's multi-key challenge advantages
+  (`signerGame_grindFirstSigner_le`). Past the tree's depth, the root's high bits and the hidden
+  seeds' expansions are uniform, and the hidden leaves' commitments are hashes of uniform strings.
+  `ByteOverlay.lean` reduces the simulator's game to byte-level EUF-NMA with Assay's overlay forger: a verification that asks a programmed
   `chall_3` point has a chain `pk ‖ msg → μ → chall_1 → chall_2` to it from the forged message,
   and the simulator's point has one from a signed message, so two distinct inputs among the
   `μ`, `chall_1`, `chall_2` queries have equal answers (`(qH + 3N + 3)² · collisionCost`).
