@@ -318,27 +318,6 @@ theorem ParentClosed.of_isBelow {s : Array Bool} (hs : ParentClosed s) :
     rw [pow_succ', ← Nat.div_div_eq_div_mul] at h
     rwa [show (β + 1) / 2 = (β - 1) / 2 + 1 by omega] at h
 
-/-- A list with one length is one string of it. -/
-theorem exists_of_forall₂_singleton {l : List ByteArray} {n : ℕ}
-    (h : List.Forall₂ (fun b n => b.size = n) l [n]) : ∃ b, l = [b] ∧ b.size = n := by
-  rcases l with _ | ⟨a, l⟩
-  · cases h
-  · rw [List.forall₂_cons] at h
-    obtain ⟨ha, hl⟩ := h
-    rw [List.forall₂_nil_right_iff] at hl
-    exact ⟨a, by rw [hl], ha⟩
-
-/-- A list with two lengths is two strings of them. -/
-theorem exists_of_forall₂_pair {l : List ByteArray} {n m : ℕ}
-    (h : List.Forall₂ (fun b n => b.size = n) l [n, m]) :
-    ∃ c b, l = [c, b] ∧ c.size = n ∧ b.size = m := by
-  rcases l with _ | ⟨a, l⟩
-  · cases h
-  · rw [List.forall₂_cons] at h
-    obtain ⟨ha, hl⟩ := h
-    obtain ⟨b, rfl, hb⟩ := exists_of_forall₂_singleton hl
-    exact ⟨a, b, rfl, ha, hb⟩
-
 /-- **The hybrid view shows a hidden seed's expansion**: at its node (`expNode`), one string of
 `voleBytes` bytes, after the commitment for FAEST-EM. -/
 theorem ParamSet.exists_hiddenExp_of_mem_treeViewHybrid (hp : p ∈ allParamSets) {D : ℕ}
@@ -371,12 +350,15 @@ theorem ParamSet.exists_hiddenExp_of_mem_treeViewHybrid (hp : p ∈ allParamSets
     · simp only [ParamSet.expNode, ParamSet.expList, hem, Bool.false_eq_true, ↓reduceIte,
         show 2 * α + 1 ≠ 0 by omega, show ¬ 2 * α + 1 < p.leaves - 1 by omega,
         show ¬ 2 * α + 1 < 2 * p.leaves - 1 by omega] at hβ ⊢
-      obtain ⟨b, hb, hbs⟩ := exists_of_forall₂_singleton hβ
-      exact ⟨ByteArray.empty, b, hb, hbs⟩
+      obtain ⟨b, u, hbs, hu, hb⟩ := List.forall₂_cons_right_iff.1 hβ
+      rw [List.forall₂_nil_right_iff] at hu
+      exact ⟨ByteArray.empty, b, by rw [hb, hu], hbs⟩
     · simp only [ParamSet.expNode, ParamSet.expList, hem, ↓reduceIte, show α ≠ 0 by omega,
         show ¬ α < p.leaves - 1 by omega, hα] at hβ ⊢
-      obtain ⟨c, b, hb, -, hbs⟩ := exists_of_forall₂_pair hβ
-      exact ⟨c, b, hb, hbs⟩
+      obtain ⟨c, u, -, hu, hc⟩ := List.forall₂_cons_right_iff.1 hβ
+      obtain ⟨b, u', hbs, hu', hb⟩ := List.forall₂_cons_right_iff.1 hu
+      rw [List.forall₂_nil_right_iff] at hu'
+      exact ⟨c, b, by rw [hc, hb, hu'], hbs⟩
   · intro γ _ hγ
     cases hem : p.em
     · rw [show p.expNode α = 2 * α + 1 by simp [ParamSet.expNode, hem]] at hγ
@@ -438,7 +420,9 @@ theorem ParamSet.exists_hi_of_mem_treeViewHybrid (hp : p ∈ allParamSets) {D : 
         (List.forall₂_same.2 fun x _ => size_prg p _ _ _ _))) 0 0 k V hV
     (β := 0) (KeyedTree.isBelow_zero _) ?_ ?_
   · simp only [G, ParamSet.revealLens, ↓reduceIte] at hβ
-    exact exists_of_forall₂_singleton hβ
+    obtain ⟨b, u, hbs, hu, hb⟩ := List.forall₂_cons_right_iff.1 hβ
+    rw [List.forall₂_nil_right_iff] at hu
+    exact ⟨b, by rw [hb, hu], hbs⟩
   · intro γ _ hγ
     obtain rfl : γ = 0 := by
       obtain ⟨n, hn⟩ := KeyedTree.isBelow_iff.1 hγ
