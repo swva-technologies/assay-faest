@@ -453,4 +453,32 @@ example (p : ParamSet) (t : Crt.Tables) (pk sk msg : ByteArray) (c : p.cmaSpec.Q
     p.signerOn t p.progSignImpl pk sk msg c =ᵈ p.grindFirstSigner t pk sk msg c :=
   p.signerOn_progSignImpl_evalDistEq t pk sk msg c
 
+-- The programming signer (grinding drawn first) samples the GGM tree's view.
+open OracleSpec OracleComp Assay.RandomOracle in
+example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = false)
+    (pk sk msg : ByteArray) (c : p.cmaSpec.QueryCache) :
+    p.grindFirstSigner t pk sk msg c =ᵈ
+      samplingSigner (fun _ sk msg c => p.treeSignerStart sk msg c)
+        (fun _ sk _ s V => p.treeSignerFinish t sk s V) p.treeView pk sk msg c :=
+  p.grindFirstSigner_evalDistEq t hp hem pk sk msg c
+
+-- The GGM paths to the hidden leaves and the hidden seeds are pseudorandom, for the signer.
+open OracleSpec OracleComp Assay.RandomOracle ENNReal in
+example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = false)
+    {α : Type} (keygen : ProbComp (ByteArray × ByteArray))
+    (main : ByteArray → OracleComp ((unifSpec + p.cmaSpec) + (ByteArray →ₒ ByteArray)) α)
+    (judge : ByteArray → α → QueryLog (ByteArray →ₒ ByteArray) →
+      OracleComp (unifSpec + p.cmaSpec) Bool) (D : ℕ) :
+    Pr{let b ← signerGame keygen (p.grindFirstSigner t) main judge}[b = true] ≤
+      Pr{let b ← signerGame keygen
+          (samplingSigner (fun _ sk msg c => p.treeSignerStart sk msg c)
+            (fun _ sk _ s V => p.treeSignerFinish t sk s V) (p.treeViewHybrid D))
+          main judge}[b = true] +
+        ∑ d ∈ Finset.range D, chalAdvantage (keyedReal p.prgAt) (keyedIdeal idealBytes)
+          (simulateQ (chalRelay (KeyedTree.treeRelay
+            (fun z : ByteArray × Array ℕ × ByteArray => p.ggmTree z.1 z.2.1 z.2.2) idealBytes d))
+            (signerReduction keygen (fun _ sk msg c => p.treeSignerStart sk msg c)
+              (fun _ sk _ s V => p.treeSignerFinish t sk s V) main judge)) :=
+  p.signerGame_grindFirstSigner_le t hp hem keygen main judge D
+
 end FAEST

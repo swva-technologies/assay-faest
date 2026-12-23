@@ -56,6 +56,26 @@ def matMulTbl (table : Array Nat) (src cols : Nat) : Nat :=
   (List.range cols).foldl (fun acc c => if parity (table[c]! &&& src) then acc ||| (1 <<< c)
     else acc) 0
 
+/-- The length in bytes of a leaf seed's expansion for the small VOLEs. -/
+def ParamSet.voleBytes (p : ParamSet) : Nat := (p.ellHat + 7) / 8
+
+/-- The small VOLE of tree `i` from its leaves' expansions `r`: `(u_i, [v_0, …, v_{depth-1}])`,
+halving the leaves `depth` times. -/
+def ParamSet.convertToVoleExp (p : ParamSet) (r : Array Nat) (i : Nat) : Nat × Array Nat :=
+  Id.run do
+  let mut r := r
+  let mut v : Array Nat := #[]
+  for _ in [0:p.depth i] do
+    let half := r.size / 2
+    let mut vj := 0
+    let mut next : Array Nat := Array.mkEmpty half
+    for idx in [0:half] do
+      vj := vj ^^^ r[2 * idx + 1]!
+      next := next.push (r[2 * idx]! ^^^ r[2 * idx + 1]!)
+    v := v.push vj
+    r := next
+  return (r[0]!, v)
+
 /-- The small VOLE of tree `i` from its leaf seeds: `(u_i, [v_0, …, v_{depth-1}])`. With
 `bot`, the first seed is unknown and its expansion is taken as zero (the verifier's case, where
 `u_i` is meaningless). -/
@@ -77,6 +97,14 @@ def ParamSet.convertToVole (p : ParamSet) (iv : ByteArray) (seeds : Array ByteAr
     r := next
   return (r[0]!, v)
 
+/-- A small VOLE from seeds is the small VOLE from their expansions. -/
+theorem ParamSet.convertToVole_eq_exp (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArray)
+    (i : Nat) (bot : Bool) :
+    p.convertToVole iv seeds i bot =
+      p.convertToVoleExp ((Array.range seeds.size).map fun j =>
+        if bot && j = 0 then 0 else bitsOf (p.prg seeds[j]! iv (i ^^^ 2 ^ 31) p.voleBytes)) i :=
+  rfl
+
 /-- The small VOLEs of all trees from the leaf seeds of all trees: each tree's `u_i`, and the
 rows `v` of the trees one after the other. -/
 def ParamSet.smallVoles (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArray) :
@@ -89,6 +117,25 @@ def ParamSet.smallVoles (p : ParamSet) (iv : ByteArray) (seeds : Array ByteArray
     us := us.push ui
     vRowsRaw := vRowsRaw ++ vi
   return (us, vRowsRaw)
+
+/-- The small VOLEs of all trees from each tree's leaf expansions `r i`. -/
+def ParamSet.smallVolesOf (p : ParamSet) (r : Nat → Array Nat) : Array Nat × Array Nat :=
+  Id.run do
+  let mut us : Array Nat := #[]
+  let mut vRowsRaw : Array Nat := #[]
+  for i in [0:p.tau] do
+    let (ui, vi) := p.convertToVoleExp (r i) i
+    us := us.push ui
+    vRowsRaw := vRowsRaw ++ vi
+  return (us, vRowsRaw)
+
+/-- The small VOLEs from seeds are the small VOLEs from the seeds' expansions. -/
+theorem ParamSet.smallVoles_eq_smallVolesOf (p : ParamSet) (iv : ByteArray)
+    (seeds : Array ByteArray) :
+    p.smallVoles iv seeds = p.smallVolesOf fun i =>
+      let sd := seeds.extract (p.leafOffset i) (p.leafOffset i + p.width i)
+      (Array.range sd.size).map fun j => bitsOf (p.prg sd[j]! iv (i ^^^ 2 ^ 31) p.voleBytes) :=
+  rfl
 
 /-- The verifier's rows `q` of the trees one after the other, from the leaf seeds (the hidden
 leaf of tree `i` is `hidden[i]`, its seed unused) and the corrections `c`: tree `i`'s small VOLE
@@ -144,21 +191,22 @@ def ParamSet.gateHashWith (p : ParamSet) (hash5 : ByteArray → ByteArray) (iv :
 def ParamSet.gateHash (p : ParamSet) (iv : ByteArray) (e l : Nat) : Nat :=
   p.gateHashWith (p.shakeHash 5) iv e l
 
-/-- The prover's VOLE commitment under the root key from the batch vector commitment `bavc`,
-with `H5` given as a function. -/
-def ParamSet.voleCommitOf (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Tables)
-    (rootKey iv : ByteArray) (bavc : Bavc) : VoleCommitment := Id.run do
+/-- The prover's VOLE commitment from the batch vector commitment `bavc`, the small VOLEs `sv`
+and the masks' high bits `hi` (the root key's PRG output at tweak `2^31 - 1`), with `H5` given
+as a function. -/
+def ParamSet.voleCommitSv (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Tables)
+    (hi iv : ByteArray) (bavc : Bavc) (sv : Array Nat × Array Nat) : VoleCommitment := Id.run do
   let lam := p.lambda
   let ellBytes := p.ell / 8
   let nd := lam - p.wGrind
   let nMultBytes := (p.nMult + 7) / 8
-  let (us, vRowsRaw) := p.smallVoles iv bavc.seeds
+  let (us, vRowsRaw) := sv
   let cols := columnsOf vRowsRaw p.ellHat
   let u := slice us[0]! 0 p.ell
   let mut c := ByteArray.empty
   for i in [1:p.tau] do
     c := c ++ bytesOf (u ^^^ slice us[i]! 0 p.ell) ellBytes
-  let uHiAll := bitsOf (p.prg rootKey iv (2 ^ 31 - 1) ((nMaskCount * p.wGrind + 7) / 8))
+  let uHiAll := bitsOf hi
   let mut uBar : Array Nat := #[]
   let mut rTilde : Array Nat := #[]
   for m in [0:nMaskCount] do
@@ -190,6 +238,26 @@ def ParamSet.voleCommitOf (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : 
     matMulTbl t.wTree rTilde[m]! lam ^^^ matMulTbl t.wGate gates[m]! lam
   let cMult := cMultM.foldl (fun acc x => acc ++ bytesOf x nMultBytes) ByteArray.empty
   return ⟨bavc, c, cMult, u, p.liftColumns t cols, uBar, vBar⟩
+
+/-- The prover's VOLE commitment from the batch vector commitment `bavc` and the masks' high bits
+`hi`, with `H5` given as a function. -/
+def ParamSet.voleCommitHi (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Tables)
+    (hi iv : ByteArray) (bavc : Bavc) : VoleCommitment :=
+  p.voleCommitSv hash5 t hi iv bavc (p.smallVoles iv bavc.seeds)
+
+/-- The prover's VOLE commitment under the root key from the batch vector commitment `bavc`,
+with `H5` given as a function. -/
+def ParamSet.voleCommitOf (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Tables)
+    (rootKey iv : ByteArray) (bavc : Bavc) : VoleCommitment :=
+  p.voleCommitHi hash5 t (p.prg rootKey iv (2 ^ 31 - 1) ((nMaskCount * p.wGrind + 7) / 8)) iv bavc
+
+/-- The VOLE commitment from the small VOLEs reads only the commitment `h` of the batch vector
+commitment: other nodes give the same commitment, with those nodes. -/
+theorem ParamSet.voleCommitSv_nodes (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Tables)
+    (hi iv : ByteArray) (bavc : Bavc) (sv : Array Nat × Array Nat) (nodes : Array ByteArray) :
+    p.voleCommitSv hash5 t hi iv { bavc with nodes := nodes } sv =
+      { p.voleCommitSv hash5 t hi iv bavc sv with bavc := { bavc with nodes := nodes } } :=
+  rfl
 
 /-- The prover's VOLE commitment under the root key, with `H0`, `H1` and `H5` given as
 functions. -/
