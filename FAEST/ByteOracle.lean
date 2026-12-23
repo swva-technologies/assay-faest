@@ -87,19 +87,20 @@ abbrev ParamSet.byteQuery (p : ParamSet) (t : (ByteArray ⊕ ByteArray) ⊕ (Has
 
 /-- The verifier's view of the VOLE from the opening's commitment `h` and leaf seeds: `Δ`, `h`,
 and the rows and masks the seeds commit to at `chall_3`. -/
-def ParamSet.voleFromBavc (p : ParamSet) (t : Crt.Tables) (iv chall3 c cMult h : ByteArray)
-    (seeds : Array ByteArray) : VoleReconstruction :=
-  let response := p.voleResponse t iv chall3 seeds c cMult
+def ParamSet.voleFromBavc (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
+    (iv chall3 c cMult h : ByteArray) (seeds : Array ByteArray) : VoleReconstruction :=
+  let response := p.voleResponse hash5 t iv chall3 seeds c cMult
   ⟨matMulTbl t.wCrt (slice (bitsOf chall3) 0 (p.lambda - p.wGrind)) p.lambda, h, response.1,
     response.2⟩
 
 /-- **The reconstruction reads `H0` at `iv` and `H1` at the trees' commitments and at their
 hashes' concatenation**, outside the Even–Mansour sets. -/
 theorem voleReconstructWith_eq_voleFromBavc {p : ParamSet} (hem : p.em = false)
-    (hash0 hash1 : ByteArray → ByteArray) (t : Crt.Tables) (iv chall3 decom c cMult : ByteArray) :
-    p.voleReconstructWith hash0 hash1 t iv chall3 decom c cMult =
+    (hash0 hash1 hash5 : ByteArray → ByteArray) (t : Crt.Tables)
+    (iv chall3 decom c cMult : ByteArray) :
+    p.voleReconstructWith hash0 hash1 hash5 t iv chall3 decom c cMult =
       (p.bavcKeys decom (p.decodeChallenge chall3) iv).map fun keys =>
-        p.voleFromBavc t iv chall3 c cMult
+        p.voleFromBavc hash5 t iv chall3 c cMult
           (hash1 (((List.range p.tau).map fun i =>
             hash1 (p.treeComs decom (p.decodeChallenge chall3) keys iv (hash0 iv) i)).foldl
               (· ++ ·) ByteArray.empty))
@@ -110,7 +111,7 @@ theorem voleReconstructWith_eq_voleFromBavc {p : ParamSet} (hem : p.em = false)
   simp only [hem, Bool.false_eq_true, ↓reduceIte, Option.map_map]
   rfl
 
-variable (p : ParamSet) (t : Crt.Tables)
+variable (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
 
 /-- **The verifier with oracle queries.** After the size and grinding checks: `μ = H8(pk ‖ msg)`,
 `iv = H4(iv_pre ‖ μ)`, `H0(iv)`, `H1` of each tree's commitments and of their hashes, which give
@@ -130,7 +131,7 @@ def ParamSet.verifyQ (pk msg sig : ByteArray) : OracleComp (unifSpec + p.byteSpe
     let ys ← (List.range p.tau).mapM fun i =>
       p.byteQuery (.inl (.inr (p.treeComs s.decom hidden keys iv.1 uhash.1 i)))
     let h ← p.byteQuery (.inl (.inr ((ys.map Subtype.val).foldl (· ++ ·) ByteArray.empty)))
-    let vr := p.voleFromBavc t iv.1 s.chall3 s.c s.cMult h.1
+    let vr := p.voleFromBavc hash5 t iv.1 s.chall3 s.c s.cMult h.1
       (p.treeSeeds hidden keys iv.1 uhash.1)
     let ch1 ← p.byteQuery (.inr (.chall1, mu.1 ++ vr.h ++ s.c ++ s.cMult ++ s.ivPre))
     let ch2 ← p.byteQuery (.inr (.chall2, ch1.1 ++ s.uTilde ++
@@ -148,7 +149,7 @@ noncomputable def byteNmaExperiment {W : Type} (gen : ProbComp (ByteArray × W))
   let (pk, _) ← gen
   (simulateQ p.byteSpec.romImpl (do
     let out ← forger pk
-    p.verifyQ t pk out.1 out.2)).run' ∅
+    p.verifyQ hash5 t pk out.1 out.2)).run' ∅
 
 /-! ## The verifier's hash functions read from a cache -/
 
@@ -180,11 +181,14 @@ def ParamSet.cacheTagged (p : ParamSet) (c : p.byteSpec.QueryCache) (tag : HashT
   | none => ⟨Array.replicate (p.outLength tag) 0⟩
 
 /-- **The verifier's hash functions read from a cache**, indexed as in `verifyWith`: `H0`, `H1`,
-`H4` (`iv`), `H8` (`μ`), `H9`, `H10` and `H11` (the challenges). -/
-def ParamSet.cacheHashes (p : ParamSet) (c : p.byteSpec.QueryCache) : ℕ → ByteArray → ByteArray
+`H4` (`iv`), `H5` (given), `H8` (`μ`), `H9`, `H10` and `H11` (the challenges). -/
+def ParamSet.cacheHashes (p : ParamSet) (hash5 : ByteArray → ByteArray) (c : p.byteSpec.QueryCache)
+    :
+    ℕ → ByteArray → ByteArray
   | 0 => p.cacheHash0 (p.bavcCache c)
   | 1 => p.cacheHash1 (p.bavcCache c)
   | 4 => p.cacheTagged c .iv
+  | 5 => hash5
   | 8 => p.cacheTagged c .mu
   | 9 => p.cacheTagged c .chall1
   | 10 => p.cacheTagged c .chall2
@@ -199,7 +203,7 @@ theorem ParamSet.cacheTagged_of_eq (p : ParamSet) {c : p.byteSpec.QueryCache} {t
 
 /-- Every output of `H10` read from a cache has the length of `chall_2`. -/
 theorem ParamSet.size_cacheHashes_ten (p : ParamSet) (c : p.byteSpec.QueryCache) (x : ByteArray) :
-    (p.cacheHashes c 10 x).size = 3 * (p.lambda / 8) + 8 := by
+    (p.cacheHashes hash5 c 10 x).size = 3 * (p.lambda / 8) + 8 := by
   show (p.cacheTagged c .chall2 x).size = _
   unfold ParamSet.cacheTagged
   split
@@ -264,9 +268,10 @@ end Caching
 
 /-- **The verifier's queries are cached** in `c`: `μ`, `iv`, the `H1` inputs of the
 reconstruction, and, for the reconstruction, the three challenges' inputs. -/
-def ParamSet.VerifierCached (p : ParamSet) (t : Crt.Tables) (c : p.byteSpec.QueryCache)
+def ParamSet.VerifierCached (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
+    (c : p.byteSpec.QueryCache)
     (pk msg sig : ByteArray) : Prop :=
-  let hash := p.cacheHashes c
+  let hash := p.cacheHashes hash5 c
   let s := p.sigFields sig
   let mu := p.verifierMu hash pk msg
   let iv := p.verifierIv hash mu s
@@ -274,7 +279,8 @@ def ParamSet.VerifierCached (p : ParamSet) (t : Crt.Tables) (c : p.byteSpec.Quer
     (c (.inr (.iv, s.ivPre ++ mu))).isSome ∧ (c (.inl (.inl iv))).isSome ∧
     (∀ qs, p.bavcQueries (hash 0) (hash 1) s.decom (p.decodeChallenge s.chall3) iv = some qs →
       ∀ x ∈ qs, (c (.inl (.inr x))).isSome) ∧
-    ∀ vr, p.voleReconstructWith (hash 0) (hash 1) t iv s.chall3 s.decom s.c s.cMult = some vr →
+    ∀ vr, p.voleReconstructWith (hash 0) (hash 1) (hash 5) t iv s.chall3 s.decom s.c s.cMult = some
+        vr →
       let chall1 := p.verifierChall1 hash mu vr.h s
       let chall2 := p.verifierChall2 hash chall1 vr s
       (c (.inr (.chall1, mu ++ vr.h ++ s.c ++ s.cMult ++ s.ivPre))).isSome ∧
@@ -287,10 +293,11 @@ on the hash functions read from the end cache, which caches every query of the v
 theorem verifyWith_of_mem_support_verifyQ (hem : p.em = false) {σ : Type}
     {impl : QueryImpl (unifSpec + p.byteSpec) (StateT σ ProbComp)}
     {cacheOf : σ → p.byteSpec.QueryCache} (himpl : Caches impl cacheOf) (pk msg sig : ByteArray)
-    (s₀ : σ) {z : Bool × σ} (hz : z ∈ support ((simulateQ impl (p.verifyQ t pk msg sig)).run s₀))
+    (s₀ : σ) {z : Bool × σ} (hz : z ∈ support ((simulateQ impl (p.verifyQ hash5 t pk msg sig)).run
+        s₀))
     (htrue : z.1 = true) :
-    p.verifyWith t (p.cacheHashes (cacheOf z.2)) pk msg sig = true ∧
-      p.VerifierCached t (cacheOf z.2) pk msg sig := by
+    p.verifyWith t (p.cacheHashes hash5 (cacheOf z.2)) pk msg sig = true ∧
+      p.VerifierCached hash5 t (cacheOf z.2) pk msg sig := by
   -- Walk the queries: each answer is cached at the end, so the cached hashes are the answers.
   classical
   unfold ParamSet.verifyQ at hz
@@ -311,7 +318,7 @@ theorem verifyWith_of_mem_support_verifyQ (hem : p.em = false) {σ : Type}
   simp only [hk] at hz
   obtain ⟨ys, s₄, hys, hc₄, hz⟩ := exists_of_mem_support_mapM_byteQuery himpl _ _ _ _ hz
   obtain ⟨h, s₅, hh, hc₅, hz⟩ := exists_of_mem_support_query_bind himpl _ _ _ hz
-  generalize hvrdef : p.voleFromBavc t iv.1 (p.sigFields sig).chall3 (p.sigFields sig).c
+  generalize hvrdef : p.voleFromBavc hash5 t iv.1 (p.sigFields sig).chall3 (p.sigFields sig).c
     (p.sigFields sig).cMult h.1 (p.treeSeeds (p.decodeChallenge (p.sigFields sig).chall3) keys
       iv.1 uh.1) = vr at hz
   obtain ⟨ch1, s₆, hch1, hc₆, hz⟩ := exists_of_mem_support_query_bind himpl _ _ _ hz
@@ -326,16 +333,16 @@ theorem verifyWith_of_mem_support_verifyQ (hem : p.em = false) {σ : Type}
   have m₃ : ∀ q y, cacheOf s₃ q = some y → cacheOf s₈ q = some y := fun q y h => m₄ _ _ (hc₄ _ _ h)
   have m₂ : ∀ q y, cacheOf s₂ q = some y → cacheOf s₈ q = some y := fun q y h => m₃ _ _ (hc₃ _ _ h)
   have m₁ : ∀ q y, cacheOf s₁ q = some y → cacheOf s₈ q = some y := fun q y h => m₂ _ _ (hc₂ _ _ h)
-  have e8 : p.verifierMu (p.cacheHashes (cacheOf s₈)) pk msg = mu.1 :=
+  have e8 : p.verifierMu (p.cacheHashes hash5 (cacheOf s₈)) pk msg = mu.1 :=
     p.cacheTagged_of_eq (m₁ _ _ hmu)
-  have e4 : p.verifierIv (p.cacheHashes (cacheOf s₈)) mu.1 (p.sigFields sig) = iv.1 :=
+  have e4 : p.verifierIv (p.cacheHashes hash5 (cacheOf s₈)) mu.1 (p.sigFields sig) = iv.1 :=
     p.cacheTagged_of_eq (m₂ _ _ hiv)
-  have e0 : p.cacheHashes (cacheOf s₈) 0 iv.1 = uh.1 := p.cacheHash0_of_eq (m₃ _ _ huh)
+  have e0 : p.cacheHashes hash5 (cacheOf s₈) 0 iv.1 = uh.1 := p.cacheHash0_of_eq (m₃ _ _ huh)
   have hysv : ys.map Subtype.val = (List.range p.tau).map fun i =>
-      p.cacheHashes (cacheOf s₈) 1 (p.treeComs (p.sigFields sig).decom
+      p.cacheHashes hash5 (cacheOf s₈) 1 (p.treeComs (p.sigFields sig).decom
         (p.decodeChallenge (p.sigFields sig).chall3) keys iv.1 uh.1 i) := by
     have h' : List.Forall₂ (fun a b => a = b) ((List.range p.tau).map fun i =>
-        p.cacheHashes (cacheOf s₈) 1 (p.treeComs (p.sigFields sig).decom
+        p.cacheHashes hash5 (cacheOf s₈) 1 (p.treeComs (p.sigFields sig).decom
           (p.decodeChallenge (p.sigFields sig).chall3) keys iv.1 uh.1 i))
         (ys.map Subtype.val) := by
       rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
@@ -343,20 +350,26 @@ theorem verifyWith_of_mem_support_verifyQ (hem : p.em = false) {σ : Type}
     rw [List.forall₂_eq_eq_eq] at h'
     exact h'.symm
   have e1 :
-      p.cacheHashes (cacheOf s₈) 1 ((ys.map Subtype.val).foldl (· ++ ·) ByteArray.empty) = h.1 :=
+      p.cacheHashes hash5 (cacheOf s₈) 1 ((ys.map Subtype.val).foldl (· ++ ·) ByteArray.empty) =
+          h.1 :=
     p.cacheHash1_of_eq (m₅ _ _ hh)
-  have hvr : p.voleReconstructWith (p.cacheHashes (cacheOf s₈) 0) (p.cacheHashes (cacheOf s₈) 1) t
+  have hvr : p.voleReconstructWith (p.cacheHashes hash5 (cacheOf s₈) 0) (p.cacheHashes hash5
+      (cacheOf s₈) 1)
+      (p.cacheHashes hash5 (cacheOf s₈) 5) t
       iv.1 (p.sigFields sig).chall3 (p.sigFields sig).decom (p.sigFields sig).c
       (p.sigFields sig).cMult = some vr := by
-    rw [voleReconstructWith_eq_voleFromBavc hem, hk, e0]
+    have e5 : p.cacheHashes hash5 (cacheOf s₈) 5 = hash5 := rfl
+    rw [voleReconstructWith_eq_voleFromBavc hem, hk, e0, e5]
     simp only [Option.map_some, ← hysv, e1, hvrdef]
-  have e9 : p.verifierChall1 (p.cacheHashes (cacheOf s₈)) mu.1 vr.h (p.sigFields sig) = ch1.1 := by
+  have e9 : p.verifierChall1 (p.cacheHashes hash5 (cacheOf s₈)) mu.1 vr.h (p.sigFields sig) = ch1.1
+      := by
     show p.cacheTagged (cacheOf s₈) .chall1 _ = _
     exact p.cacheTagged_of_eq (m₆ _ _ hch1)
-  have e10 : p.verifierChall2 (p.cacheHashes (cacheOf s₈)) ch1.1 vr (p.sigFields sig) = ch2.1 := by
+  have e10 : p.verifierChall2 (p.cacheHashes hash5 (cacheOf s₈)) ch1.1 vr (p.sigFields sig) = ch2.1
+      := by
     show p.cacheTagged (cacheOf s₈) .chall2 _ = _
     exact p.cacheTagged_of_eq (m₇ _ _ hch2)
-  have e11 : p.cacheHashes (cacheOf s₈) 11 (ch2.1 ++
+  have e11 : p.cacheHashes hash5 (cacheOf s₈) 11 (ch2.1 ++
       bytesOf (p.verifierA0 pk ch2.1 vr (p.sigFields sig)) (p.lambda / 8) ++
       (p.sigFields sig).a1toi ++ (p.sigFields sig).ctr) = ch3.1 := by
     show p.cacheTagged (cacheOf s₈) .chall3 _ = _

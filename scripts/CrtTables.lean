@@ -9,7 +9,10 @@ and checks, for each,
 * that every word equals the reference's header `kat/reference/tables/tables_<name>.h`
   (fetched from the pinned round-3 package by `scripts/fetch_kat.sh`), in the header's order;
 * that the stored `W_CRT` is the CRT lift of the tree moduli (`Tables.crtLiftHolds`);
-* that the tables compute `u · Δ mod p` on every basis pair (`Tables.basisIdentityHolds`).
+* that the tables compute `u · Δ mod p` on every basis pair (`Tables.basisIdentityHolds`);
+
+and, for every parameter set, that its tables have one gate per bit of `c_mult` and one tree
+modulus per small tree, of the tree's depth (`FAEST.ParamSet.tableShapeHolds`).
 -/
 
 open FAEST.Crt
@@ -48,4 +51,13 @@ def main : IO UInt32 := do
       (← IO.getStdout).flush
       if !ok then failures := failures + 1
   IO.println s!"{tableSpecs.length - failures}/{tableSpecs.length} table sets match"
-  return if failures = 0 then 0 else 1
+  let mut shapeFailures := 0
+  for p in FAEST.allParamSets do
+    let ok := match p.tables with
+      | some t => p.tableShapeHolds t
+      | none => false
+    if !ok then
+      IO.println s!"{p.name}: FAIL (table shape: gates, tree moduli and their degrees)"
+      shapeFailures := shapeFailures + 1
+  IO.println s!"{FAEST.allParamSets.length - shapeFailures}/{FAEST.allParamSets.length} parameter sets have the tables' shape"
+  return if failures = 0 && shapeFailures = 0 then 0 else 1

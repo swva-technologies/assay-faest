@@ -325,20 +325,21 @@ open Classical in
 /-- **The extracted response function**: at `chall_3`, the verifier's response of the extracted
 seeds if every seed off the hidden leaves that `chall_3` names was extracted; otherwise none.
 It depends only on what was known when the commitment was made. -/
-noncomputable def ParamSet.extractedResponse (p : ParamSet) (t : Crt.Tables) (known : Set ByteArray)
+noncomputable def ParamSet.extractedResponse (p : ParamSet) (hash5 : ByteArray → ByteArray)
+    (t : Crt.Tables) (known : Set ByteArray)
     (hash1 : ByteArray → ByteArray) (h iv uhash c cMult chall3 : ByteArray) :
     Option (Array ℕ × Array ℕ) :=
   if ∀ i < p.tau, ∀ x < p.width i, x ≠ (p.decodeChallenge chall3)[i]! →
       (p.extractedSeed known hash1 h iv uhash i x).isSome then
-    some (p.voleResponse t iv chall3 (p.extractedSeeds known hash1 h iv uhash) c cMult)
+    some (p.voleResponse hash5 t iv chall3 (p.extractedSeeds known hash1 h iv uhash) c cMult)
   else none
 
 /-- **Extractable binding, deterministic part.** Under the conditions of `extractedSeed_eq`,
 an accepted VOLE reconstruction to `h` is the extracted response at its challenge. -/
 theorem extractedResponse_eq {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
-    {hash0 hash1 : ByteArray → ByteArray} {known : Set ByteArray} {t : Crt.Tables}
+    {hash0 hash1 hash5 : ByteArray → ByteArray} {known : Set ByteArray} {t : Crt.Tables}
     {iv chall3 decom c cMult : ByteArray} {r : VoleReconstruction}
-    (hr : p.voleReconstructWith hash0 hash1 t iv chall3 decom c cMult = some r)
+    (hr : p.voleReconstructWith hash0 hash1 hash5 t iv chall3 decom c cMult = some r)
     (hq : ∀ qs, p.bavcQueries hash0 hash1 decom (p.decodeChallenge chall3) iv = some qs →
       ∀ x ∈ qs, x ∈ known)
     (hsize : ∀ x, (hash1 x).size = p.h1Bytes) (hinj : Set.InjOn hash1 known)
@@ -346,7 +347,7 @@ theorem extractedResponse_eq {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.e
     (hamb : ∀ i < p.tau, ∀ r r' : ByteArray, r.size = p.lambda / 8 → r'.size = p.lambda / 8 →
       (p.leafCommit r iv (hash0 iv) i).2 = (p.leafCommit r' iv (hash0 iv) i).2 →
         (p.leafCommit r iv (hash0 iv) i).1 = (p.leafCommit r' iv (hash0 iv) i).1) :
-    p.extractedResponse t known hash1 r.h iv (hash0 iv) c cMult chall3 =
+    p.extractedResponse hash5 t known hash1 r.h iv (hash0 iv) c cMult chall3 =
       some (r.qRows, r.qBar) := by
   -- Every seed off the hidden leaves is extracted and equals the opening's.
   obtain ⟨seeds, hb, -, hresp⟩ := voleReconstructWith_eq_some hr

@@ -33,7 +33,7 @@ namespace FAEST
 
 open OracleSpec OracleComp
 
-variable (p : ParamSet) (t : Crt.Tables)
+variable (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
 
 /-- The hidden paths leave a number of nodes to open within the opening's bounds. -/
 def ParamSet.openFits (hidden : Array Nat) : Bool :=
@@ -190,7 +190,7 @@ def ParamSet.respondGrindBy (sk : ByteArray) (cm : ByteArray × ByteArray × Byt
   let owfKey := sk.extract p.owfInputBytes (p.owfInputBytes + lb)
   let owfOut := owf p owfKey owfIn
   let witness := p.extendWitness owfKey owfIn
-  let vc := p.voleCommitOf (p.shakeHash 5) t (cm.2.1.extract 0 lb) cm.2.2.1 cm.2.2.2
+  let vc := p.voleCommitOf hash5 t (cm.2.1.extract 0 lb) cm.2.2.1 cm.2.2.2
   let ivPre := cm.2.1.extract lb (lb + ivBytes)
   let uBits := (Array.range p.ell).map fun i => if bit vc.u i then 1 else 0
   let uTilde := fun c1 : p.Challenge => p.elemsBytes (p.voleHash c1.1 (uBits ++ vc.uBar))
@@ -212,7 +212,7 @@ def ParamSet.respondGrindBy (sk : ByteArray) (cm : ByteArray × ByteArray × Byt
 `respondGrindBy`. -/
 def ParamSet.signGrindBy (h3 : ByteArray → m p.RandValue) (sk msg : ByteArray)
     (g : Option (ByteArray × ℕ)) : m (ByteArray × ByteArray) :=
-  p.commitBy byteQ h3 sk msg >>= fun cm => p.respondGrindBy t byteQ sk cm g
+  p.commitBy byteQ h3 sk msg >>= fun cm => p.respondGrindBy hash5 t byteQ sk cm g
 
 end respond
 
@@ -221,11 +221,11 @@ is `grindDraw`, then signing with that grinding outcome, then the draws written 
 the grinding prefix. -/
 theorem ParamSet.run_simulateQ_progSignImpl_signBy (sk msg : ByteArray)
     (c : p.byteSpec.QueryCache) :
-    (simulateQ p.progSignImpl (p.signBy t p.cmaQuery p.randQuery sk msg)).run c =ᵈ
+    (simulateQ p.progSignImpl (p.signBy hash5 t p.cmaQuery p.randQuery sk msg)).run c =ᵈ
       (do
         let g ← p.grindDraw grindFuel 0
         let r ← (simulateQ p.progSignImpl
-          (p.signGrindBy t p.cmaQuery p.randQuery sk msg g.1)).run c
+          (p.signGrindBy hash5 t p.cmaQuery p.randQuery sk msg g.1)).run c
         pure (r.1.1, p.writeGrind r.1.2 0 g.2 r.2)) := by
   -- Strategy: split off the commitment phase; on each of its outcomes the challenge phase is
   -- `run_simulateQ_progSignImpl_challengePhase`; then swap the draws past the commitment.
@@ -242,13 +242,13 @@ noncomputable def ParamSet.grindFirstSigner (_pk sk msg : ByteArray) (c : p.cmaS
   (fun z => (z.1, p.withByte c z.2)) <$> (do
     let g ← p.grindDraw grindFuel 0
     let r ← (simulateQ p.progSignImpl
-      (p.signGrindBy t p.cmaQuery p.randQuery sk msg g.1)).run c.fst
+      (p.signGrindBy hash5 t p.cmaQuery p.randQuery sk msg g.1)).run c.fst
     pure (r.1.1, p.writeGrind r.1.2 0 g.2 r.2))
 
 /-- **The programming signer draws its grinding challenges first**, in distribution. -/
 theorem ParamSet.signerOn_progSignImpl_evalDistEq (pk sk msg : ByteArray)
     (c : p.cmaSpec.QueryCache) :
-    p.signerOn t p.progSignImpl pk sk msg c =ᵈ p.grindFirstSigner t pk sk msg c :=
-  EvalDistEq.map (p.run_simulateQ_progSignImpl_signBy t sk msg c.fst) _
+    p.signerOn hash5 t p.progSignImpl pk sk msg c =ᵈ p.grindFirstSigner hash5 t pk sk msg c :=
+  EvalDistEq.map (p.run_simulateQ_progSignImpl_signBy hash5 t sk msg c.fst) _
 
 end FAEST

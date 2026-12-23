@@ -33,7 +33,7 @@ namespace FAEST
 
 open OracleSpec OracleComp Assay.RandomOracle
 
-variable (p : ParamSet) (t : Crt.Tables)
+variable (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
 
 /-- A cache of the signer's oracles with its shared part replaced by `b`. -/
 def ParamSet.withByte (c : p.cmaSpec.QueryCache) (b : p.byteSpec.QueryCache) :
@@ -96,7 +96,8 @@ theorem ParamSet.isQueryBoundP_simulateQ_byteToCma {α : Type} (oa : OracleComp 
 /-- The response phase with the verifier's queries, among the signer's oracles. -/
 theorem ParamSet.simulateQ_respondBy_byteToCma (sk : ByteArray)
     (cm : ByteArray × ByteArray × ByteArray × Bavc) :
-    simulateQ p.byteToCma (p.respondBy t p.byteQuery sk cm) = p.respondBy t p.cmaQuery sk cm := by
+    simulateQ p.byteToCma (p.respondBy hash5 t p.byteQuery sk cm) = p.respondBy hash5 t p.cmaQuery
+        sk cm := by
   unfold ParamSet.respondBy
   simp [simulateQ_grindBy, p.simulateQ_byteToCma_byteQuery]
 
@@ -109,7 +110,7 @@ theorem ParamSet.simulateQ_bavcCommitBy_byteToCma (rootKey iv : ByteArray) :
 
 /-- **Signing asks `H3` once.** -/
 theorem ParamSet.isQueryBoundP_saltedSign (pk sk msg : ByteArray) :
-    IsQueryBoundP (p.saltedSign t pk sk msg) (fun q => h3Query p q = true) 1 := by
+    IsQueryBoundP (p.saltedSign hash5 t pk sk msg) (fun q => h3Query p q = true) 1 := by
   rw [ParamSet.saltedSign, p.signBy_eq_commitBy_bind]
   simp only [ParamSet.commitBy, bind_assoc, pure_bind]
   refine (isQueryBoundP_query_bind_iff _ _ _ _).2 ⟨Or.inl (by simp [h3Query]), fun mu => ?_⟩
@@ -130,19 +131,21 @@ the rest of the cache kept. -/
 noncomputable def ParamSet.signerOn
     (impl : QueryImpl (unifSpec + p.cmaSpec) (StateT p.byteSpec.QueryCache ProbComp))
     (pk sk msg : ByteArray) (c : p.cmaSpec.QueryCache) : ProbComp (ByteArray × p.cmaSpec.QueryCache) :=
-  (fun z => (z.1, p.withByte c z.2)) <$> (simulateQ impl (p.saltedSign t pk sk msg)).run c.fst
+  (fun z => (z.1, p.withByte c z.2)) <$> (simulateQ impl (p.saltedSign hash5 t pk sk msg)).run c.fst
 
 /-- **The fresh-salt signer is the real signer on the shared cache**: its one `H3` query, of a
 private random oracle that starts empty, is a uniform value. -/
 theorem ParamSet.freshSaltSigner_eq_signerOn (pk sk msg : ByteArray) (c : p.cmaSpec.QueryCache) :
-    freshSaltSigner (p.saltedSign t) pk sk msg c = p.signerOn t p.realSignImpl pk sk msg c := by
+    freshSaltSigner (p.saltedSign hash5 t) pk sk msg c = p.signerOn hash5 t p.realSignImpl pk sk
+        msg c := by
   have hproj := IsQueryBound.map_run_simulateQ_eq_of_query_map_eq
     (impl₁ := freshSaltImpl (hs := p.byteSpec) (R := p.RandValue)) (impl₂ := p.realSignImpl)
-    (p.isQueryBoundP_saltedSign t pk sk msg)
+    (p.isQueryBoundP_saltedSign hash5 t pk sk msg)
     (fun st b => b ≤ 1 ∧ (b = 1 → st.2 = ∅)) (fun st => st.1.fst) ?_ ?_ (c, ∅) ⟨le_rfl, fun _ => rfl⟩
   · have hpres := simulateQ_run_preserves_inv_of_query
       (freshSaltImpl (hs := p.byteSpec) (R := p.RandValue))
-      (fun st => ∀ x, st.1 (.inr x) = c (.inr x)) ?_ (p.saltedSign t pk sk msg) (c, ∅) fun _ => rfl
+      (fun st => ∀ x, st.1 (.inr x) = c (.inr x)) ?_ (p.saltedSign hash5 t pk sk msg) (c, ∅) fun _
+          => rfl
     · unfold freshSaltSigner ParamSet.signerOn
       rw [← hproj, Functor.map_map, map_eq_bind_pure_comp, map_eq_bind_pure_comp]
       refine bind_congr_of_forall_mem_support _ fun z hz => ?_
@@ -212,18 +215,21 @@ theorem ParamSet.cmaExperiment_freshSaltSigner_le_progSigner
       (fun q => cmaSignQuery p.cmaSpec ByteArray ByteArray q = true) qS)
     (hH : ∀ pk, (main pk).IsQueryBoundP
       (fun q => cmaHashQuery p.cmaSpec ByteArray ByteArray q = true) qH) :
-    𝒟[cmaExperiment gen (p.verifyCma t) (freshSaltSigner (p.saltedSign t)) main] {true} ≤
-        𝒟[cmaExperiment gen (p.verifyCma t) (p.signerOn t p.progSignImpl) main] {true} +
+    𝒟[cmaExperiment gen (p.verifyCma hash5 t) (freshSaltSigner (p.saltedSign hash5 t)) main] {true}
+        ≤
+        𝒟[cmaExperiment gen (p.verifyCma hash5 t) (p.signerOn hash5 t p.progSignImpl) main] {true} +
           (qS * qH + qS.choose 2 * (2 + grindFuel : ℕ)) * p.programCost ∧
-      𝒟[cmaExperiment gen (p.verifyCma t) (p.signerOn t p.progSignImpl) main] {true} ≤
-        𝒟[cmaExperiment gen (p.verifyCma t) (freshSaltSigner (p.saltedSign t)) main] {true} +
+      𝒟[cmaExperiment gen (p.verifyCma hash5 t) (p.signerOn hash5 t p.progSignImpl) main] {true} ≤
+        𝒟[cmaExperiment gen (p.verifyCma hash5 t) (freshSaltSigner (p.saltedSign hash5 t)) main]
+            {true} +
           (qS * qH + qS.choose 2 * (2 + grindFuel : ℕ)) * p.programCost := by
-  have hfresh : freshSaltSigner (p.saltedSign t) = p.signerOn t p.realSignImpl := by
+  have hfresh : freshSaltSigner (p.saltedSign hash5 t) = p.signerOn hash5 t p.realSignImpl := by
     funext pk sk msg c
-    exact p.freshSaltSigner_eq_signerOn t pk sk msg c
+    exact p.freshSaltSigner_eq_signerOn hash5 t pk sk msg c
   rw [hfresh]
-  have h := cmaExperiment_le_of_signer_close gen (p.verifyCma t)
-    (p.signerOn t p.progSignImpl) (p.signerOn t p.realSignImpl) (ζ := 0) (β := p.programCost)
+  have h := cmaExperiment_le_of_signer_close gen (p.verifyCma hash5 t)
+    (p.signerOn hash5 t p.progSignImpl) (p.signerOn hash5 t p.realSignImpl) (ζ := 0) (β :=
+        p.programCost)
     (g := ((2 + grindFuel : ℕ) : ENNReal)) (fun c => challCount p c.fst) ?_ ?_ ?_ ?_ main hS hH
   · simpa using h
   · simp [challCount]
@@ -238,10 +244,10 @@ theorem ParamSet.cmaExperiment_freshSaltSigner_le_progSigner
     rw [zero_add]
     refine (measureETVDist_map_le _ _ _ Measurable.of_discrete).trans ?_
     rw [measureETVDist_comm]
-    exact p.measureETVDist_signBy_le t sk msg c.fst
+    exact p.measureETVDist_signBy_le hash5 t sk msg c.fst
   · intro pk sk _ msg c z hz
     simp only [ParamSet.signerOn, support_map, Set.mem_image] at hz
     obtain ⟨w, hw, rfl⟩ := hz
-    exact p.challCount_le_of_mem_support_signBy t sk msg c.fst w hw
+    exact p.challCount_le_of_mem_support_signBy hash5 t sk msg c.fst w hw
 
 end FAEST

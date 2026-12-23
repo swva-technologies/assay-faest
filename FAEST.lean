@@ -38,6 +38,14 @@ public import FAEST.SymbolicCircuit
 public import FAEST.KeySchedule
 public import FAEST.OwfConstraints
 public import FAEST.CrtLift
+public import FAEST.CrtProduct
+public import FAEST.MaskCorrelation
+public import FAEST.HonestTranscript
+public import FAEST.MaskPreimage
+public import FAEST.LeafShift
+public import FAEST.MaskShift
+public import FAEST.MaskEntry
+public import FAEST.VerifierA0
 public import FAEST.KatScheme
 public import FAEST.ByteOracle
 public import FAEST.ByteReduction
@@ -56,6 +64,21 @@ public import FAEST.GgmTree
 public import FAEST.GgmOpening
 public import FAEST.GgmView
 public import FAEST.GgmSigner
+public import FAEST.H5Oracle
+public import FAEST.H5Judge
+public import FAEST.GateShift
+public import FAEST.SwapConstruction
+public import FAEST.ViewShift
+public import FAEST.DomainSigner
+public import FAEST.GateSwap
+public import FAEST.SignatureSwap
+public import FAEST.DummyWorld
+public import FAEST.IvCollision
+public import FAEST.KeyRecovery
+public import FAEST.KeyFreeTable
+public import FAEST.KeyFreeHonest
+public import FAEST.KeyFreeSim
+public import FAEST.RomUnforgeable
 
 /-!
 # FAEST

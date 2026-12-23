@@ -67,7 +67,7 @@ abbrev ParamSet.randQuery (p : ParamSet) (x : ByteArray) :
     OracleComp (unifSpec + p.cmaSpec) p.RandValue :=
   liftM ((unifSpec + p.cmaSpec).query (.inr (.inr x)))
 
-variable (p : ParamSet) (t : Crt.Tables)
+variable (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
 
 section generic
 
@@ -113,7 +113,7 @@ def ParamSet.signBy (h3 : ByteArray → m p.RandValue) (sk msg : ByteArray) : m 
   let ivPre := h3v.1.extract lb (lb + ivBytes)
   let iv ← byteQ (.inr (.iv, ivPre ++ mu.1))
   let bavc ← p.bavcCommitBy byteQ rootKey iv.1
-  let vc := p.voleCommitOf (p.shakeHash 5) t rootKey iv.1 bavc
+  let vc := p.voleCommitOf hash5 t rootKey iv.1 bavc
   let chall1 ← byteQ (.inr (.chall1, mu.1 ++ vc.bavc.h ++ vc.c ++ vc.cMult ++ ivPre))
   let uBits := (Array.range p.ell).map fun i => if bit vc.u i then 1 else 0
   let uTilde := p.elemsBytes (p.voleHash chall1.1 (uBits ++ vc.uBar))
@@ -157,7 +157,7 @@ def ParamSet.respondBy (sk : ByteArray) (cm : ByteArray × ByteArray × ByteArra
   let (mu, h3v, iv, bavc) := cm
   let rootKey := h3v.extract 0 lb
   let ivPre := h3v.extract lb (lb + ivBytes)
-  let vc := p.voleCommitOf (p.shakeHash 5) t rootKey iv bavc
+  let vc := p.voleCommitOf hash5 t rootKey iv bavc
   let chall1 ← byteQ (.inr (.chall1, mu ++ vc.bavc.h ++ vc.c ++ vc.cMult ++ ivPre))
   let uBits := (Array.range p.ell).map fun i => if bit vc.u i then 1 else 0
   let uTilde := p.elemsBytes (p.voleHash chall1.1 (uBits ++ vc.uBar))
@@ -176,7 +176,8 @@ def ParamSet.respondBy (sk : ByteArray) (cm : ByteArray × ByteArray × ByteArra
 /-- Signing is its commitment phase, then its challenge phase. -/
 theorem ParamSet.signBy_eq_commitBy_bind [LawfulMonad m] (h3 : ByteArray → m p.RandValue)
     (sk msg : ByteArray) :
-    p.signBy t byteQ h3 sk msg = p.commitBy byteQ h3 sk msg >>= p.respondBy t byteQ sk := by
+    p.signBy hash5 t byteQ h3 sk msg = p.commitBy byteQ h3 sk msg >>= p.respondBy hash5 t byteQ sk
+        := by
   simp [ParamSet.signBy, ParamSet.commitBy, ParamSet.respondBy]
 
 end generic
@@ -184,7 +185,7 @@ end generic
 /-- **Signing with oracle queries** under the randomness `ρ`: `signBy` with every hash an oracle
 query, `H3` at `owf_key ‖ μ ‖ ρ`. -/
 def ParamSet.signQ (sk msg rho : ByteArray) : OracleComp (unifSpec + p.cmaSpec) ByteArray :=
-  p.signBy t p.cmaQuery (fun pre => p.randQuery (pre ++ rho)) sk msg
+  p.signBy hash5 t p.cmaQuery (fun pre => p.randQuery (pre ++ rho)) sk msg
 
 /-- The verifier's oracles answered by the signer's. -/
 def ParamSet.byteToCma : QueryImpl (unifSpec + p.byteSpec) (OracleComp (unifSpec + p.cmaSpec))
@@ -195,7 +196,7 @@ def ParamSet.byteToCma : QueryImpl (unifSpec + p.byteSpec) (OracleComp (unifSpec
 
 /-- The verifier with oracle queries, among the signer's oracles. -/
 def ParamSet.verifyCma (pk msg sig : ByteArray) : OracleComp (unifSpec + p.cmaSpec) Bool :=
-  simulateQ p.byteToCma (p.verifyQ t pk msg sig)
+  simulateQ p.byteToCma (p.verifyQ hash5 t pk msg sig)
 
 /-- **The byte-level signature scheme against random oracles**: keys from `gen`, signing with
 fresh randomness `ρ` of `λ/8` bytes (`signQ`), and verification (`verifyQ`). -/
@@ -204,8 +205,8 @@ noncomputable def ParamSet.byteSigAlg (gen : ProbComp (ByteArray × ByteArray)) 
   keygen := liftM gen
   sign _ sk msg := do
     let rho ← liftM ($ᵗ (Vector UInt8 (p.lambda / 8)) : ProbComp _)
-    p.signQ t sk msg ⟨rho.toArray⟩
-  verify pk msg sig := p.verifyCma t pk msg sig
+    p.signQ hash5 t sk msg ⟨rho.toArray⟩
+  verify pk msg sig := p.verifyCma hash5 t pk msg sig
 
 /-! ## Simulating the signer's oracles -/
 
@@ -234,8 +235,9 @@ theorem simulateQ_bavcCommitBy (rootKey iv : ByteArray) :
 
 /-- **Signing commutes with simulating its queries.** -/
 theorem simulateQ_signBy (h3 : ByteArray → OracleComp spec p.RandValue) (sk msg : ByteArray) :
-    simulateQ impl (p.signBy t byteQ h3 sk msg) =
-      p.signBy t (fun q => simulateQ impl (byteQ q)) (fun pre => simulateQ impl (h3 pre)) sk msg := by
+    simulateQ impl (p.signBy hash5 t byteQ h3 sk msg) =
+      p.signBy hash5 t (fun q => simulateQ impl (byteQ q)) (fun pre => simulateQ impl (h3 pre)) sk
+          msg := by
   unfold ParamSet.signBy
   simp [simulateQ_bavcCommitBy, simulateQ_grindBy]
 
@@ -250,7 +252,7 @@ def ParamSet.hashOfAnswers (f : (q : _) → p.cmaSpec.Range q) : ℕ → ByteArr
   | 1, x => (f (.inl (.inl (.inr x)))).1
   | 3, x => (f (.inr x)).1
   | 4, x => (f (.inl (.inr (.iv, x)))).1
-  | 5, x => p.shakeHash 5 x
+  | 5, x => hash5 x
   | 8, x => (f (.inl (.inr (.mu, x)))).1
   | 9, x => (f (.inl (.inr (.chall1, x)))).1
   | 10, x => (f (.inl (.inr (.chall2, x)))).1
@@ -280,13 +282,14 @@ variable {p t}
 theorem simulateQ_answerImpl_grindBy (f : (q : _) → p.cmaSpec.Range q) (bavc : Bavc)
     (pre3 : ByteArray) : ∀ fuel ctr,
     simulateQ (p.answerImpl f) (p.grindBy p.cmaQuery bavc pre3 fuel ctr) =
-      pure (p.grindWith (p.hashOfAnswers f 11) bavc pre3 fuel ctr)
+      pure (p.grindWith (p.hashOfAnswers hash5 f 11) bavc pre3 fuel ctr)
   | 0, _ => by simp [ParamSet.grindBy, ParamSet.grindWith]
   | fuel + 1, ctr => by
     simp only [ParamSet.grindBy, ParamSet.grindWith, simulateQ_bind,
       simulateQ_answerImpl_cmaQuery, pure_bind]
-    change simulateQ (p.answerImpl f) (match p.grindOpen bavc (p.hashOfAnswers f 11 (pre3 ++ u32le ctr)) with
-      | some decom => pure (some (decom, p.hashOfAnswers f 11 (pre3 ++ u32le ctr), ctr))
+    change simulateQ (p.answerImpl f) (match p.grindOpen bavc (p.hashOfAnswers hash5 f 11 (pre3 ++
+        u32le ctr)) with
+      | some decom => pure (some (decom, p.hashOfAnswers hash5 f 11 (pre3 ++ u32le ctr), ctr))
       | none => p.grindBy p.cmaQuery bavc pre3 fuel (ctr + 1)) = _
     split <;> simp_all [simulateQ_answerImpl_grindBy f bavc pre3 fuel (ctr + 1)]
 
@@ -306,7 +309,8 @@ theorem simulateQ_answerImpl_mapM {α : Type} (f : (q : _) → p.cmaSpec.Range q
 theorem simulateQ_answerImpl_bavcCommitBy (f : (q : _) → p.cmaSpec.Range q)
     (rootKey iv : ByteArray) :
     simulateQ (p.answerImpl f) (p.bavcCommitBy p.cmaQuery rootKey iv) =
-      pure (p.bavcCommitWith (p.hashOfAnswers f 0) (p.hashOfAnswers f 1) rootKey iv) := by
+      pure (p.bavcCommitWith (p.hashOfAnswers hash5 f 0) (p.hashOfAnswers hash5 f 1) rootKey iv) :=
+          by
   unfold ParamSet.bavcCommitBy ParamSet.bavcCommitWith
   cases p.em <;>
     simp only [simulateQ_bind, simulateQ_answerImpl_cmaQuery, simulateQ_answerImpl_mapM,
@@ -317,13 +321,14 @@ theorem simulateQ_answerImpl_bavcCommitBy (f : (q : _) → p.cmaSpec.Range q)
 /-- **Signing against fixed answers is `signWith`** with the hashes read from them (`H5` being
 SHAKE), the empty string when grinding runs out of counters. -/
 theorem simulateQ_answerImpl_signQ (f : (q : _) → p.cmaSpec.Range q) (sk msg rho : ByteArray) :
-    simulateQ (p.answerImpl f) (p.signQ t sk msg rho) =
-      pure ((p.signWith t (p.hashOfAnswers f) sk msg rho).getD ByteArray.empty) := by
+    simulateQ (p.answerImpl f) (p.signQ hash5 t sk msg rho) =
+      pure ((p.signWith t (p.hashOfAnswers hash5 f) sk msg rho).getD ByteArray.empty) := by
   unfold ParamSet.signQ ParamSet.signBy ParamSet.signWith ParamSet.voleCommitWith
   simp only [simulateQ_bind, simulateQ_answerImpl_cmaQuery, simulateQ_answerImpl_randQuery,
-    simulateQ_answerImpl_bavcCommitBy, simulateQ_answerImpl_grindBy, simulateQ_pure, pure_bind,
+    simulateQ_answerImpl_bavcCommitBy (hash5 := hash5),
+    simulateQ_answerImpl_grindBy (hash5 := hash5), simulateQ_pure, pure_bind,
     ParamSet.hashOfAnswers]
-  have h5 : p.hashOfAnswers f 5 = p.shakeHash 5 := rfl
+  have h5 : p.hashOfAnswers hash5 f 5 = hash5 := rfl
   rw [h5]
   congr 1
   split <;> next h => simp only [h, Option.map_some, Option.map_none, Option.getD_some,

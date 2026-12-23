@@ -67,7 +67,7 @@ noncomputable instance ParamSet.sampleableRawChallenge : SampleableType p.RawCha
   haveI : Nonempty p.RawChallenge := ⟨⟨⟨Array.replicate _ 0⟩, Array.size_replicate⟩⟩
   SampleableType.ofFintype _
 
-variable (hp : p ∈ allParamSets) (t : Crt.Tables)
+variable (hp : p ∈ allParamSets) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
 
 /-- The response protocol of the FAEST constraints: the VOLE hash under `chall_1`, the ZK hash's
 batching under `chall_2`, QuickSilver's masks, and the keys `rawKey` of `chall_3`. -/
@@ -146,7 +146,7 @@ noncomputable def ParamSet.snapshotResponse (m : p.ByteMirror) (x : ByteArray) :
     p.RawChallenge → Option (Fin (p.ell + 6 + 4) → AdjoinRoot p.field.modulus) :=
   let f := p.chall1Fields x
   let iv := p.cacheTagged m.1 .iv (f.2.2.2.2 ++ f.1)
-  fun chall3 => (p.extractedResponse t (p.knownInputs (p.bavcTrace m.2))
+  fun chall3 => (p.extractedResponse hash5 t (p.knownInputs (p.bavcTrace m.2))
     (p.cacheHash1 (p.bavcCache m.1)) f.2.1 iv (p.cacheHash0 (p.bavcCache m.1) iv) f.2.2.1
     f.2.2.2.1 chall3.1).map fun r => p.keyVector r.1 r.2
 
@@ -159,7 +159,7 @@ abbrev ParamSet.Snapshots (p : ParamSet) : Type := ByteArray → Option p.ByteMi
 response at the snapshot `m`. -/
 noncomputable def ParamSet.point1 (pk : ByteArray) (m : p.ByteMirror) (x : ByteArray) :
     (p.byteGames hp t).ChainQuery :=
-  ⟨0, .inl pk, (p.snapshotResponse t m x, x)⟩
+  ⟨0, .inl pk, (p.snapshotResponse hash5 t m x, x)⟩
 
 /-- The chained query of round 1 for the `H10` input `x`, at the `chall_1` it starts with. -/
 noncomputable def ParamSet.point2 (x : ByteArray) (h : p.chall1Length ≤ x.size) :
@@ -181,7 +181,7 @@ noncomputable def ParamSet.byteRoute (pk : ByteArray) (s : p.ByteMirror × p.Sna
     (q : (ByteArray ⊕ ByteArray) ⊕ (HashTag × ByteArray)) →
       Option (Σ q' : (p.byteGames hp t).ChainQuery,
         (p.byteGames hp t).chainSpec.Range q' ≃ p.byteSpec.Range q)
-  | .inr (.chall1, x) => some ⟨p.point1 hp t pk s.1 x, Equiv.refl _⟩
+  | .inr (.chall1, x) => some ⟨p.point1 hp hash5 t pk s.1 x, Equiv.refl _⟩
   | .inr (.chall2, x) =>
     if h : p.chall1Length ≤ x.size then some ⟨p.point2 hp t x h, Equiv.refl _⟩ else none
   | .inr (.chall3, x) =>
@@ -213,11 +213,12 @@ def ParamSet.byteExtra :
 the hash functions read from the cache `c`. -/
 def ParamSet.challengeInputs (c : p.byteSpec.QueryCache) (pk msg sig : ByteArray) :
     ByteArray × ByteArray × ByteArray :=
-  let hash := p.cacheHashes c
+  let hash := p.cacheHashes hash5 c
   let s := p.sigFields sig
   let mu := p.verifierMu hash pk msg
   let iv := p.verifierIv hash mu s
-  let vr := (p.voleReconstructWith (hash 0) (hash 1) t iv s.chall3 s.decom s.c s.cMult).getD
+  let vr := (p.voleReconstructWith (hash 0) (hash 1) (hash 5) t iv s.chall3 s.decom s.c
+      s.cMult).getD
     ⟨0, ByteArray.empty, #[], #[]⟩
   let chall1 := p.verifierChall1 hash mu vr.h s
   let chall2 := p.verifierChall2 hash chall1 vr s
@@ -229,9 +230,9 @@ def ParamSet.challengeInputs (c : p.byteSpec.QueryCache) (pk msg sig : ByteArray
 with the message the router routed it with. -/
 noncomputable def ParamSet.forgedProof (s : p.ByteMirror × p.Snapshots) (pk msg sig : ByteArray) :
     (p.byteGames hp t).FSProof :=
-  let x := p.challengeInputs t s.1.1 pk msg sig
+  let x := p.challengeInputs hash5 t s.1.1 pk msg sig
   ⟨fun round => match round with
-    | 0 => (p.snapshotResponse t ((s.2 x.1).getD (∅, [])) x.1, x.1)
+    | 0 => (p.snapshotResponse hash5 t ((s.2 x.1).getD (∅, [])) x.1, x.1)
     | 1 => (p.chall2Message x.2.1, x.2.1)
     | 2 => (p.chall3Message x.2.2, x.2.2), ()⟩
 
@@ -240,7 +241,7 @@ def ParamSet.forgeAndVerify (forger : ByteArray → OracleComp (unifSpec + p.byt
     (ByteArray × ByteArray)) (pk : ByteArray) :
     OracleComp (unifSpec + p.byteSpec) ((ByteArray × ByteArray) × Bool) := do
   let out ← forger pk
-  let b ← p.verifyQ t pk out.1 out.2
+  let b ← p.verifyQ hash5 t pk out.1 out.2
   return (out, b)
 
 /-- **The forger against the chained random oracle**: run the byte-level forger and the verifier
@@ -251,9 +252,9 @@ noncomputable def ParamSet.chainForger
     (pk : ByteArray) :
     OracleComp (unifSpec + (p.byteGames hp t).chainSpec)
       (ByteArray × (p.byteGames hp t).FSProof) := do
-  let z ← (simulateQ (routeImpl (p.byteRoute hp t pk) fun s q _ => p.byteRecord s q)
-    (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify t forger pk))).run
+  let z ← (simulateQ (routeImpl (p.byteRoute hp hash5 t pk) fun s q _ => p.byteRecord s q)
+    (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify hash5 t forger pk))).run
       ((∅, []), fun _ => none)
-  return (z.1.1.1, p.forgedProof hp t z.2 pk z.1.1.1 z.1.1.2)
+  return (z.1.1.1, p.forgedProof hp hash5 t z.2 pk z.1.1.1 z.1.1.2)
 
 end FAEST

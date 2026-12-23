@@ -27,6 +27,7 @@ Last, it programs each drawn `chall_3` at `chall_2 ‖ ã_0 ‖ ã_1 … ã_6 �
 
 * `FAEST.ParamSet.simGrind` — the grinding challenges, drawn until one passes.
 * `FAEST.ParamSet.simCore` — the simulator's queries, before programming.
+* `FAEST.ParamSet.signOfCore` — the simulator of a core: its queries, then the programming.
 * `FAEST.ParamSet.simSign` — the simulator.
 -/
 
@@ -36,7 +37,7 @@ namespace FAEST
 
 open OracleSpec OracleComp Assay.RandomOracle
 
-variable (p : ParamSet) (t : Crt.Tables)
+variable (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
 
 /-- **The simulator's grinding**: from counter `ctr`, for at most `fuel` counters, draw `chall_3`
 until it passes the grinding check and opens the commitment. Returns the opening, the passing
@@ -91,7 +92,8 @@ noncomputable def ParamSet.simCore (pk msg : ByteArray) :
       let ys ← (List.range p.tau).mapM fun i =>
         p.byteQuery (.inl (.inr (p.treeComs decom hidden keys iv.1 uhash.1 i)))
       let h ← p.byteQuery (.inl (.inr ((ys.map Subtype.val).foldl (· ++ ·) ByteArray.empty)))
-      let vr := p.voleFromBavc t iv.1 chall3 c cMult h.1 (p.treeSeeds hidden keys iv.1 uhash.1)
+      let vr := p.voleFromBavc hash5 t iv.1 chall3 c cMult h.1 (p.treeSeeds hidden keys iv.1
+          uhash.1)
       let ch1 ← p.byteQuery (.inr (.chall1, mu.1 ++ vr.h ++ c ++ cMult ++ ivPre))
       let ch2 ← p.byteQuery (.inr (.chall2, ch1.1 ++ uTilde ++
         p.verifierDHash ch1.1 vr uTilde ++ d))
@@ -108,14 +110,22 @@ def ParamSet.programGrind (pre3 : ByteArray) :
     liftM (p.simSpec.query (.inr ⟨.inr (.chall3, pre3 ++ u32le ctr), u⟩))
     ParamSet.programGrind pre3 (ctr + 1) us
 
-/-- **The signing simulator**, from the public key alone: its queries, then the programming of
-the drawn challenges. -/
-noncomputable def ParamSet.simSign (pk msg : ByteArray) : OracleComp p.simSpec ByteArray := do
-  let r ← simulateQ p.simEmbed (p.simCore t pk msg)
+/-- **The signing simulator of a core**: the core's queries, then the programming of the
+challenges it drew at the prefix it returns. -/
+noncomputable def ParamSet.signOfCore
+    (core : OracleComp (unifSpec + p.byteSpec)
+      (ByteArray × Option (ByteArray × List p.RawChallenge))) :
+    OracleComp p.simSpec ByteArray := do
+  let r ← simulateQ p.simEmbed core
   match r.2 with
   | none => pure r.1
   | some (pre3, drawn) => do
     p.programGrind pre3 0 drawn
     pure r.1
+
+/-- **The signing simulator**, from the public key alone: its queries, then the programming of
+the drawn challenges. -/
+noncomputable def ParamSet.simSign (pk msg : ByteArray) : OracleComp p.simSpec ByteArray :=
+  p.signOfCore (p.simCore hash5 t pk msg)
 
 end FAEST

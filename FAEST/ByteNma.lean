@@ -39,19 +39,19 @@ open scoped ENNReal
 attribute [local instance] KnowledgeExtractionFamily.chainSpec.sampleable
 
 variable {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
-  (t : Crt.Tables)
+  (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
 
 /-! ## The router with the extra queries -/
 
 /-- **The router with the extra queries caches its answers in its mirror.** -/
 theorem caches_byteRoutedImpl_withExtra (pk : ByteArray) :
-    Caches (p.byteRoutedImpl hp t pk ∘ₛ withExtra p.byteExtra) (fun s => s.1.1.1) := by
+    Caches (p.byteRoutedImpl hp hash5 t pk ∘ₛ withExtra p.byteExtra) (fun s => s.1.1.1) := by
   intro q s z hz
   simp only [QueryImpl.apply_compose, withExtra_apply, simulateQ_bind, StateT.run_bind,
     mem_support_bind_iff] at hz
   obtain ⟨⟨u, s₁⟩, h₁, hz⟩ := hz
   have hle := mirror_le_of_mem_support_routedImpl _ _ (p.byteExtra (.inr q)) s h₁
-  have hz' : z ∈ support ((p.byteRoutedImpl hp t pk (.inr q)).run s₁) := by simpa using hz
+  have hz' : z ∈ support ((p.byteRoutedImpl hp hash5 t pk (.inr q)).run s₁) := by simpa using hz
   have hm := mem_support_routedImpl_run_inr_mirror _ _ q s₁ hz'
   exact ⟨hm.1, fun q' y h => hm.2 q' y (hle q' y h)⟩
 
@@ -63,7 +63,7 @@ def ParamSet.routerStart (p : ParamSet) [Fact (Irreducible p.field.modulus)] (hp
 
 /-- The router's invariant holds at the start. -/
 theorem routerInvExtra_routerStart (pk : ByteArray) :
-    p.RouterInvExtra hp t pk (p.routerStart hp t) := by
+    p.RouterInvExtra hp hash5 t pk (p.routerStart hp t) := by
   refine ⟨⟨fun _ h => by simp [ParamSet.routerStart] at h, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩ <;>
     simp [ParamSet.routerStart]
 
@@ -73,18 +73,20 @@ theorem verifyWith_of_mem_support_routed (hem : p.em = false)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray))
     (pk : ByteArray) {z : ((ByteArray × ByteArray) × Bool) ×
       ((p.ByteMirror × p.Snapshots) × (p.byteGames hp t).chainSpec.QueryCache)}
-    (hz : z ∈ support ((simulateQ (p.byteRoutedImpl hp t pk ∘ₛ withExtra p.byteExtra)
-      (p.forgeAndVerify t forger pk)).run (p.routerStart hp t)))
+    (hz : z ∈ support ((simulateQ (p.byteRoutedImpl hp hash5 t pk ∘ₛ withExtra p.byteExtra)
+      (p.forgeAndVerify hash5 t forger pk)).run (p.routerStart hp t)))
     (htrue : z.1.2 = true) :
-    p.verifyWith t (p.cacheHashes z.2.1.1.1) pk z.1.1.1 z.1.1.2 = true ∧
-      p.VerifierCached t z.2.1.1.1 pk z.1.1.1 z.1.1.2 ∧ p.RouterInvExtra hp t pk z.2 := by
-  have hinv := simulateQ_run_preservesInv _ _ (preservesInv_routerInvExtra p hp t pk) _ _
-    (routerInvExtra_routerStart hp t pk) z hz
+    p.verifyWith t (p.cacheHashes hash5 z.2.1.1.1) pk z.1.1.1 z.1.1.2 = true ∧
+      p.VerifierCached hash5 t z.2.1.1.1 pk z.1.1.1 z.1.1.2 ∧ p.RouterInvExtra hp hash5 t pk z.2 :=
+          by
+  have hinv := simulateQ_run_preservesInv _ _ (preservesInv_routerInvExtra p hp hash5 t pk) _ _
+    (routerInvExtra_routerStart hp hash5 t pk) z hz
   unfold ParamSet.forgeAndVerify at hz
   simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff, simulateQ_pure,
     StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
   obtain ⟨⟨out, s₁⟩, -, ⟨w, hw, rfl⟩⟩ := hz
-  have := verifyWith_of_mem_support_verifyQ p t hem (caches_byteRoutedImpl_withExtra hp t pk)
+  have := verifyWith_of_mem_support_verifyQ p hash5 t hem (caches_byteRoutedImpl_withExtra hp hash5
+      t pk)
     pk out.1 out.2 s₁ hw htrue
   exact ⟨this.1, this.2, hinv⟩
 
@@ -100,12 +102,12 @@ theorem fsChainExtractionRun_chainForger
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray))
     (pk : ByteArray) :
     (p.byteGames hp t).fsChainExtractionRun
-        ((fun out => (pk, out.2)) <$> p.chainForger hp t forger pk) =
-      (simulateQ (p.byteRoutedImpl hp t pk ∘ₛ withExtra p.byteExtra)
-          (p.forgeAndVerify t forger pk)).run (p.routerStart hp t) >>= fun z =>
+        ((fun out => (pk, out.2)) <$> p.chainForger hp hash5 t forger pk) =
+      (simulateQ (p.byteRoutedImpl hp hash5 t pk ∘ₛ withExtra p.byteExtra)
+          (p.forgeAndVerify hash5 t forger pk)).run (p.routerStart hp t) >>= fun z =>
         (fun v => ((pk, v.1), v.2)) <$>
           (simulateQ (p.byteGames hp t).chainSpec.romImpl ((p.byteGames hp t).fsChainVerifyTrace
-            pk (p.forgedProof hp t z.2.1 pk z.1.1.1 z.1.1.2))).run z.2.2 := by
+            pk (p.forgedProof hp hash5 t z.2.1 pk z.1.1.1 z.1.1.2))).run z.2.2 := by
   unfold KnowledgeExtractionFamily.fsChainExtractionRun ParamSet.chainForger
   rw [QueryImpl.simulateQ_compose]
   simp only [map_bind, bind_assoc, simulateQ_bind, StateT.run_bind, simulateQ_pure]
@@ -120,14 +122,14 @@ theorem prEvent_routed_le_chain (hem : p.em = false) (htab : p.tables = some t)
     (hcrt : t.crtLiftHolds = true)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray))
     (pk : ByteArray) :
-    Pr{let z ← (simulateQ (p.byteRoutedImpl hp t pk ∘ₛ withExtra p.byteExtra)
-            (p.forgeAndVerify t forger pk)).run (p.routerStart hp t)}[
+    Pr{let z ← (simulateQ (p.byteRoutedImpl hp hash5 t pk ∘ₛ withExtra p.byteExtra)
+            (p.forgeAndVerify hash5 t forger pk)).run (p.routerStart hp t)}[
           z.1.2 = true ∧ ¬ p.BindingBad z.2.1.1] ≤
       Pr{let z ← (p.byteGames hp t).fsChainExtractionRun
-            ((fun out => (pk, out.2)) <$> p.chainForger hp t forger pk)}[z.1.2.1 = true] := by
+            ((fun out => (pk, out.2)) <$> p.chainForger hp hash5 t forger pk)}[z.1.2.1 = true] := by
   rw [fsChainExtractionRun_chainForger]
   refine prEvent_le_prEvent_bind_of_support _ _ _ _ fun z hz hzE => ?_
-  obtain ⟨hacc, hcached, hinv⟩ := verifyWith_of_mem_support_routed hp t hem forger pk hz hzE.1
+  obtain ⟨hacc, hcached, hinv⟩ := verifyWith_of_mem_support_routed hp hash5 t hem forger pk hz hzE.1
   rcases z with ⟨out, ⟨M, τ⟩, C⟩
   obtain ⟨ws, hws⟩ := chainVerify_forgedProof hp hem htab hcrt hinv hacc hcached
     (not_or.1 hzE.2).1 (not_or.1 hzE.2).2
@@ -146,33 +148,34 @@ theorem prEvent_byteVerdict_eq
     (pk : ByteArray) :
     Pr{let b ← (simulateQ p.byteSpec.romImpl (do
         let out ← forger pk
-        p.verifyQ t pk out.1 out.2)).run' ∅}[b = true] =
+        p.verifyQ hash5 t pk out.1 out.2)).run' ∅}[b = true] =
       Pr{let w ← (simulateQ (tracedOracleImpl p.byteSpec)
-          (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify t forger pk))).run (∅, [])}[
+          (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify hash5 t forger pk))).run (∅, [])}[
             w.1.2 = true] := by
   -- The verdict is the second output of `forgeAndVerify`; the extra queries do not change its
   -- law; the traced run projects to the random oracle's run.
   have h1 : (do
       let out ← forger pk
-      p.verifyQ t pk out.1 out.2) = (fun x => x.2) <$> p.forgeAndVerify t forger pk := by
+      p.verifyQ hash5 t pk out.1 out.2) = (fun x => x.2) <$> p.forgeAndVerify hash5 t forger pk :=
+          by
     simp [ParamSet.forgeAndVerify, map_bind]
   let : MeasurableSpace ((ByteArray × ByteArray) × Bool) := ⊤
   have h3 : (simulateQ p.byteSpec.romImpl (simulateQ (withExtra p.byteExtra)
-      (p.forgeAndVerify t forger pk))).run' ∅ =ᵈ
-        (simulateQ p.byteSpec.romImpl (p.forgeAndVerify t forger pk)).run' ∅ :=
+      (p.forgeAndVerify hash5 t forger pk))).run' ∅ =ᵈ
+        (simulateQ p.byteSpec.romImpl (p.forgeAndVerify hash5 t forger pk)).run' ∅ :=
     EvalDistEq.of_evalDist_eq (evalDist_run'_simulateQ_withExtra _ _ _)
   have h4 : Prod.fst <$> (simulateQ (tracedOracleImpl p.byteSpec)
-      (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify t forger pk))).run (∅, []) =
+      (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify hash5 t forger pk))).run (∅, []) =
         (simulateQ p.byteSpec.romImpl (simulateQ (withExtra p.byteExtra)
-          (p.forgeAndVerify t forger pk))).run' ∅ := by
+          (p.forgeAndVerify hash5 t forger pk))).run' ∅ := by
     rw [StateT.run'_eq, ← tracedOracleImpl_run_proj_eq, Functor.map_map]
     rfl
-  calc _ = Pr{let x ← (simulateQ p.byteSpec.romImpl (p.forgeAndVerify t forger pk)).run' ∅}[
+  calc _ = Pr{let x ← (simulateQ p.byteSpec.romImpl (p.forgeAndVerify hash5 t forger pk)).run' ∅}[
           x.2 = true] := by
         rw [h1, simulateQ_map, StateT.run'_eq, StateT.run'_eq, StateT.run_map]
         simp only [Functor.map_map]
     _ = Pr{let x ← (simulateQ p.byteSpec.romImpl (simulateQ (withExtra p.byteExtra)
-          (p.forgeAndVerify t forger pk))).run' ∅}[x.2 = true] := (h3.prEvent_eq _).symm
+          (p.forgeAndVerify hash5 t forger pk))).run' ∅}[x.2 = true] := (h3.prEvent_eq _).symm
     _ = _ := by
         rw [← h4, prEvent_map]
 
@@ -181,13 +184,15 @@ forger and the verifier with the extra queries. -/
 theorem routed_evalDistEq_traced
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray))
     (pk : ByteArray) :
-    (fun z => (z.1, z.2.1.1)) <$> (simulateQ (p.byteRoutedImpl hp t pk ∘ₛ withExtra p.byteExtra)
-        (p.forgeAndVerify t forger pk)).run (p.routerStart hp t) =ᵈ
+    (fun z => (z.1, z.2.1.1)) <$> (simulateQ (p.byteRoutedImpl hp hash5 t pk ∘ₛ withExtra
+        p.byteExtra)
+        (p.forgeAndVerify hash5 t forger pk)).run (p.routerStart hp t) =ᵈ
       (simulateQ (tracedOracleImpl p.byteSpec)
-        (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify t forger pk))).run (∅, []) := by
-  have key := evalDist_routeImpl_run (p.byteRoute hp t pk) (fun s q _ => p.byteRecord s q)
-    (p.byteDecode hp t) (byteDecode_of_byteRoute p hp t pk)
-    (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify t forger pk)) ((∅, []), fun _ => none) ∅
+        (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify hash5 t forger pk))).run (∅, []) := by
+  have key := evalDist_routeImpl_run (p.byteRoute hp hash5 t pk) (fun s q _ => p.byteRecord s q)
+    (p.byteDecode hp t) (byteDecode_of_byteRoute p hp hash5 t pk)
+    (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify hash5 t forger pk)) ((∅, []), fun _ =>
+        none) ∅
     (fun _ h => by simp at h)
   rw [simulateQ_mapStateTBase_run_eq_map_flattenStateT, Functor.map_map] at key
   rw [QueryImpl.simulateQ_compose]
@@ -198,13 +203,13 @@ the router and in the traced run. -/
 theorem prEvent_routed_eq_traced
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray))
     (pk : ByteArray) :
-    Pr{let z ← (simulateQ (p.byteRoutedImpl hp t pk ∘ₛ withExtra p.byteExtra)
-            (p.forgeAndVerify t forger pk)).run (p.routerStart hp t)}[
+    Pr{let z ← (simulateQ (p.byteRoutedImpl hp hash5 t pk ∘ₛ withExtra p.byteExtra)
+            (p.forgeAndVerify hash5 t forger pk)).run (p.routerStart hp t)}[
           z.1.2 = true ∧ ¬ p.BindingBad z.2.1.1] =
       Pr{let w ← (simulateQ (tracedOracleImpl p.byteSpec)
-          (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify t forger pk))).run (∅, [])}[
+          (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify hash5 t forger pk))).run (∅, [])}[
             w.1.2 = true ∧ ¬ p.BindingBad w.2] := by
-  rw [← (routed_evalDistEq_traced hp t forger pk).prEvent_eq, prEvent_map]
+  rw [← (routed_evalDistEq_traced hp hash5 t forger pk).prEvent_eq, prEvent_map]
 
 /-! ## The binding break on the traced run -/
 
@@ -366,7 +371,7 @@ theorem isQueryBoundP_mapM_byteQuery_bind {α : Type} (g : ℕ → ByteArray) :
 omit [Fact (Irreducible p.field.modulus)] in
 /-- **The verifier makes at most `τ + 7` hash queries.** -/
 theorem isQueryBoundP_verifyQ (pk msg sig : ByteArray) :
-    IsQueryBoundP (p.verifyQ t pk msg sig) (fun t => t.isRight = true) (p.tau + 7) := by
+    IsQueryBoundP (p.verifyQ hash5 t pk msg sig) (fun t => t.isRight = true) (p.tau + 7) := by
   unfold ParamSet.verifyQ
   dsimp only
   split
@@ -388,9 +393,10 @@ omit [Fact (Irreducible p.field.modulus)] in
 theorem isQueryBoundP_forgeAndVerify
     {forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray)} {q : ℕ}
     (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) (pk : ByteArray) :
-    IsQueryBoundP (p.forgeAndVerify t forger pk) (fun t => t.isRight = true) (q + (p.tau + 7)) :=
+    IsQueryBoundP (p.forgeAndVerify hash5 t forger pk) (fun t => t.isRight = true) (q + (p.tau +
+        7)) :=
   isQueryBoundP_bind (hq pk) fun out _ =>
-    (isQueryBoundP_bind (isQueryBoundP_verifyQ t pk out.1 out.2) fun _ _ =>
+    (isQueryBoundP_bind (isQueryBoundP_verifyQ hash5 t pk out.1 out.2) fun _ _ =>
       isQueryBoundP_pure _ _ 0).mono le_rfl
 
 omit [Fact (Irreducible p.field.modulus)] in
@@ -414,19 +420,20 @@ queries. -/
 theorem isQueryBoundP_withExtra_forgeAndVerify
     {forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray)} {q : ℕ}
     (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) (pk : ByteArray) :
-    IsQueryBoundP (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify t forger pk))
+    IsQueryBoundP (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify hash5 t forger pk))
       (fun t => t.isRight = true) (4 * (q + (p.tau + 7))) :=
   isQueryBoundP_simulateQ_withExtra p.byteExtra isQueryBoundP_byteExtra _
-    (isQueryBoundP_forgeAndVerify t hq pk)
+    (isQueryBoundP_forgeAndVerify hash5 t hq pk)
 
 /-- `chainForger` makes at most `4 (q + τ + 7)` queries to the chained random oracle. -/
 theorem isQueryBoundP_chainForger
     {forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray)} {q : ℕ}
     (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) (pk : ByteArray) :
-    IsQueryBoundP (p.chainForger hp t forger pk) (fun t => t.isRight = true)
+    IsQueryBoundP (p.chainForger hp hash5 t forger pk) (fun t => t.isRight = true)
       (4 * (q + (p.tau + 7))) :=
   (isQueryBoundP_bind (isQueryBoundP_simulateQ_routeImpl_run _ _
-    (isQueryBoundP_withExtra_forgeAndVerify t hq pk) _) fun _ _ => isQueryBoundP_pure _ _ 0).mono
+    (isQueryBoundP_withExtra_forgeAndVerify hash5 t hq pk) _) fun _ _ => isQueryBoundP_pure _ _
+        0).mono
       le_rfl
 
 /-! ## The reduction for one public key -/
@@ -441,24 +448,24 @@ theorem prEvent_byteVerdict_le (hem : p.em = false) (htab : p.tables = some t)
     (pk : ByteArray) :
     Pr{let b ← (simulateQ p.byteSpec.romImpl (do
         let out ← forger pk
-        p.verifyQ t pk out.1 out.2)).run' ∅}[b = true] ≤
+        p.verifyQ hash5 t pk out.1 out.2)).run' ∅}[b = true] ≤
       Pr{let z ← (p.byteGames hp t).fsChainExtractionRun
-          ((fun out => (pk, out.2)) <$> p.chainForger hp t forger pk)}[z.1.2.1 = true] +
+          ((fun out => (pk, out.2)) <$> p.chainForger hp hash5 t forger pk)}[z.1.2.1 = true] +
         Pr{let w ← (simulateQ (tracedOracleImpl p.byteSpec)
-          (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify t forger pk))).run (∅, [])}[
+          (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify hash5 t forger pk))).run (∅, [])}[
             p.BindingBad w.2] := by
   -- Split on a binding break in the traced run; without one, the run through the router
   -- (with the same law) gives an accepted chained proof.
   classical
   rw [prEvent_byteVerdict_eq]
   calc _ ≤ Pr{let w ← (simulateQ (tracedOracleImpl p.byteSpec)
-          (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify t forger pk))).run (∅, [])}[
+          (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify hash5 t forger pk))).run (∅, [])}[
             (w.1.2 = true ∧ ¬ p.BindingBad w.2) ∨ p.BindingBad w.2] :=
         prEvent_mono_of_support _ _ _ fun w _ h => (em (p.BindingBad w.2)).elim Or.inr
           fun hb => Or.inl ⟨h, hb⟩
     _ ≤ _ := (prEvent_or_le _ _ _).trans (add_le_add_left
-        ((prEvent_routed_eq_traced hp t forger pk).symm.trans_le
-          (prEvent_routed_le_chain hp t hem htab hcrt forger pk)) _)
+        ((prEvent_routed_eq_traced hp hash5 t forger pk).symm.trans_le
+          (prEvent_routed_le_chain hp hash5 t hem htab hcrt forger pk)) _)
 
 /-! ## EUF-NMA of the byte-level signatures -/
 
@@ -507,10 +514,10 @@ theorem prEvent_byteNmaExperiment_le (hem : p.em = false) (htab : p.tables = som
       r pk w = true)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray)) {q : ℕ}
     (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) :
-    Pr{let b ← byteNmaExperiment p t hr.gen forger}[b = true] ≤
+    Pr{let b ← byteNmaExperiment p hash5 t hr.gen forger}[b = true] ≤
       Pr{let b ← hardRelationExperiment hr
           (nmaKeyRecovery (p.byteGames hp t) r (fun pk (_ : ByteArray) => pk)
-            fun pk => (p.byteGames hp t).chainAdversary (p.chainForger hp t forger pk))}[
+            fun pk => (p.byteGames hp t).chainAdversary (p.chainForger hp hash5 t forger pk))}[
               b = true] +
         ((4 * (q + (p.tau + 7)) + 3 : ℕ) : ℝ≥0∞) * (⨆ round, responseError p.RawChallenge
           p.Challenge p.ChallengeRest (p.voleHashExceptions (p.ell + 6))
@@ -537,20 +544,20 @@ theorem prEvent_byteNmaExperiment_le (hem : p.em = false) (htab : p.tables = som
       (fun _ => p.transcriptMasks) (p.rawKey hp t) round c c' m m' ch ch' h
   have hchain := prEvent_chainNmaExperiment_le (p.byteGames hp t) hr (fun pk (_ : ByteArray) => pk)
     (fun pk _ w h => hrel pk w h) hgames (prEvent_byteChallenge_le hp t) hext
-    (p.chainForger hp t forger) (isQueryBoundP_chainForger hp t hq)
+    (p.chainForger hp hash5 t forger) (isQueryBoundP_chainForger hp hash5 t hq)
   refine le_trans ?_ (add_le_add hchain le_rfl)
   -- The byte-level experiment, key by key.
   unfold byteNmaExperiment chainNmaExperiment
   refine (prEvent_bind_le_add_of_forall_le hr.gen _ _
     (fun x => (simulateQ (tracedOracleImpl p.byteSpec) (simulateQ (withExtra p.byteExtra)
-      (p.forgeAndVerify t forger x.1))).run (∅, [])) _ (fun b => b = true)
+      (p.forgeAndVerify hash5 t forger x.1))).run (∅, [])) _ (fun b => b = true)
     (fun w => p.BindingBad w.2) fun x => ?_).trans (add_le_add le_rfl
       (prEvent_bind_le_of_forall_le _ _ _ fun x => prEvent_bindingBad_le hp hem _
-        (isQueryBoundP_withExtra_forgeAndVerify t hq x.1)))
+        (isQueryBoundP_withExtra_forgeAndVerify hash5 t hq x.1)))
   obtain ⟨pk, sk⟩ := x
   simp only [bind_pure_comp]
   rw [prEvent_map]
-  exact prEvent_byteVerdict_le hp t hem htab hcrt forger pk
+  exact prEvent_byteVerdict_le hp hash5 t hem htab hcrt forger pk
 
 /-! ## Key recovery is recovering the one-way function's key -/
 
@@ -613,10 +620,10 @@ theorem prEvent_byteNmaExperiment_le_owf (hem : p.em = false) (htab : p.tables =
     (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.owfRelation)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray)) {q : ℕ}
     (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) :
-    Pr{let b ← byteNmaExperiment p t hr.gen forger}[b = true] ≤
+    Pr{let b ← byteNmaExperiment p hash5 t hr.gen forger}[b = true] ≤
       Pr{let b ← hardRelationExperiment hr
           (nmaKeyRecovery (p.byteGames hp t) p.owfRelation (fun pk (_ : ByteArray) => pk)
-            fun pk => (p.byteGames hp t).chainAdversary (p.chainForger hp t forger pk))}[
+            fun pk => (p.byteGames hp t).chainAdversary (p.chainForger hp hash5 t forger pk))}[
               b = true] +
         ((4 * (q + (p.tau + 7)) + 3 : ℕ) : ℝ≥0∞) * (⨆ round, responseError p.RawChallenge
           p.Challenge p.ChallengeRest (p.voleHashExceptions (p.ell + 6))
@@ -626,6 +633,7 @@ theorem prEvent_byteNmaExperiment_le_owf (hem : p.em = false) (htab : p.tables =
             (2 * (2 ^ p.lambda)⁻¹)) +
         ((p.tau + 1) * ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ +
           ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹)) :=
-  prEvent_byteNmaExperiment_le hp t hem htab hcrt hr (owfRelation_of_satisfies hp hem) forger hq
+  prEvent_byteNmaExperiment_le hp hash5 t hem htab hcrt hr (owfRelation_of_satisfies hp hem) forger
+      hq
 
 end FAEST

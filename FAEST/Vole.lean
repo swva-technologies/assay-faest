@@ -191,14 +191,57 @@ def ParamSet.gateHashWith (p : ParamSet) (hash5 : ByteArray → ByteArray) (iv :
 def ParamSet.gateHash (p : ParamSet) (iv : ByteArray) (e l : Nat) : Nat :=
   p.gateHashWith (p.shakeHash 5) iv e l
 
-/-- The prover's VOLE commitment from the batch vector commitment `bavc`, the small VOLEs `sv`
-and the masks' high bits `hi` (the root key's PRG output at tweak `2^31 - 1`), with `H5` given
-as a function. -/
-def ParamSet.voleCommitSv (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Tables)
-    (hi iv : ByteArray) (bavc : Bavc) (sv : Array Nat × Array Nat) : VoleCommitment := Id.run do
+/-- The left point `L_e` of gate `e`: the XOR of the first `λ` bits of the prover's rows that
+`G_e` selects below `λ - w_grind`. -/
+def ParamSet.gateLeft (p : ParamSet) (t : Tables) (vRowsRaw : Array Nat) (e : Nat) : Nat :=
+  (bits t.g[e]!).foldl (fun acc r => if r < p.lambda - p.wGrind then
+    acc ^^^ slice vRowsRaw[r]! 0 p.lambda else acc) 0
+
+/-- The first `λ` bits `u'` of the prover's `u`, from the small VOLEs. -/
+def ParamSet.uLam (p : ParamSet) (sv : Array Nat × Array Nat) : Nat :=
+  slice (slice sv.1[0]! 0 p.ell) 0 p.lambda
+
+/-- The prover's gate hashes `(H5(iv, e, L_e), H5(iv, e, L_e ⊕ u'))` for each gate `e`, with `H5`
+given as a function. -/
+def ParamSet.gateValues (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Tables)
+    (iv : ByteArray) (sv : Array Nat × Array Nat) : Array (Nat × Nat) :=
+  (Array.range p.nMult).map fun e =>
+    (p.gateHashWith hash5 iv e (p.gateLeft t sv.2 e),
+      p.gateHashWith hash5 iv e (p.gateLeft t sv.2 e ^^^ p.uLam sv))
+
+/-- The number whose bit `e < n` is `P e`. -/
+def bitMask (n : Nat) (P : Nat → Bool) : Nat :=
+  (List.range n).foldl (fun acc e => if P e then acc ||| (1 <<< e) else acc) 0
+
+/-- The residues of `V`'s (or `Q`'s) columns `[ℓ_m, ℓ_m + d)` modulo the tree moduli, for each
+mask `m` (`r̃_m`). -/
+def ParamSet.treeResidues (p : ParamSet) (t : Tables) (cols : Array Nat) : Array Nat :=
+  (Array.range nMaskCount).map fun m => Id.run do
+    let ellM := p.ell + m * p.depth 0
+    let mut rt := 0
+    let mut bitIdx := 0
+    for ti in [0:p.tau] do
+      let deg := p.depth ti
+      let acc := (List.range deg).foldl
+        (fun acc d => acc ^^^ (slice cols[ellM + d]! bitIdx deg <<< d)) 0
+      rt := rt ||| (pmod acc t.moduli[ti]! <<< bitIdx)
+      bitIdx := bitIdx + deg
+    return rt
+
+/-- The low bits of mask `m`: the blocks `[ℓ_m, ℓ_m + depth i)` of the small VOLEs' `u_i`,
+concatenated tree by tree. -/
+def ParamSet.maskLow (p : ParamSet) (us : Array Nat) (m : Nat) : Nat :=
+  ((List.range p.tau).foldl (fun (b : Nat × Nat) ti =>
+    (b.1 ||| (slice us[ti]! (p.ell + m * p.depth 0) (p.depth ti) <<< b.2), b.2 + p.depth ti))
+    (0, 0)).1
+
+/-- The prover's VOLE commitment from the batch vector commitment `bavc`, the small VOLEs `sv`,
+the masks' high bits `hi` (the root key's PRG output at tweak `2^31 - 1`) and the gate hashes
+`gv` (`gateValues`). -/
+def ParamSet.voleCommitG (p : ParamSet) (t : Tables) (hi : ByteArray) (bavc : Bavc)
+    (sv : Array Nat × Array Nat) (gv : Array (Nat × Nat)) : VoleCommitment := Id.run do
   let lam := p.lambda
   let ellBytes := p.ell / 8
-  let nd := lam - p.wGrind
   let nMultBytes := (p.nMult + 7) / 8
   let (us, vRowsRaw) := sv
   let cols := columnsOf vRowsRaw p.ellHat
@@ -207,37 +250,22 @@ def ParamSet.voleCommitSv (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : 
   for i in [1:p.tau] do
     c := c ++ bytesOf (u ^^^ slice us[i]! 0 p.ell) ellBytes
   let uHiAll := bitsOf hi
-  let mut uBar : Array Nat := #[]
-  let mut rTilde : Array Nat := #[]
-  for m in [0:nMaskCount] do
-    let ellM := p.ell + m * p.depth 0
-    let mut uLow := 0
-    let mut rt := 0
-    let mut bitIdx := 0
-    for ti in [0:p.tau] do
-      let deg := p.depth ti
-      uLow := uLow ||| (slice us[ti]! ellM deg <<< bitIdx)
-      let acc := (List.range deg).foldl
-        (fun acc d => acc ^^^ (slice cols[ellM + d]! bitIdx deg <<< d)) 0
-      rt := rt ||| (pmod acc t.moduli[ti]! <<< bitIdx)
-      bitIdx := bitIdx + deg
-    let uHi := slice uHiAll (m * p.wGrind) p.wGrind
-    uBar := uBar.push (matMulTbl t.wCrt uLow lam ^^^ pmul uHi t.mTree)
-    rTilde := rTilde.push rt
-  let mut cMultM : Array Nat := uBar.map fun ub => matMulTbl t.f ub p.nMult
-  let mut gates : Array Nat := Array.replicate nMaskCount 0
-  for e in [0:p.nMult] do
-    let le0 := (bits t.g[e]!).foldl (fun acc r => if r < nd then acc ^^^ slice vRowsRaw[r]! 0 lam
-      else acc) 0
-    let vt := p.gateHashWith hash5 iv e le0
-    let h1 := p.gateHashWith hash5 iv e (le0 ^^^ slice u 0 lam)
-    for m in [0:nMaskCount] do
-      if bit vt m then gates := gates.modify m (· ||| (1 <<< e))
-      if bit (vt ^^^ h1) m then cMultM := cMultM.modify m (· ^^^ (1 <<< e))
+  let uBar := (Array.range nMaskCount).map fun m =>
+    matMulTbl t.wCrt (p.maskLow us m) lam ^^^ pmul (slice uHiAll (m * p.wGrind) p.wGrind) t.mTree
+  let rTilde := p.treeResidues t cols
+  let gates := (Array.range nMaskCount).map fun m => bitMask p.nMult fun e => bit gv[e]!.1 m
+  let cMultM := (Array.range nMaskCount).map fun m =>
+    matMulTbl t.f uBar[m]! p.nMult ^^^ bitMask p.nMult fun e => bit (gv[e]!.1 ^^^ gv[e]!.2) m
   let vBar := (Array.range nMaskCount).map fun m =>
     matMulTbl t.wTree rTilde[m]! lam ^^^ matMulTbl t.wGate gates[m]! lam
   let cMult := cMultM.foldl (fun acc x => acc ++ bytesOf x nMultBytes) ByteArray.empty
   return ⟨bavc, c, cMult, u, p.liftColumns t cols, uBar, vBar⟩
+
+/-- The prover's VOLE commitment from the batch vector commitment `bavc`, the small VOLEs `sv`
+and the masks' high bits `hi`, with `H5` given as a function. -/
+def ParamSet.voleCommitSv (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Tables)
+    (hi iv : ByteArray) (bavc : Bavc) (sv : Array Nat × Array Nat) : VoleCommitment :=
+  p.voleCommitG t hi bavc sv (p.gateValues hash5 t iv sv)
 
 /-- The prover's VOLE commitment from the batch vector commitment `bavc` and the masks' high bits
 `hi`, with `H5` given as a function. -/
@@ -269,21 +297,6 @@ def ParamSet.voleCommitWith (p : ParamSet) (hash0 hash1 hash5 : ByteArray → By
 def ParamSet.voleCommit (p : ParamSet) (t : Tables) (rootKey iv : ByteArray) : VoleCommitment :=
   p.voleCommitWith (p.shakeHash 0) (p.shakeHash 1) (p.shakeHash 5) t rootKey iv
 
-/-- The residues of `V`'s (or `Q`'s) columns `[ℓ_m, ℓ_m + d)` modulo the tree moduli, for each
-mask `m` (`r̃_m`). -/
-def ParamSet.treeResidues (p : ParamSet) (t : Tables) (cols : Array Nat) : Array Nat :=
-  (Array.range nMaskCount).map fun m => Id.run do
-    let ellM := p.ell + m * p.depth 0
-    let mut rt := 0
-    let mut bitIdx := 0
-    for ti in [0:p.tau] do
-      let deg := p.depth ti
-      let acc := (List.range deg).foldl
-        (fun acc d => acc ^^^ (slice cols[ellM + d]! bitIdx deg <<< d)) 0
-      rt := rt ||| (pmod acc t.moduli[ti]! <<< bitIdx)
-      bitIdx := bitIdx + deg
-    return rt
-
 /-- The hidden leaf of each small tree from `chall_3`: `k` bits for each of the first `τ₁`
 trees, then `k - 1` bits for each other tree. -/
 def ParamSet.decodeChallenge (p : ParamSet) (chall3 : ByteArray) : Array Nat :=
@@ -305,41 +318,48 @@ structure VoleReconstruction where
   qBar : Array Nat
 
 /-- The verifier's rows `Q_row[x]` (after the CRT lift) and masks `q_bar_m` for `chall_3`, from
-the leaf seeds (the hidden leaves' seeds unused) and the corrections `c`, `c_mult`: the response
-the seeds commit to at this challenge. -/
-def ParamSet.voleResponse (p : ParamSet) (t : Tables) (iv chall3 : ByteArray)
-    (seeds : Array ByteArray) (c cMult : ByteArray) : Array Nat × Array Nat := Id.run do
+its raw rows `qRowsRaw`, the correction `c_mult` and its gate hashes `hk`: `hk[e]` is `H5` at the
+verifier's key `K_e` of gate `e` (`gateLeft` of its rows). -/
+def ParamSet.voleResponseG (p : ParamSet) (t : Tables) (chall3 : ByteArray)
+    (qRowsRaw : Array Nat) (cMult : ByteArray) (hk : Array Nat) : Array Nat × Array Nat :=
+    Id.run do
   let lam := p.lambda
   let nd := lam - p.wGrind
   let nMultBytes := (p.nMult + 7) / 8
-  let hidden := p.decodeChallenge chall3
   let deltaP := slice (bitsOf chall3) 0 nd
-  let qRowsRaw := p.verifierRows iv seeds hidden c
   let cols := columnsOf qRowsRaw p.ellHat
   let rTilde := p.treeResidues t cols
   let cMultM := (Array.range nMaskCount).map fun m =>
     bitsOf (cMult.extract (m * nMultBytes) ((m + 1) * nMultBytes))
-  let mut gates : Array Nat := Array.replicate nMaskCount 0
-  for e in [0:p.nMult] do
-    let ge := t.g[e]!
-    let gamma := parity (ge &&& deltaP)
-    let le := (bits ge).foldl (fun acc r => if r < nd then acc ^^^ slice qRowsRaw[r]! 0 lam
-      else acc) 0
-    let he := p.gateHash iv e le
-    for m in [0:nMaskCount] do
-      if bit he m != (gamma && bit cMultM[m]! e) then
-        gates := gates.modify m (· ||| (1 <<< e))
+  let gates := (Array.range nMaskCount).map fun m => bitMask p.nMult fun e =>
+    bit hk[e]! m != (parity (t.g[e]! &&& deltaP) && bit cMultM[m]! e)
   let qBar := (Array.range nMaskCount).map fun m =>
     matMulTbl t.wTree rTilde[m]! lam ^^^ matMulTbl t.wGate gates[m]! lam
   return (p.liftColumns t cols, qBar)
 
-/-- The verifier's VOLE reconstruction with the hashes `H0`, `H1` as functions: from
+/-- The verifier's gate hashes: `H5(iv, e, K_e)` for each gate `e`, with `H5` given as a
+function. -/
+def ParamSet.keyValues (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Tables)
+    (iv : ByteArray) (qRowsRaw : Array Nat) : Array Nat :=
+  (Array.range p.nMult).map fun e => p.gateHashWith hash5 iv e (p.gateLeft t qRowsRaw e)
+
+/-- The verifier's rows `Q_row[x]` (after the CRT lift) and masks `q_bar_m` for `chall_3`, from
+the leaf seeds (the hidden leaves' seeds unused) and the corrections `c`, `c_mult`: the response
+the seeds commit to at this challenge, with `H5` given as a function. -/
+def ParamSet.voleResponse (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Tables)
+    (iv chall3 : ByteArray) (seeds : Array ByteArray) (c cMult : ByteArray) :
+    Array Nat × Array Nat :=
+  let qRowsRaw := p.verifierRows iv seeds (p.decodeChallenge chall3) c
+  p.voleResponseG t chall3 qRowsRaw cMult (p.keyValues hash5 t iv qRowsRaw)
+
+/-- The verifier's VOLE reconstruction with the hashes `H0`, `H1`, `H5` as functions: from
 `chall_3`, the opening and the corrections; `none` if the opening is malformed. -/
-def ParamSet.voleReconstructWith (p : ParamSet) (hash0 hash1 : ByteArray → ByteArray) (t : Tables)
+def ParamSet.voleReconstructWith (p : ParamSet) (hash0 hash1 hash5 : ByteArray → ByteArray)
+    (t : Tables)
     (iv chall3 decom c cMult : ByteArray) : Option VoleReconstruction :=
   let delta := matMulTbl t.wCrt (slice (bitsOf chall3) 0 (p.lambda - p.wGrind)) p.lambda
   (p.bavcReconstructWith hash0 hash1 decom (p.decodeChallenge chall3) iv).map fun hs =>
-    let response := p.voleResponse t iv chall3 hs.2 c cMult
+    let response := p.voleResponse hash5 t iv chall3 hs.2 c cMult
     ⟨delta, hs.1, response.1, response.2⟩
 
 /-- The verifier's VOLE reconstruction from `chall_3`, the opening and the corrections
@@ -347,6 +367,6 @@ def ParamSet.voleReconstructWith (p : ParamSet) (hash0 hash1 : ByteArray → Byt
 def ParamSet.voleReconstruct (p : ParamSet) (t : Tables) (iv chall3 decom c cMult : ByteArray) :
     Option VoleReconstruction :=
   p.voleReconstructWith (fun x => p.hash x 0 (3 * p.lambda / 8))
-    (fun x => p.hash x 1 (2 * (p.lambda / 8))) t iv chall3 decom c cMult
+    (fun x => p.hash x 1 (2 * (p.lambda / 8))) (p.shakeHash 5) t iv chall3 decom c cMult
 
 end FAEST

@@ -33,7 +33,7 @@ namespace FAEST
 
 open OracleSpec OracleComp Assay.RandomOracle
 
-variable (p : ParamSet) (t : Crt.Tables)
+variable (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
 
 /-- A query to a challenge hash `H2_1`, `H2_2` or `H2_3`. -/
 def isChallQuery : ((ByteArray ⊕ ByteArray) ⊕ (HashTag × ByteArray)) → Bool
@@ -115,8 +115,8 @@ theorem ParamSet.simulateQ_grindBy' (bavc : Bavc) (pre3 : ByteArray) : ∀ fuel 
 /-- The challenge phase commutes with simulating its queries. -/
 theorem ParamSet.simulateQ_respondBy (sk : ByteArray)
     (cm : ByteArray × ByteArray × ByteArray × Bavc) :
-    simulateQ impl (p.respondBy t p.cmaQuery sk cm) =
-      p.respondBy t (fun q => simulateQ impl (p.cmaQuery q)) sk cm := by
+    simulateQ impl (p.respondBy hash5 t p.cmaQuery sk cm) =
+      p.respondBy hash5 t (fun q => simulateQ impl (p.cmaQuery q)) sk cm := by
   unfold ParamSet.respondBy
   simp [p.simulateQ_grindBy' impl]
 
@@ -284,7 +284,7 @@ end generic
 /-- The signer's `H2_1` query, from the commitment phase's output. -/
 def ParamSet.chall1Point (cm : ByteArray × ByteArray × ByteArray × Bavc) :
     (ByteArray ⊕ ByteArray) ⊕ (HashTag × ByteArray) :=
-  let vc := p.voleCommitOf (p.shakeHash 5) t (cm.2.1.extract 0 (p.lambda / 8)) cm.2.2.1 cm.2.2.2
+  let vc := p.voleCommitOf hash5 t (cm.2.1.extract 0 (p.lambda / 8)) cm.2.2.1 cm.2.2.2
   .inr (.chall1, cm.1 ++ vc.bavc.h ++ vc.c ++ vc.cMult ++
     cm.2.1.extract (p.lambda / 8) (p.lambda / 8 + ivBytes))
 
@@ -292,13 +292,13 @@ def ParamSet.chall1Point (cm : ByteArray × ByteArray × ByteArray × Bavc) :
 theorem ParamSet.respondBy_eq_challengePhase {m : Type → Type} [Monad m]
     (byteQ : (q : _) → m (p.byteSpec.Range q)) (sk : ByteArray)
     (cm : ByteArray × ByteArray × ByteArray × Bavc) :
-    p.respondBy t byteQ sk cm =
+    p.respondBy hash5 t byteQ sk cm =
       let lb := p.lambda / 8
       let owfIn := sk.extract 0 p.owfInputBytes
       let owfKey := sk.extract p.owfInputBytes (p.owfInputBytes + lb)
       let owfOut := owf p owfKey owfIn
       let witness := p.extendWitness owfKey owfIn
-      let vc := p.voleCommitOf (p.shakeHash 5) t (cm.2.1.extract 0 lb) cm.2.2.1 cm.2.2.2
+      let vc := p.voleCommitOf hash5 t (cm.2.1.extract 0 lb) cm.2.2.1 cm.2.2.2
       let ivPre := cm.2.1.extract lb (lb + ivBytes)
       let uBits := (Array.range p.ell).map fun i => if bit vc.u i then 1 else 0
       let uTilde := fun c1 : p.Challenge => p.elemsBytes (p.voleHash c1.1 (uBits ++ vc.uBar))
@@ -435,7 +435,7 @@ theorem ParamSet.measureETVDist_challengePhase_le (P1 : ByteArray) (P2 : p.Chall
 the number of cached `H2_1` queries over `2^128`, since it ends with the fresh `iv_pre`. -/
 theorem ParamSet.prEvent_chall1Point_cached_le (sk msg : ByteArray) (c : p.byteSpec.QueryCache) :
     Pr{let z ← (simulateQ p.realSignImpl (p.commitBy p.cmaQuery p.randQuery sk msg)).run c}[
-      (c (p.chall1Point t z.1)).isSome] ≤
+      (c (p.chall1Point hash5 t z.1)).isSome] ≤
       ((cachedUnder p c .chall1 fun x => x.extract (x.size - ivBytes) x.size).encard : ENNReal) /
         2 ^ (8 * ivBytes) := by
   rw [p.simulateQ_commitBy, ParamSet.commitBy]
@@ -495,15 +495,16 @@ entries, the real and the programming signer are within `n · (2^-128 + |chall_1
 |chall_2|^-1)` in total variation. -/
 theorem ParamSet.measureETVDist_signBy_le (sk msg : ByteArray) (c : p.byteSpec.QueryCache) :
     letI : MeasurableSpace (ByteArray × p.byteSpec.QueryCache) := ⊤
-    measureETVDist ((simulateQ p.realSignImpl (p.signBy t p.cmaQuery p.randQuery sk msg)).run c)
-      ((simulateQ p.progSignImpl (p.signBy t p.cmaQuery p.randQuery sk msg)).run c) ≤
+    measureETVDist ((simulateQ p.realSignImpl (p.signBy hash5 t p.cmaQuery p.randQuery sk msg)).run
+        c)
+      ((simulateQ p.progSignImpl (p.signBy hash5 t p.cmaQuery p.randQuery sk msg)).run c) ≤
       challCount p c * ((2 ^ (8 * ivBytes) : ENNReal)⁻¹ +
         (Fintype.card (p.byteSpec.Range (.inr (.chall1, ByteArray.empty))) : ENNReal)⁻¹ +
         (Fintype.card (p.byteSpec.Range (.inr (.chall2, ByteArray.empty))) : ENNReal)⁻¹) := by
   let : MeasurableSpace (ByteArray × p.byteSpec.QueryCache) := ⊤
   rw [p.signBy_eq_commitBy_bind, simulateQ_bind, simulateQ_bind, StateT.run_bind,
     StateT.run_bind, p.simulateQ_progSignImpl_commitBy]
-  refine (measureETVDist_bind_le_prEvent_add _ _ _ (fun z => (c (p.chall1Point t z.1)).isSome)
+  refine (measureETVDist_bind_le_prEvent_add _ _ _ (fun z => (c (p.chall1Point hash5 t z.1)).isSome)
     (δ := ((cachedUnder p c .chall2 fun x => x.extract 0 (8 * (p.lambda / 8) + 8)).encard :
           ENNReal) / Fintype.card (p.byteSpec.Range (.inr (.chall1, ByteArray.empty))) +
         ((cachedUnder p c .chall3 fun x => x.extract 0 (3 * (p.lambda / 8) + 8)).encard :
@@ -519,7 +520,7 @@ theorem ParamSet.measureETVDist_signBy_le (sk msg : ByteArray) (c : p.byteSpec.Q
       exact Assay.Kat.Bytes.extract_prefix_of_size _ _ c1.2
     · simp only [ByteArray.append_assoc]
       exact Assay.Kat.Bytes.extract_prefix_of_size _ _ c2.2
-    · have h1 : (z.2 (p.chall1Point t z.1)).isSome = false := by
+    · have h1 : (z.2 (p.chall1Point hash5 t z.1)).isSome = false := by
         rw [hinv _ rfl]
         simpa using hE
       rw [cachedUnder_congr p .chall2 rfl hinv, cachedUnder_congr p .chall3 rfl hinv]
@@ -527,7 +528,8 @@ theorem ParamSet.measureETVDist_signBy_le (sk msg : ByteArray) (c : p.byteSpec.Q
       simp only [h1, Bool.false_eq_true, ↓reduceIte, zero_add]
       exact le_rfl
   · rw [mul_add, mul_add, ← add_assoc]
-    refine add_le_add (add_le_add ((p.prEvent_chall1Point_cached_le t sk msg c).trans ?_) ?_) ?_
+    refine add_le_add (add_le_add ((p.prEvent_chall1Point_cached_le hash5 t sk msg c).trans ?_) ?_)
+        ?_
     all_goals rw [div_eq_mul_inv]
     all_goals refine mul_le_mul' (encard_cachedUnder_le_challCount p c _ rfl _) le_rfl
 
@@ -617,7 +619,8 @@ theorem ParamSet.challCount_le_of_mem_support_challengePhase (P1 : ByteArray)
 /-- **The programming signer writes at most `2 + 2^24` challenge entries.** -/
 theorem ParamSet.challCount_le_of_mem_support_signBy (sk msg : ByteArray)
     (c : p.byteSpec.QueryCache) (z)
-    (hz : z ∈ support ((simulateQ p.progSignImpl (p.signBy t p.cmaQuery p.randQuery sk msg)).run c)) :
+    (hz : z ∈ support ((simulateQ p.progSignImpl (p.signBy hash5 t p.cmaQuery p.randQuery sk
+        msg)).run c)) :
     challCount p z.2 ≤ challCount p c + (2 + grindFuel : ℕ) := by
   rw [p.signBy_eq_commitBy_bind, simulateQ_bind, StateT.run_bind,
     p.simulateQ_progSignImpl_commitBy] at hz

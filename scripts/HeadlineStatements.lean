@@ -260,7 +260,7 @@ example {p : ParamSet} {t : Crt.Tables} {iv chall3 decom c cMult : ByteArray}
       ∀ seeds' : Array ByteArray,
         (∀ i < p.tau, ∀ x < 2 ^ p.depth i, x ≠ (p.decodeChallenge chall3)[i]! →
           seeds[p.leafOffset i + x]! = seeds'[p.leafOffset i + x]!) →
-        (r.qRows, r.qBar) = p.voleResponse t iv chall3 seeds' c cMult :=
+        (r.qRows, r.qBar) = p.voleResponse (p.shakeHash 5) t iv chall3 seeds' c cMult :=
   voleReconstruct_eq_some hr
 
 -- For a fixed IV and tree, few values of uhash make a leaf commitment ambiguous.
@@ -290,9 +290,9 @@ example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
 
 -- An accepted reconstruction is the extracted response at its challenge.
 example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
-    {hash0 hash1 : ByteArray → ByteArray} {known : Set ByteArray} {t : Crt.Tables}
+    {hash0 hash1 hash5 : ByteArray → ByteArray} {known : Set ByteArray} {t : Crt.Tables}
     {iv chall3 decom c cMult : ByteArray} {r : VoleReconstruction}
-    (hr : p.voleReconstructWith hash0 hash1 t iv chall3 decom c cMult = some r)
+    (hr : p.voleReconstructWith hash0 hash1 hash5 t iv chall3 decom c cMult = some r)
     (hq : ∀ qs, p.bavcQueries hash0 hash1 decom (p.decodeChallenge chall3) iv = some qs →
       ∀ x ∈ qs, x ∈ known)
     (hsize : ∀ x, (hash1 x).size = p.h1Bytes) (hinj : Set.InjOn hash1 known)
@@ -300,7 +300,7 @@ example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
     (hamb : ∀ i < p.tau, ∀ r r' : ByteArray, r.size = p.lambda / 8 → r'.size = p.lambda / 8 →
       (p.leafCommit r iv (hash0 iv) i).2 = (p.leafCommit r' iv (hash0 iv) i).2 →
         (p.leafCommit r iv (hash0 iv) i).1 = (p.leafCommit r' iv (hash0 iv) i).1) :
-    p.extractedResponse t known hash1 r.h iv (hash0 iv) c cMult chall3 =
+    p.extractedResponse hash5 t known hash1 r.h iv (hash0 iv) c cMult chall3 =
       some (r.qRows, r.qBar) :=
   extractedResponse_eq hp hem hr hq hsize hinj hdecom hamb
 
@@ -308,13 +308,13 @@ example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
 -- (τ + 1) Q² / 2^(2λ) + Q τ / 2^λ.
 open OracleSpec OracleComp ENNReal in
 example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false) {σ : Type}
-    (adv : BindingAdversary p σ) (t : Crt.Tables) {qc qo : ℕ}
+    (adv : BindingAdversary p σ) (hash5 : ByteArray → ByteArray) (t : Crt.Tables) {qc qo : ℕ}
     (hc : IsQueryBoundP adv.commit (fun t => t.isRight = true) qc)
     (ho : ∀ st, IsQueryBoundP (adv.opening st) (fun t => t.isRight = true) qo) :
-    Pr{let z ← adv.experiment}[p.BindingBreak t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2] ≤
+    Pr{let z ← adv.experiment}[p.BindingBreak hash5 t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2] ≤
       (p.tau + 1) * ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ +
         ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹) :=
-  prEvent_bindingBreak_le hp hem adv t hc ho
+  prEvent_bindingBreak_le hp hem adv hash5 t hc ho
 
 -- The one-way function's constraints hold on wires of bits exactly when every constraint
 -- polynomial vanishes at the bits.
@@ -383,7 +383,7 @@ example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParam
     (h : p.verifyWith t hash pk msg sig = true) :
     ∃ (hs : (p.sigFields sig).chall3.size = p.lambda / 8) (vr : VoleReconstruction),
       p.grindOk (p.sigFields sig).chall3 = true ∧
-      p.voleReconstructWith (hash 0) (hash 1) t
+      p.voleReconstructWith (hash 0) (hash 1) (hash 5) t
           (p.verifierIv hash (p.verifierMu hash pk msg) (p.sigFields sig))
           (p.sigFields sig).chall3 (p.sigFields sig).decom (p.sigFields sig).c
           (p.sigFields sig).cMult = some vr ∧
@@ -411,10 +411,10 @@ example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParam
     (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.owfRelation)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray)) {q : ℕ}
     (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) :
-    Pr{let b ← byteNmaExperiment p t hr.gen forger}[b = true] ≤
+    Pr{let b ← byteNmaExperiment p hash5 t hr.gen forger}[b = true] ≤
       Pr{let b ← hardRelationExperiment hr
           (nmaKeyRecovery (p.byteGames hp t) p.owfRelation (fun pk (_ : ByteArray) => pk)
-            fun pk => (p.byteGames hp t).chainAdversary (p.chainForger hp t forger pk))}[
+            fun pk => (p.byteGames hp t).chainAdversary (p.chainForger hp hash5 t forger pk))}[
               b = true] +
         ((4 * (q + (p.tau + 7)) + 3 : ℕ) : ℝ≥0∞) * (⨆ round, responseError p.RawChallenge
           p.Challenge p.ChallengeRest (p.voleHashExceptions (p.ell + 6))
@@ -424,43 +424,44 @@ example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParam
             (2 * (2 ^ p.lambda)⁻¹)) +
         ((p.tau + 1) * ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ +
           ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹)) :=
-  prEvent_byteNmaExperiment_le_owf hp t hem htab hcrt hr forger hq
+  prEvent_byteNmaExperiment_le_owf hp hash5 t hem htab hcrt hr forger hq
 
 /-! ## EUF-CMA of the byte-level signatures, under the signing simulator assumption -/
 
 open OracleSpec OracleComp Assay.RandomOracle ENNReal in
 example (p : ParamSet) (t : Crt.Tables) (gen : ProbComp (ByteArray × ByteArray))
-    (adv : SignatureAlg.UnforgeableAdversary (p.byteSigAlg t gen)) {N qH qH3 : ℕ} {ε : ℝ≥0∞}
+    (adv : SignatureAlg.UnforgeableAdversary (p.byteSigAlg hash5 t gen)) {N qH qH3 : ℕ} {ε : ℝ≥0∞}
     (hN : ∀ pk, IsQueryBoundP (adv.main pk)
       (fun q => isSignQuery p.byteSpec p.RandValue ByteArray ByteArray q = true) N)
     (hH3 : ∀ pk, IsQueryBoundP (adv.main pk)
       (fun q => isSaltedCmaQuery p.byteSpec p.RandValue ByteArray ByteArray q = true) qH3)
     (hH : ∀ pk, IsQueryBoundP (adv.main pk)
       (fun q => cmaHashQuery p.cmaSpec ByteArray ByteArray q = true) qH)
-    (hsim : 𝒟[cmaExperiment gen (p.verifyCma t) (p.signerOn t p.progSignImpl) adv.main] {true} ≤
-      Pr{let b ← signerGame gen (fun pk _ => progSigner (p.simSign t pk)) adv.main
-          (forgeryJudge (p.verifyCma t))}[b = true] + ε) :
+    (hsim : 𝒟[cmaExperiment gen (p.verifyCma hash5 t) (p.signerOn hash5 t p.progSignImpl) adv.main]
+        {true} ≤
+      Pr{let b ← signerGame gen (fun pk _ => progSigner (p.simSign hash5 t pk)) adv.main
+          (forgeryJudge (p.verifyCma hash5 t))}[b = true] + ε) :
     SignatureAlg.unforgeableAdvantage (ProbCompRuntime.rom p.cmaSpec) adv ≤
-      Pr{let b ← byteNmaExperiment p t gen
-          (fun pk => (·.1) <$> overlayForger (p.simSign t pk) (adv.main pk))}[b = true] +
+      Pr{let b ← byteNmaExperiment p hash5 t gen
+          (fun pk => (·.1) <$> overlayForger (p.simSign hash5 t pk) (adv.main pk))}[b = true] +
         ((qH + N * 3 + 3 : ℕ) : ℝ≥0∞) ^ 2 * p.collisionCost + ε +
         (N * qH + N.choose 2 * (2 + grindFuel : ℕ)) * p.programCost +
         (qH3 * (2 * N / 256 ^ (p.lambda / 8)) + N.choose 2 / 256 ^ (p.lambda / 8)) :=
-  p.unforgeableAdvantage_le_byteNma t gen adv hN hH3 hH hsim
+  p.unforgeableAdvantage_le_byteNma hash5 t gen adv hN hH3 hH hsim
 
 -- The programming signer draws its grinding challenges first, in distribution.
 example (p : ParamSet) (t : Crt.Tables) (pk sk msg : ByteArray) (c : p.cmaSpec.QueryCache) :
-    p.signerOn t p.progSignImpl pk sk msg c =ᵈ p.grindFirstSigner t pk sk msg c :=
-  p.signerOn_progSignImpl_evalDistEq t pk sk msg c
+    p.signerOn hash5 t p.progSignImpl pk sk msg c =ᵈ p.grindFirstSigner hash5 t pk sk msg c :=
+  p.signerOn_progSignImpl_evalDistEq hash5 t pk sk msg c
 
 -- The programming signer (grinding drawn first) samples the GGM tree's view.
 open OracleSpec OracleComp Assay.RandomOracle in
 example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = false)
     (pk sk msg : ByteArray) (c : p.cmaSpec.QueryCache) :
-    p.grindFirstSigner t pk sk msg c =ᵈ
+    p.grindFirstSigner hash5 t pk sk msg c =ᵈ
       samplingSigner (fun _ sk msg c => p.treeSignerStart sk msg c)
-        (fun _ sk _ s V => p.treeSignerFinish t sk s V) p.treeView pk sk msg c :=
-  p.grindFirstSigner_evalDistEq t hp hem pk sk msg c
+        (fun _ sk _ s V => p.treeSignerFinish hash5 t sk s V) p.treeView pk sk msg c :=
+  p.grindFirstSigner_evalDistEq hash5 t hp hem pk sk msg c
 
 -- The GGM paths to the hidden leaves and the hidden seeds are pseudorandom, for the signer.
 open OracleSpec OracleComp Assay.RandomOracle ENNReal in
@@ -469,16 +470,57 @@ example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = 
     (main : ByteArray → OracleComp ((unifSpec + p.cmaSpec) + (ByteArray →ₒ ByteArray)) α)
     (judge : ByteArray → α → QueryLog (ByteArray →ₒ ByteArray) →
       OracleComp (unifSpec + p.cmaSpec) Bool) (D : ℕ) :
-    Pr{let b ← signerGame keygen (p.grindFirstSigner t) main judge}[b = true] ≤
+    Pr{let b ← signerGame keygen (p.grindFirstSigner hash5 t) main judge}[b = true] ≤
       Pr{let b ← signerGame keygen
           (samplingSigner (fun _ sk msg c => p.treeSignerStart sk msg c)
-            (fun _ sk _ s V => p.treeSignerFinish t sk s V) (p.treeViewHybrid D))
+            (fun _ sk _ s V => p.treeSignerFinish hash5 t sk s V) (p.treeViewHybrid D))
           main judge}[b = true] +
         ∑ d ∈ Finset.range D, chalAdvantage (keyedReal p.prgAt) (keyedIdeal idealBytes)
           (simulateQ (chalRelay (KeyedTree.treeRelay
             (fun z : ByteArray × Array ℕ × ByteArray => p.ggmTree z.1 z.2.1 z.2.2) idealBytes d))
             (signerReduction keygen (fun _ sk msg c => p.treeSignerStart sk msg c)
-              (fun _ sk _ s V => p.treeSignerFinish t sk s V) main judge)) :=
-  p.signerGame_grindFirstSigner_le t hp hem keygen main judge D
+              (fun _ sk _ s V => p.treeSignerFinish hash5 t sk s V) main judge)) :=
+  p.signerGame_grindFirstSigner_le hash5 t hp hem keygen main judge D
+
+-- EUF-CMA with `H5` as a random oracle, reduced to two named key-recovery solvers (no simulator
+-- assumption).
+open OracleSpec OracleComp Assay.RandomOracle ENNReal in
+example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = false)
+    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
+    (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
+    (gen : ProbComp (ByteArray × ByteArray)) (key0 : ByteArray)
+    (hkey0 : key0.size = p.lambda / 8)
+    (hgen : ∀ keys ∈ support gen, keys.2.size = p.owfInputBytes + p.lambda / 8 ∧
+      keyAccepted (keys.2.extract p.owfInputBytes (p.owfInputBytes + p.lambda / 8)) = true ∧
+      (p.extendWitness (keys.2.extract p.owfInputBytes (p.owfInputBytes + p.lambda / 8))
+        (keys.2.extract 0 p.owfInputBytes)).size = p.ell / 8 ∧
+      (p.extendWitness key0 (keys.2.extract 0 p.owfInputBytes)).size = p.ell / 8 ∧
+      keys.1 = keys.2.extract 0 p.owfInputBytes ++ owf p (keys.2.extract p.owfInputBytes
+        (p.owfInputBytes + p.lambda / 8)) (keys.2.extract 0 p.owfInputBytes))
+    (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.owfRelation)
+    (hpk : Prod.fst <$> hr.gen = Prod.fst <$> gen)
+    (main : ByteArray → OracleComp ((unifSpec + (p.cmaSpec + p.h5Spec)) + (ByteArray →ₒ ByteArray))
+      (ByteArray × ByteArray)) {qS qH : ℕ}
+    (hS : ∀ pk, (main pk).IsQueryBoundP
+      (IsWorldSignQuery p.cmaSpec ByteArray ByteArray p.H5In H5Out) qS)
+    (hH : ∀ pk, (main pk).IsQueryBoundP
+      (IsWorldHashQuery p.cmaSpec ByteArray ByteArray p.H5In H5Out) qH)
+    {D : ℕ} (hD : 4 * p.leaves ≤ 2 ^ D) :
+    Pr{let b ← p.h5CmaExperiment t gen main}[b = true] ≤
+      Pr{let b ← hardRelationExperiment hr (p.h5KfSolver t hp D key0 main)}[b = true] +
+        Pr{let b ← hardRelationExperiment hr (p.overlapSolver t D key0 main)}[b = true] +
+        ∑ d ∈ Finset.range D, chalAdvantage (keyedReal p.prgAt) (keyedIdeal idealBytes)
+          (simulateQ (chalRelay (KeyedTree.treeRelay
+            (fun z : ByteArray × Array ℕ × ByteArray => p.ggmTree z.1 z.2.1 z.2.2) idealBytes d))
+            (p.h5SignerReduction t gen main)) +
+        p.byteNmaError (qH + qS * (p.tau + 6)) +
+        ((qH + qS * 3 + 3 : ℕ) : ℝ≥0∞) ^ 2 * p.collisionCost +
+        2 * ((qS * qH + qS.choose 2 * (2 + grindFuel : ℕ)) * p.programCost) +
+        (qH * (2 * qS / 256 ^ (p.lambda / 8)) + qS.choose 2 / 256 ^ (p.lambda / 8)) +
+        (qS * qH + qS.choose 2 * 2) * (2 ^ (8 * ivBytes) : ℝ≥0∞)⁻¹ +
+        qS * (2 * (2 ^ p.lambda : ℝ≥0∞)⁻¹) :=
+  p.prEvent_h5CmaExperiment_le t hp hem htab hcrt hbasis hshape gen key0 hkey0 hgen hr hpk main hS hH
+    hD
 
 end FAEST
