@@ -329,7 +329,8 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   (`KeyFreeHonest.lean`, `KeyFreeSim.lean`), which the overlay reduction takes to EUF-NMA.
   `prEvent_h5CmaExperiment_le` chains these with the grinding-first and GGM-tree hybrids: two
   named key-recovery solvers, the PRG's multi-key challenge advantages of named reductions, and
-  statistical terms (non-EM sets, given the tables' lift check).
+  statistical terms (non-EM sets, given the tables' lift, basis-identity and shape checks, which
+  `lake exe crt_tables` tests).
 
 ## Verification
 

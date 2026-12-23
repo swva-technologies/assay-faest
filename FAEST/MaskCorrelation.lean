@@ -39,132 +39,28 @@ The table shape (`ParamSet.tableShapeHolds`) and the table identities are the ch
 open Polynomial Assay Finset
 namespace FAEST
 
-/-- The offset of block `n`: the widths of the blocks before it. -/
-def blockOff (w : ℕ → ℕ) (n : ℕ) : ℕ := ∑ t ∈ range n, w t
-
-/-- Blocks `F 0, …, F (n-1)` of widths `w`, concatenated from bit `0`. -/
-def blockSum (w F : ℕ → ℕ) : ℕ → ℕ
-  | 0 => 0
-  | n + 1 => blockSum w F n ^^^ (F n <<< blockOff w n)
-
-/-- Blocks below their widths concatenate to a number below `2 ^ blockOff w n`. -/
-theorem blockSum_lt {w F : ℕ → ℕ} {n : ℕ} (hF : ∀ t < n, F t < 2 ^ w t) :
-    blockSum w F n < 2 ^ blockOff w n := by
-  induction n with
-  | zero => simp [blockSum, blockOff]
-  | succ n ih =>
-    have h1 := ih fun t ht => hF t (by omega)
-    have h2 := hF n (by omega)
-    rw [blockSum, show blockOff w (n + 1) = blockOff w n + w n by simp [blockOff, sum_range_succ]]
-    apply Nat.xor_lt_two_pow
-    · exact lt_of_lt_of_le h1 (Nat.pow_le_pow_right (by omega) (by omega))
-    · rw [Nat.shiftLeft_eq, pow_add, mul_comm (2 ^ blockOff w n)]
-      exact Nat.mul_lt_mul_of_pos_right h2 (by positivity)
-
-/-- `blockSum` is XOR-linear in its blocks. -/
-theorem blockSum_xor (w F G : ℕ → ℕ) (n : ℕ) :
-    blockSum w (fun k => F k ^^^ G k) n = blockSum w F n ^^^ blockSum w G n := by
-  induction n with
-  | zero => simp [blockSum]
-  | succ n ih =>
-    simp only [blockSum, ih, Nat.shiftLeft_xor_distrib]
-    ac_rfl
-
-/-- `blockSum` depends only on the first `n` blocks. -/
-theorem blockSum_congr {w F G : ℕ → ℕ} {n : ℕ} (h : ∀ k < n, F k = G k) :
-    blockSum w F n = blockSum w G n := by
-  induction n with
-  | zero => rfl
-  | succ n ih => simp only [blockSum, ih fun k hk => h k (by omega), h n (by omega)]
-
-/-- Bit `d` of block `k` of a concatenation is bit `d` of `F k`. -/
-theorem testBit_blockSum {w F : ℕ → ℕ} {n : ℕ} (hF : ∀ t < n, F t < 2 ^ w t) {k d : ℕ}
-    (hk : k < n) (hd : d < w k) : (blockSum w F n).testBit (blockOff w k + d) = (F k).testBit d := by
-  induction n with
-  | zero => omega
-  | succ n ih =>
-    rw [blockSum, Nat.testBit_xor, Nat.testBit_shiftLeft]
-    rcases Nat.lt_or_ge k n with hkn | hkn
-    · rw [ih (fun t ht => hF t (by omega)) hkn]
-      have : blockOff w k + d < blockOff w n := by
-        have : blockOff w (k + 1) ≤ blockOff w n := sum_le_sum_of_subset (by
-          intro x; simp only [mem_range]; omega)
-        simp only [blockOff, sum_range_succ] at this ⊢; omega
-      simp [show ¬ blockOff w n ≤ blockOff w k + d by omega]
-    · obtain rfl : k = n := by omega
-      have h1 := blockSum_lt (w := w) (F := F) (n := k) (fun t ht => hF t (by omega))
-      rw [Nat.testBit_lt_two_pow (lt_of_lt_of_le h1 (Nat.pow_le_pow_right (by omega) (by omega)))]
-      simp [show blockOff w k + d - blockOff w k = d by omega]
-
 /-- Block `k` of a concatenation, sliced at its offset, is `F k`. -/
-theorem slice_blockSum {w F : ℕ → ℕ} {n : ℕ} (hF : ∀ t < n, F t < 2 ^ w t) {k : ℕ}
-    (hk : k < n) : slice (blockSum w F n) (blockOff w k) (w k) = F k := by
+theorem slice_bitBlocks {w F : ℕ → ℕ} {n : ℕ} (hF : ∀ t < n, F t < 2 ^ w t) {k : ℕ}
+    (hk : k < n) : slice (bitBlocks w F n) (bitBlockOff w k) (w k) = F k := by
   apply Nat.eq_of_testBit_eq
   intro d
   by_cases hd : d < w k
-  · rw [testBit_slice _ _ _ _ hd, testBit_blockSum hF hk hd]
+  · rw [testBit_slice _ _ _ _ hd, testBit_bitBlocks hF hk hd]
   · unfold slice
     rw [Nat.testBit_mod_two_pow, Nat.testBit_lt_two_pow (lt_of_lt_of_le (hF k hk)
       (Nat.pow_le_pow_right (by omega) (by omega)))]
     simp [hd]
 
-/-- A concatenation is its first block followed by the shifted others. -/
-theorem blockSum_cons (w F : ℕ → ℕ) (n : ℕ) :
-    blockSum w F (n + 1) = F 0 ^^^ (blockSum (fun k => w (k + 1)) (fun k => F (k + 1)) n <<< w 0) := by
-  induction n with
-  | zero => simp [blockSum, blockOff]
-  | succ n ih =>
-    rw [blockSum, ih, blockSum, Nat.shiftLeft_xor_distrib, Nat.xor_assoc, ← Nat.shiftLeft_add]
-    congr 3
-    simp only [blockOff, sum_range_succ']
-
-/-- A fold that ORs each block in at a running offset computes `blockSum`. -/
-theorem blockSum_fold (w : ℕ → ℕ) (G : ℕ → ℕ → ℕ) (n : ℕ) (hG : ∀ t < n, ∀ o, G t o < 2 ^ w t) :
-    (List.range n).foldl (fun (b : ℕ × ℕ) a => (b.1 ||| G a b.2 <<< b.2, b.2 + w a)) (0, 0) =
-      (blockSum w (fun k => G k (blockOff w k)) n, blockOff w n) := by
-  induction n with
-  | zero => simp [blockSum, blockOff]
-  | succ n ih =>
-    rw [List.range_succ, List.foldl_append, ih fun t ht => hG t (by omega), List.foldl_cons,
-      List.foldl_nil, Assay.or_shiftLeft_eq_xor (blockSum_lt fun t ht => hG t (by omega) _)]
-    simp [blockSum, blockOff, sum_range_succ]
-
-/-- Two concatenations built by one fold, with a running offset. -/
-theorem blockSum_fold₂ (w : ℕ → ℕ) (A B : ℕ → ℕ → ℕ) (n : ℕ) (hA : ∀ t < n, ∀ o, A t o < 2 ^ w t)
-    (hB : ∀ t < n, ∀ o, B t o < 2 ^ w t) :
-    (List.range n).foldl (fun (b : ℕ × ℕ × ℕ) a =>
-        (b.1 ||| A a b.2.2 <<< b.2.2, b.2.1 ||| B a b.2.2 <<< b.2.2, b.2.2 + w a)) (0, 0, 0) =
-      (blockSum w (fun k => A k (blockOff w k)) n, blockSum w (fun k => B k (blockOff w k)) n,
-        blockOff w n) := by
-  induction n with
-  | zero => simp [blockSum, blockOff]
-  | succ n ih =>
-    rw [List.range_succ, List.foldl_append, ih (fun t ht => hA t (by omega))
-      (fun t ht => hB t (by omega)), List.foldl_cons, List.foldl_nil,
-      Assay.or_shiftLeft_eq_xor (blockSum_lt fun t ht => hA t (by omega) _),
-      Assay.or_shiftLeft_eq_xor (blockSum_lt fun t ht => hB t (by omega) _)]
-    simp [blockSum, blockOff, sum_range_succ]
-
 /-- `residuesFrom` is a concatenation of residues. -/
-theorem residuesFrom_blockSum (l : List ℕ) (off c : ℕ) :
+theorem residuesFrom_bitBlocks (l : List ℕ) (off c : ℕ) :
     Crt.residuesFrom l off c =
-      blockSum (fun k => Crt.pdeg l[k]!) (fun k => Crt.pmod c l[k]!) l.length <<< off := by
+      bitBlocks (fun k => Crt.pdeg l[k]!) (fun k => Crt.pmod c l[k]!) l.length <<< off := by
   induction l generalizing off with
-  | nil => simp [Crt.residuesFrom, blockSum]
+  | nil => simp [Crt.residuesFrom, bitBlocks]
   | cons m l ih =>
-    rw [Crt.residuesFrom, ih, List.length_cons, blockSum_cons]
+    rw [Crt.residuesFrom, ih, List.length_cons, bitBlocks_cons]
     simp only [List.getElem!_cons_succ, List.getElem!_cons_zero, Nat.shiftLeft_xor_distrib,
       ← Nat.shiftLeft_add, Nat.add_comm off]
-
-/-- A nonzero polynomial over `ZMod 2` is monic. -/
-theorem monic_toPoly {a : ℕ} (ha : a ≠ 0) : (toPoly a).Monic := by
-  have hne : toPoly a ≠ 0 := fun h => ha (toPoly_injective (by rw [h, toPoly_zero]))
-  unfold Polynomial.Monic
-  have := Polynomial.leadingCoeff_ne_zero.2 hne
-  generalize (toPoly a).leadingCoeff = c at this ⊢
-  fin_cases c
-  · exact absurd rfl this
-  · rfl
 
 /-- A polynomial of degree below the modulus's is its own residue. -/
 theorem pmod_eq_self_of_lt {a m : ℕ} (hm : m ≠ 0) (ha : a < 2 ^ Crt.pdeg m) : Crt.pmod a m = a := by
@@ -178,8 +74,8 @@ theorem pmod_eq_self_of_lt {a m : ℕ} (hm : m ≠ 0) (ha : a < 2 ^ Crt.pdeg m) 
   exact lt_of_lt_of_le hd hm'
 
 /-- `treeVec` is the concatenation of the residue products. -/
-theorem treeVec_blockSum {moduli : Array ℕ} (hms : ∀ m ∈ moduli, m ≠ 0) (a b : ℕ) :
-    Crt.treeVec moduli a b = blockSum (fun k => Crt.pdeg moduli[k]!)
+theorem treeVec_bitBlocks {moduli : Array ℕ} (hms : ∀ m ∈ moduli, m ≠ 0) (a b : ℕ) :
+    Crt.treeVec moduli a b = bitBlocks (fun k => Crt.pdeg moduli[k]!)
       (fun k => Crt.pmulmod (Crt.pmod a moduli[k]!) (Crt.pmod b moduli[k]!) moduli[k]!)
       moduli.size := by
   unfold Crt.treeVec
@@ -187,21 +83,21 @@ theorem treeVec_blockSum {moduli : Array ℕ} (hms : ∀ m ∈ moduli, m ≠ 0) 
   rw [List.foldl_ext _ (fun (s : ℕ × ℕ) k => (s.1 ||| Crt.pmulmod (Crt.pmod a moduli[k]!)
       (Crt.pmod b moduli[k]!) moduli[k]! <<< s.2, s.2 + Crt.pdeg moduli[k]!)) (0, 0)
       (fun s k _ => by rcases s with ⟨v, o⟩; rfl)]
-  rw [blockSum_fold _ (fun k _ => Crt.pmulmod (Crt.pmod a moduli[k]!) (Crt.pmod b moduli[k]!)
+  rw [bitBlocks_fold _ (fun k _ => Crt.pmulmod (Crt.pmod a moduli[k]!) (Crt.pmod b moduli[k]!)
     moduli[k]!) _ fun k hk _ => Crt.pmulmod_lt (hms _ (by
     rw [getElem!_pos moduli k hk]; exact Array.getElem_mem hk))]
 
 /-- Block `k` of the residues of `c` is `c` modulo the `k`-th modulus. -/
 theorem slice_residues {moduli : Array ℕ} (hms : ∀ m ∈ moduli, m ≠ 0) (c : ℕ) {k : ℕ}
     (hk : k < moduli.size) :
-    slice (Crt.residues moduli c) (blockOff (fun k => Crt.pdeg moduli[k]!) k)
+    slice (Crt.residues moduli c) (bitBlockOff (fun k => Crt.pdeg moduli[k]!) k)
       (Crt.pdeg moduli[k]!) = Crt.pmod c moduli[k]! := by
   have hne : ∀ t < moduli.size, moduli[t]! ≠ 0 := fun t ht => hms _ (by
     rw [getElem!_pos moduli t ht]; exact Array.getElem_mem ht)
   unfold Crt.residues
-  rw [residuesFrom_blockSum, Nat.shiftLeft_zero]
+  rw [residuesFrom_bitBlocks, Nat.shiftLeft_zero]
   simp only [Array.getElem!_toList, Array.length_toList]
-  exact slice_blockSum (fun t ht => Crt.pmod_lt (hne t ht)) hk
+  exact slice_bitBlocks (fun t ht => Crt.pmod_lt (hne t ht)) hk
 
 /-- A fold of `pmul` is the product in `F₂[x]`. -/
 theorem toPoly_foldl_pmul (l : List ℕ) (a : ℕ) :
@@ -384,42 +280,6 @@ theorem slice_columnsOf_verifierRows_mask (p : ParamSet) (Q : Array ℕ)
     · rw [h0]; rfl
     · simp
 
-/-- The low `n + 1` bits as a polynomial: the low `n` bits plus the term of degree `n`. -/
-theorem toPoly_mod_two_pow_succ (a n : ℕ) :
-    toPoly (a % 2 ^ (n + 1)) = toPoly (a % 2 ^ n) + (if a.testBit n then X ^ n else 0) := by
-  have : a % 2 ^ (n + 1) = a % 2 ^ n ^^^ (if a.testBit n then 2 ^ n else 0) := by
-    apply Nat.eq_of_testBit_eq
-    intro j
-    rw [Nat.testBit_xor, Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow]
-    split_ifs with h
-    · rw [Nat.testBit_two_pow]
-      by_cases hj : j = n
-      · subst hj; simp [h]
-      · rcases Nat.lt_or_gt_of_ne hj with hl | hl
-        · simp [hl, show j < n + 1 by omega, show n ≠ j by omega]
-        · simp [show ¬ j < n + 1 by omega, show ¬ j < n by omega, show n ≠ j by omega]
-    · rw [Nat.zero_testBit, Bool.xor_false]
-      by_cases hj : j = n
-      · subst hj; simp [h]
-      · rcases Nat.lt_or_gt_of_ne hj with hl | hl
-        · simp [hl, show j < n + 1 by omega]
-        · simp [show ¬ j < n + 1 by omega, show ¬ j < n by omega]
-  rw [this, toPoly_xor]
-  split_ifs
-  · rw [← Nat.one_shiftLeft, toPoly_shiftLeft, toPoly_one, mul_one]
-  · rw [toPoly_zero]
-
-/-- Shifting by `n` multiplies by `x ^ n`. -/
-theorem toPoly_foldl_shift (a b n : ℕ) :
-    toPoly ((List.range n).foldl (fun acc d => acc ^^^ ((if a.testBit d then b else 0) <<< d)) 0) =
-      toPoly (a % 2 ^ n) * toPoly b := by
-  induction n with
-  | zero => simp [toPoly_zero, Nat.mod_one]
-  | succ n ih =>
-    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, toPoly_xor, ih,
-      toPoly_mod_two_pow_succ, add_mul, toPoly_shiftLeft]
-    split_ifs <;> simp [toPoly_zero, mul_comm]
-
 /-- The tree residue of block `k` for mask `m` from columns `cols`, with the block's rows from
 bit `off`: the column slices `[ℓ_m, ℓ_m + depth k)` read as a polynomial, modulo tree modulus `k`. -/
 def ParamSet.rtBlock (p : ParamSet) (t : Crt.Tables) (cols : Array ℕ) (m k off : ℕ) : ℕ :=
@@ -430,7 +290,7 @@ def ParamSet.rtBlock (p : ParamSet) (t : Crt.Tables) (cols : Array ℕ) (m k off
 theorem treeResidues_eq (p : ParamSet) {t : Crt.Tables} (hshape : p.tableShapeHolds t = true)
     (hms : ∀ m ∈ t.moduli, m ≠ 0) (cols : Array ℕ) {m : ℕ} (hm : m < nMaskCount) :
     (p.treeResidues t cols)[m]! =
-      blockSum p.depth (fun k => p.rtBlock t cols m k (blockOff p.depth k)) p.tau := by
+      bitBlocks p.depth (fun k => p.rtBlock t cols m k (bitBlockOff p.depth k)) p.tau := by
   have hdeg : ∀ k < p.tau, Crt.pdeg t.moduli[k]! = p.depth k ∧ t.moduli[k]! ≠ 0 := by
     intro k hk
     simp only [ParamSet.tableShapeHolds, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
@@ -442,7 +302,7 @@ theorem treeResidues_eq (p : ParamSet) {t : Crt.Tables} (hshape : p.tableShapeHo
   simp only [Array.getElem_map, Array.getElem_range, Id.run, Std.Legacy.Range.forIn_eq_forIn_range',
     List.forIn_pure_yield_eq_foldl, Std.Legacy.Range.size, Nat.sub_zero, Nat.add_sub_cancel,
     Nat.div_one, ← List.range_eq_range', pure_bind]
-  exact congrArg Prod.fst (blockSum_fold p.depth (fun k off => p.rtBlock t cols m k off) p.tau
+  exact congrArg Prod.fst (bitBlocks_fold p.depth (fun k off => p.rtBlock t cols m k off) p.tau
     (fun k hk o => by rw [← (hdeg k hk).1]; exact Crt.pmod_lt (hdeg k hk).2))
 
 /-- Tree `0` is the deepest. -/
@@ -463,17 +323,17 @@ theorem rtBlock_verifierRows (p : ParamSet) (t : Crt.Tables) (Q : Array ℕ)
     (hQ : p.RowsCorrelated chall3 c Q sv)
     {m : ℕ} (hm : m < nMaskCount) :
     p.rtBlock t (columnsOf (Q) p.ellHat) m k
-        (blockOff p.depth k) ^^^
-      p.rtBlock t (columnsOf (sv).2 p.ellHat) m k (blockOff p.depth k) =
+        (bitBlockOff p.depth k) ^^^
+      p.rtBlock t (columnsOf (sv).2 p.ellHat) m k (bitBlockOff p.depth k) =
       Crt.pmulmod (slice (sv).1[k]! (p.ell + m * p.depth 0) (p.depth k))
-        (slice (bitsOf chall3) (blockOff p.depth k) (p.depth k)) t.moduli[k]! := by
+        (slice (bitsOf chall3) (bitBlockOff p.depth k) (p.depth k)) t.moduli[k]! := by
   unfold ParamSet.rtBlock
   rw [← Crt.pmod_xor]
   rw [List.foldl_ext _ (fun acc d => acc ^^^
       ((slice (columnsOf (sv).2 p.ellHat)[p.ell + m * p.depth 0 + d]!
-        (blockOff p.depth k) (p.depth k) <<< d) ^^^
+        (bitBlockOff p.depth k) (p.depth k) <<< d) ^^^
       ((if ((sv).1[k]! >>> (p.ell + m * p.depth 0)).testBit d then
-        slice (bitsOf chall3) (blockOff p.depth k) (p.depth k) else 0) <<< d))) 0
+        slice (bitsOf chall3) (bitBlockOff p.depth k) (p.depth k) else 0) <<< d))) 0
     (fun acc d hd => by
       rw [List.mem_range] at hd
       have hx : p.ell + m * p.depth 0 + d < p.ellHat := by
@@ -481,24 +341,11 @@ theorem rtBlock_verifierRows (p : ParamSet) (t : Crt.Tables) (Q : Array ℕ)
         have : m * p.depth 0 + p.depth 0 ≤ nMaskCount * p.depth 0 := by
           rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ hm
         unfold ParamSet.ellHat; omega
-      rw [blockOff, slice_columnsOf_verifierRows_mask p Q sv chall3 c k hk hQ
+      rw [bitBlockOff, slice_columnsOf_verifierRows_mask p Q sv chall3 c k hk hQ
         (by omega) hx, Nat.shiftLeft_xor_distrib, Nat.testBit_shiftRight])]
   rw [foldl_xor_split, Nat.xor_comm, ← Nat.xor_assoc, Nat.xor_self, Nat.zero_xor,
     foldl_shift_eq_pmul]
   rfl
-
-/-- Offsets depend only on the widths before them. -/
-theorem blockOff_congr {w w' : ℕ → ℕ} {n : ℕ} (h : ∀ k < n, w k = w' k) {k : ℕ} (hk : k ≤ n) :
-    blockOff w k = blockOff w' k :=
-  sum_congr rfl fun t ht => h t (by rw [mem_range] at ht; omega)
-
-/-- Concatenations depend only on the first `n` widths. -/
-theorem blockSum_congr_w {w w' F : ℕ → ℕ} {n : ℕ} (h : ∀ k < n, w k = w' k) :
-    blockSum w F n = blockSum w' F n := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    simp only [blockSum, ih fun k hk => h k (by omega), blockOff_congr h (Nat.le_succ n)]
 
 /-- A slice of the low `c` bits, inside them, is a slice of the number. -/
 theorem slice_slice_of_le (x a b c : ℕ) (h : a + b ≤ c) : slice (slice x 0 c) a b = slice x a b := by
@@ -510,8 +357,8 @@ theorem slice_slice_of_le (x a b c : ℕ) (h : a + b ≤ c) : slice (slice x 0 c
   · unfold slice; simp [Nat.testBit_mod_two_pow, hd]
 
 /-- Each tree's block ends within the total depth. -/
-theorem blockOff_add_le (p : ParamSet) {k : ℕ} (hk : k < p.tau) :
-    blockOff p.depth k + p.depth k ≤ ∑ t ∈ range p.tau, p.depth t := by
+theorem bitBlockOff_add_le (p : ParamSet) {k : ℕ} (hk : k < p.tau) :
+    bitBlockOff p.depth k + p.depth k ≤ ∑ t ∈ range p.tau, p.depth t := by
   have : ∑ t ∈ range (k + 1), p.depth t ≤ ∑ t ∈ range p.tau, p.depth t :=
     sum_le_sum_of_subset (by intro y; simp only [mem_range]; omega)
   rw [sum_range_succ] at this; exact this
@@ -522,9 +369,9 @@ theorem treeVec_uBar (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
     (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true) (hshape : p.tableShapeHolds t = true)
     (U : ℕ → ℕ) (hU : ∀ k < p.tau, U k < 2 ^ p.depth k) (uHi D : ℕ)
     (hD : D < 2 ^ (p.lambda - p.wGrind)) :
-    Crt.treeVec t.moduli (matMulTbl t.wCrt (blockSum p.depth U p.tau) t.lam ^^^
+    Crt.treeVec t.moduli (matMulTbl t.wCrt (bitBlocks p.depth U p.tau) t.lam ^^^
         Crt.pmul uHi t.mTree) (matMulTbl t.wCrt D t.lam) =
-      blockSum p.depth (fun k => Crt.pmulmod (U k) (slice D (blockOff p.depth k) (p.depth k))
+      bitBlocks p.depth (fun k => Crt.pmulmod (U k) (slice D (bitBlockOff p.depth k) (p.depth k))
         t.moduli[k]!) p.tau := by
   have hms := tables_moduli_ne_zero htab
   obtain ⟨hlam, hnd⟩ := tables_dims htab
@@ -533,21 +380,21 @@ theorem treeVec_uBar (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
   obtain ⟨⟨-, hsize⟩, hdeg⟩ := hshape
   have hne : ∀ k < p.tau, t.moduli[k]! ≠ 0 := fun k hk => hms _ (by
     rw [getElem!_pos t.moduli k (by omega)]; exact Array.getElem_mem _)
-  have hoff : ∀ k ≤ p.tau, blockOff (fun k => Crt.pdeg t.moduli[k]!) k = blockOff p.depth k :=
-    fun k hk => blockOff_congr (fun j hj => hdeg j hj) hk
+  have hoff : ∀ k ≤ p.tau, bitBlockOff (fun k => Crt.pdeg t.moduli[k]!) k = bitBlockOff p.depth k :=
+    fun k hk => bitBlockOff_congr (fun j hj => hdeg j hj) hk
   have hsum := sum_depth_tau p hp
-  have hUlt : blockSum p.depth U p.tau < 2 ^ t.nDelta := by
-    rw [hnd, ← hsum]; exact blockSum_lt hU
-  rw [treeVec_blockSum hms, hsize, blockSum_congr_w (fun k hk => hdeg k hk)]
-  apply blockSum_congr
+  have hUlt : bitBlocks p.depth U p.tau < 2 ^ t.nDelta := by
+    rw [hnd, ← hsum]; exact bitBlocks_lt hU
+  rw [treeVec_bitBlocks hms, hsize, bitBlocks_congr_w (fun k hk => hdeg k hk)]
+  apply bitBlocks_congr
   intro k hk
   have hkm : k < t.moduli.size := by omega
   have hres : ∀ x, Crt.pmod x t.moduli[k]! =
-      slice (Crt.residues t.moduli x) (blockOff p.depth k) (p.depth k) := fun x => by
+      slice (Crt.residues t.moduli x) (bitBlockOff p.depth k) (p.depth k) := fun x => by
     rw [← slice_residues hms x hkm, hoff k hk.le, hdeg k hk]
   rw [Crt.pmod_xor, tables_mTree htab, pmod_pmul_mTree hms _ hkm, Nat.xor_zero, hres, hres,
     residues_matMulTbl_wCrt hcrt hUlt, residues_matMulTbl_wCrt hcrt (by rw [hnd]; exact hD),
-    slice_blockSum hU hk]
+    slice_bitBlocks hU hk]
 
 
 /-- What `tableShapeHolds` gives: the gate count, the tree count and the moduli's degrees. -/
@@ -562,10 +409,10 @@ theorem shape_facts {p : ParamSet} {t : Crt.Tables} (hshape : p.tableShapeHolds 
 
 /-- `maskLow` concatenates the trees' slices of the mask. -/
 theorem maskLow_eq (p : ParamSet) (us : Array ℕ) (m : ℕ) :
-    p.maskLow us m = blockSum p.depth (fun k => slice us[k]! (p.ell + m * p.depth 0) (p.depth k))
+    p.maskLow us m = bitBlocks p.depth (fun k => slice us[k]! (p.ell + m * p.depth 0) (p.depth k))
       p.tau := by
   unfold ParamSet.maskLow
-  exact congrArg Prod.fst (blockSum_fold p.depth
+  exact congrArg Prod.fst (bitBlocks_fold p.depth
     (fun k _ => slice us[k]! (p.ell + m * p.depth 0) (p.depth k)) p.tau
     (fun k _ _ => by unfold slice; exact Nat.mod_lt _ (by positivity)))
 
@@ -591,7 +438,7 @@ theorem voleCommitG_vBar (p : ParamSet) (t : Crt.Tables) (hi : ByteArray) (bavc 
         p.lambda) hm).trans (by rw [Assay.getElem!_map_range _ hm])
 
 /-- `bitMask n P` is below `2 ^ n`. -/
-theorem bitMask_lt (n : ℕ) (P : ℕ → Bool) : bitMask n P < 2 ^ n := Crt.setBits_lt P n
+theorem bitMask_lt (n : ℕ) (P : ℕ → Bool) : bitMask n P < 2 ^ n := foldl_setBits_lt P n
 
 /-- Bit `e` of `bitMask n P` is `P e` below `n`. -/
 theorem testBit_bitMask (n : ℕ) (P : ℕ → Bool) (e : ℕ) :
@@ -800,7 +647,7 @@ theorem qBar_xor_vBar (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
     hrec, hrec, ← Crt.Tables.recombine_xor]
   congr 1
   · -- The trees: block by block, the verifier's residues minus the prover's are `u_k · Δ'_k`.
-    rw [treeResidues_eq p hshape hms _ hm, treeResidues_eq p hshape hms _ hm, ← blockSum_xor,
+    rw [treeResidues_eq p hshape hms _ hm, treeResidues_eq p hshape hms _ hm, ← bitBlocks_xor,
       voleCommitG_uBar p t hi bavc sv _ hm, maskLow_eq]
     have htv := treeVec_uBar p hp htab hcrt hshape
       (fun k => slice sv.1[k]! (p.ell + m * p.depth 0) (p.depth k))
@@ -808,8 +655,8 @@ theorem qBar_xor_vBar (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
       (slice (bitsOf hi) (m * p.wGrind) p.wGrind) _ hD
     rw [hlam] at htv
     rw [hlam, htv]
-    refine blockSum_congr fun k hk => ?_
-    rw [slice_slice_of_le _ _ _ _ (sum_depth_tau p hp ▸ blockOff_add_le p hk)]
+    refine bitBlocks_congr fun k hk => ?_
+    rw [slice_slice_of_le _ _ _ _ (sum_depth_tau p hp ▸ bitBlockOff_add_le p hk)]
     exact rtBlock_verifierRows p t Q sv chall3 c hk hQ hm
   · -- The gates: the verifier's keys are the prover's left points plus `γ_e · u'`.
     exact gates_xor_eq_gateMask p t hf hash5 iv sv Q _ _ _ m (fun _ => rfl)

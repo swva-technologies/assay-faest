@@ -36,16 +36,16 @@ variable (p : ParamSet)
 
 /-- The masks' high bits with mask `m`'s `w_grind` bits moved by `η m`. -/
 def ParamSet.hiShift (hi : ByteArray) (η : ℕ → ℕ) : ByteArray :=
-  bytesOf (bitsOf hi ^^^ blockSum (fun _ => p.wGrind) η nMaskCount) p.hiBytes
+  bytesOf (bitsOf hi ^^^ bitBlocks (fun _ => p.wGrind) η nMaskCount) p.hiBytes
 
 /-- Mask `m`'s high bits after `hiShift` move by `η m`. -/
 theorem ParamSet.slice_hiShift {hi : ByteArray} (hhi : hi.size = p.hiBytes) (η : ℕ → ℕ)
     (hη : ∀ m < nMaskCount, η m < 2 ^ p.wGrind) {m : ℕ} (hm : m < nMaskCount) :
     slice (bitsOf (p.hiShift hi η)) (m * p.wGrind) p.wGrind =
       slice (bitsOf hi) (m * p.wGrind) p.wGrind ^^^ η m := by
-  have hb : blockSum (fun _ => p.wGrind) η nMaskCount < 2 ^ (8 * p.hiBytes) := by
-    refine lt_of_lt_of_le (blockSum_lt hη) (Nat.pow_le_pow_right (by omega) ?_)
-    simp only [blockOff, sum_const, card_range, smul_eq_mul, ParamSet.hiBytes]
+  have hb : bitBlocks (fun _ => p.wGrind) η nMaskCount < 2 ^ (8 * p.hiBytes) := by
+    refine lt_of_lt_of_le (bitBlocks_lt hη) (Nat.pow_le_pow_right (by omega) ?_)
+    simp only [bitBlockOff, sum_const, card_range, smul_eq_mul, ParamSet.hiBytes]
     omega
   have hh : Assay.ofLE hi < 2 ^ (8 * p.hiBytes) := by
     have := Assay.ofLE_lt hi; rwa [hhi] at this
@@ -53,8 +53,8 @@ theorem ParamSet.slice_hiShift {hi : ByteArray} (hhi : hi.size = p.hiBytes) (η 
   simp only [bitsOf, bytesOf]
   rw [Assay.ofLE_toLE (Nat.xor_lt_two_pow hh hb), slice_xor]
   congr 1
-  have := slice_blockSum (w := fun _ => p.wGrind) hη hm
-  simpa [blockOff, mul_comm] using this
+  have := slice_bitBlocks (w := fun _ => p.wGrind) hη hm
+  simpa [bitBlockOff, mul_comm] using this
 
 
 /-- The left points of the gates are below `2^λ`. -/
@@ -191,7 +191,7 @@ theorem ParamSet.a0Phase_swapped (hp : p ∈ allParamSets) (htab : p.tables = so
     rw [← hkeyQ sv hQ hcons e]
     exact hrev e he
   -- The masks move by `δ`.
-  have hbo : blockOff p.depth p.tau = p.lambda - p.wGrind := sum_depth_tau p hp
+  have hbo : bitBlockOff p.depth p.tau = p.lambda - p.wGrind := sum_depth_tau p hp
   have huBar : ∀ m < nMaskCount,
       (p.voleCommitG t hi' bavc sv' (p.gateValues (p.hash5Of g') t iv sv')).uBar[m]! =
         vc.uBar[m]! ^^^ δ m := fun m hm => by

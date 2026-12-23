@@ -198,13 +198,6 @@ theorem totalDegree_signatureConstraints_le (hp : p ∈ allParamSets) (owfIn owf
   · simp only [ParamSet.signatureConstraints, Fin.append_right]
     exact ParamSet.totalDegree_constraintPolys_le hp owfIn owfOut k
 
-omit [Fact (Irreducible p.field.modulus)] in
-/-- `checkPoly` of a batch is the batch of the polynomials. -/
-theorem checkPoly_batch {F : Type*} [Field F] {c L : ℕ} (f : Fin c → MvPolynomial (Fin L) F)
-    (γ : Fin c → F) (d : ℕ) (V w : Fin L → F) :
-    Vole.checkPoly (Vole.batch f γ) d V w = ∑ k, Polynomial.C (γ k) * Vole.checkPoly (f k) d V w := by
-  simp only [Vole.batch, Vole.checkPoly_sum, Vole.checkPoly_C_mul]
-
 /-- **The batched coefficients**: the ZK hash's batching of the prover's coefficient vectors,
 at degree `d < 7`, is the coefficient of QuickSilver's polynomial of the batched
 `signatureConstraints`. -/
@@ -223,7 +216,7 @@ theorem sum_zkBatch_constraintCoeffs (hp : p ∈ allParamSets) {w : Wires}
         ∑ k : Fin m, p.zkBatch m r k * p.field.elem (vs[k.1]'(by rw [hm]; exact k.2))[d]! := by
     rintro _ rfl
     rfl
-  rw [key _ hlen, checkPoly_batch, Polynomial.finsetSum_coeff]
+  rw [key _ hlen, Vole.checkPoly_batch, Polynomial.finsetSum_coeff]
   exact Finset.sum_congr rfl fun k _ => by rw [hval k, Polynomial.coeff_C_mul]
 
 /-- **QuickSilver completeness, byte level**: if the verifier's wires have the prover's keys

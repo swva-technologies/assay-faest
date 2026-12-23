@@ -99,7 +99,7 @@ noncomputable def ParamSet.swapView (hp : p ∈ allParamSets) [Fact (Irreducible
     (c2 : p.ChallengeRest) (V : TreeView p.TreeKey ByteArray) : TreeView p.TreeKey ByteArray :=
   p.viewShift (p.grindHidden gr)
     (p.maskShift fun m => (p.maskPreimage t (p.viewDelta t hp w w0 owfIn owfOut iv gr c1 c2 V m)).1)
-    (blockSum (fun _ => p.wGrind)
+    (bitBlocks (fun _ => p.wGrind)
       (fun m => (p.maskPreimage t (p.viewDelta t hp w w0 owfIn owfOut iv gr c1 c2 V m)).2)
       nMaskCount)
     (p.viewShift (p.grindHidden gr) (fun _ => witnessDiff w w0) 0 V)
@@ -267,7 +267,7 @@ noncomputable def ParamSet.swapData (hp : p ∈ allParamSets) [Fact (Irreducible
   ((List.range p.tau).map (p.maskShift fun m => (p.maskPreimage t
       (p.swapShifts t hp w w0 owfIn owfOut ((gr.map Prod.fst).getD ByteArray.empty) c1 c2
         (p.viewExps iv (p.grindHidden gr) W) m)).1),
-    blockSum (fun _ => p.wGrind) (fun m => (p.maskPreimage t
+    bitBlocks (fun _ => p.wGrind) (fun m => (p.maskPreimage t
       (p.swapShifts t hp w w0 owfIn owfOut ((gr.map Prod.fst).getD ByteArray.empty) c1 c2
         (p.viewExps iv (p.grindHidden gr) W) m)).2) nMaskCount)
 

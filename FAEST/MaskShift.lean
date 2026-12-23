@@ -35,26 +35,26 @@ theorem slice_xor (a b off w : ℕ) : slice (a ^^^ b) off w = slice a off w ^^^ 
   simp only [Nat.testBit_mod_two_pow, Nat.testBit_xor, Nat.testBit_shiftRight]
   cases decide (d < w) <;> simp
 
-/-- A number below `2 ^ blockOff w n` is the concatenation of its blocks. -/
-theorem blockSum_slice (w : ℕ → ℕ) (n x : ℕ) (hx : x < 2 ^ blockOff w n) :
-    blockSum w (fun k => slice x (blockOff w k) (w k)) n = x := by
-  -- Bit by bit: a bit below `blockOff w n` lies in some block; above, both are zero.
-  have hF : ∀ t < n, slice x (blockOff w t) (w t) < 2 ^ w t := fun t _ => by
+/-- A number below `2 ^ bitBlockOff w n` is the concatenation of its blocks. -/
+theorem bitBlocks_slice (w : ℕ → ℕ) (n x : ℕ) (hx : x < 2 ^ bitBlockOff w n) :
+    bitBlocks w (fun k => slice x (bitBlockOff w k) (w k)) n = x := by
+  -- Bit by bit: a bit below `bitBlockOff w n` lies in some block; above, both are zero.
+  have hF : ∀ t < n, slice x (bitBlockOff w t) (w t) < 2 ^ w t := fun t _ => by
     unfold slice; exact Nat.mod_lt _ (by positivity)
   apply Nat.eq_of_testBit_eq
   intro b
-  by_cases hb : b < blockOff w n
+  by_cases hb : b < bitBlockOff w n
   · obtain ⟨k, hk, d, hd, rfl⟩ := exists_block w n b hb
-    rw [show ∑ t ∈ range k, w t = blockOff w k from rfl, testBit_blockSum hF hk hd,
+    rw [show ∑ t ∈ range k, w t = bitBlockOff w k from rfl, testBit_bitBlocks hF hk hd,
       testBit_slice _ _ _ _ hd, Nat.add_comm]
-  · rw [Nat.testBit_lt_two_pow (lt_of_lt_of_le (blockSum_lt hF)
+  · rw [Nat.testBit_lt_two_pow (lt_of_lt_of_le (bitBlocks_lt hF)
       (Nat.pow_le_pow_right (by omega) (by omega))),
       Nat.testBit_lt_two_pow (lt_of_lt_of_le hx (Nat.pow_le_pow_right (by omega) (by omega)))]
 
 /-- The shift of tree `i`'s `u_i` that moves each mask `m`'s low bits by `ρ m`: tree `i`'s
 block of `ρ m` placed at bit `ℓ + m · depth 0`. -/
 def ParamSet.maskShift (p : ParamSet) (ρ : ℕ → ℕ) (i : ℕ) : ℕ :=
-  blockSum (fun _ => p.depth 0) (fun m => slice (ρ m) (blockOff p.depth i) (p.depth i))
+  bitBlocks (fun _ => p.depth 0) (fun m => slice (ρ m) (bitBlockOff p.depth i) (p.depth i))
     nMaskCount <<< p.ell
 
 /-- `maskShift` has no bits below `ℓ`. -/
@@ -71,11 +71,11 @@ theorem slice_maskShift_low (p : ParamSet) (ρ : ℕ → ℕ) (i : ℕ) :
 /-- Mask `m`'s block of `maskShift` in tree `i` is tree `i`'s block of `ρ m`. -/
 theorem slice_maskShift (p : ParamSet) (ρ : ℕ → ℕ) (i : ℕ) {m : ℕ} (hm : m < nMaskCount) :
     slice (p.maskShift ρ i) (p.ell + m * p.depth 0) (p.depth i) =
-      slice (ρ m) (blockOff p.depth i) (p.depth i) := by
-  have hF : ∀ t < nMaskCount, slice (ρ t) (blockOff p.depth i) (p.depth i) < 2 ^ p.depth 0 :=
+      slice (ρ m) (bitBlockOff p.depth i) (p.depth i) := by
+  have hF : ∀ t < nMaskCount, slice (ρ t) (bitBlockOff p.depth i) (p.depth i) < 2 ^ p.depth 0 :=
     fun t _ => lt_of_lt_of_le (by unfold slice; exact Nat.mod_lt _ (by positivity))
       (Nat.pow_le_pow_right (by omega) (depth_le_depth_zero p i))
-  have hoff : blockOff (fun _ => p.depth 0) m = m * p.depth 0 := by simp [blockOff]
+  have hoff : bitBlockOff (fun _ => p.depth 0) m = m * p.depth 0 := by simp [bitBlockOff]
   apply Nat.eq_of_testBit_eq
   intro d
   by_cases hd : d < p.depth i
@@ -83,9 +83,9 @@ theorem slice_maskShift (p : ParamSet) (ρ : ℕ → ℕ) (i : ℕ) {m : ℕ} (h
     unfold ParamSet.maskShift
     rw [Nat.testBit_shiftLeft]
     simp only [ge_iff_le, show p.ell ≤ p.ell + m * p.depth 0 + d by omega, decide_true,
-      Bool.true_and, show p.ell + m * p.depth 0 + d - p.ell = blockOff (fun _ => p.depth 0) m + d
+      Bool.true_and, show p.ell + m * p.depth 0 + d - p.ell = bitBlockOff (fun _ => p.depth 0) m + d
         by rw [hoff]; omega]
-    rw [testBit_blockSum hF hm (lt_of_lt_of_le hd (depth_le_depth_zero p i)),
+    rw [testBit_bitBlocks hF hm (lt_of_lt_of_le hd (depth_le_depth_zero p i)),
       testBit_slice _ _ _ _ hd]
   · unfold slice
     rw [Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow]
@@ -96,13 +96,13 @@ theorem slice_maskShift (p : ParamSet) (ρ : ℕ → ℕ) (i : ℕ) {m : ℕ} (h
 theorem maskLow_shift (p : ParamSet) (us us' : Array ℕ) (ρ low : ℕ → ℕ)
     (hus : ∀ i < p.tau, us'[i]! = us[i]! ^^^ p.maskShift ρ i ^^^ low i)
     (hlow : ∀ i < p.tau, low i < 2 ^ p.ell) {m : ℕ} (hm : m < nMaskCount)
-    (hρ : ρ m < 2 ^ blockOff p.depth p.tau) :
+    (hρ : ρ m < 2 ^ bitBlockOff p.depth p.tau) :
     p.maskLow us' m = p.maskLow us m ^^^ ρ m := by
   -- Tree by tree the slices XOR; `low i` has no bits in the mask blocks.
   rw [maskLow_eq, maskLow_eq]
-  conv_rhs => rw [← blockSum_slice p.depth p.tau (ρ m) hρ]
-  rw [← blockSum_xor]
-  refine blockSum_congr fun k hk => ?_
+  conv_rhs => rw [← bitBlocks_slice p.depth p.tau (ρ m) hρ]
+  rw [← bitBlocks_xor]
+  refine bitBlocks_congr fun k hk => ?_
   rw [hus k hk, slice_xor, slice_xor, slice_maskShift p ρ k hm]
   have : slice (low k) (p.ell + m * p.depth 0) (p.depth k) = 0 := by
     unfold slice
@@ -119,7 +119,7 @@ theorem voleCommitG_uBar_shift (p : ParamSet) (t : Crt.Tables) (hi hi' : ByteArr
     (hlow : ∀ i < p.tau, low i < 2 ^ p.ell)
     (hhi : ∀ m < nMaskCount, slice (bitsOf hi') (m * p.wGrind) p.wGrind =
       slice (bitsOf hi) (m * p.wGrind) p.wGrind ^^^ η m)
-    {m : ℕ} (hm : m < nMaskCount) (hρ : ρ m < 2 ^ blockOff p.depth p.tau) :
+    {m : ℕ} (hm : m < nMaskCount) (hρ : ρ m < 2 ^ bitBlockOff p.depth p.tau) :
     (p.voleCommitG t hi' bavc' sv' gv').uBar[m]! =
       (p.voleCommitG t hi bavc sv gv).uBar[m]! ^^^
         (matMulTbl t.wCrt (ρ m) p.lambda ^^^ Crt.pmul (η m) t.mTree) := by

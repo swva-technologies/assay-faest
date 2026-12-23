@@ -395,12 +395,6 @@ theorem Tables.mul_xor_right (t : Tables) (hms : ∀ m ∈ t.moduli, m ≠ 0) (u
     t.gateMask_xor_right, t.recombine_xor]
 
 
-/-- A number setting bits below `n` is below `2^n`. -/
-theorem setBits_lt (P : ℕ → Bool) (n : ℕ) :
-    (List.range n).foldl (fun acc i => if P i then acc ||| 1 <<< i else acc) 0 < 2 ^ n :=
-  lt_two_pow_of_testBit fun i hi => by
-    rw [testBit_foldl_setBits, Bool.and_eq_true, decide_eq_true_iff] at hi; exact hi.1
-
 /-- `stepMod` keeps values below `2^λ`, for `p` of degree `λ`. -/
 theorem stepMod_lt {p lam c : ℕ} (hp : p.testBit lam = true) (hp' : p < 2 ^ (lam + 1))
     (hc : c < 2 ^ lam) : stepMod p lam c < 2 ^ lam := by
@@ -432,7 +426,7 @@ theorem Tables.crtCols_lt (t : Tables) {j : ℕ} (hj : j < t.nDelta) : t.crtCols
   unfold Tables.crtCols
   rw [getElem!_pos _ j (by simpa using hj)]
   simp only [Array.getElem_map, Array.getElem_range]
-  exact setBits_lt _ _
+  exact foldl_setBits_lt _ _
 
 /-- The basis check's residue products for `x^i` are `treeVec` of `2^i` and the column. -/
 theorem basisOut_vec (t : Tables) {i : ℕ} (hi : i < t.lam) (j : ℕ) :

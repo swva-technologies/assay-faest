@@ -35,11 +35,6 @@ open scoped ENNReal
 namespace FAEST
 open Crt VCVio.Algorithms.Rijndael Assay.BinaryField
 
-/-- Every byte is the sum of its bits times powers of two (checked by the kernel). -/
-theorem byte_eq_sum_bits : ∀ b : UInt8,
-    (∑ k : Fin 8, (b.toNat >>> (k : ℕ)) % 2 * 2 ^ (k : ℕ)).toUInt8 = b := by
-  decide +kernel
-
 /-- The witness of a key: the key's bits as field elements, then zeros. -/
 noncomputable def ParamSet.keyWitness (p : ParamSet) (k : ByteArray) :
     Fin (p.ell + 6 + 4) → AdjoinRoot p.field.modulus :=
@@ -72,7 +67,7 @@ theorem ParamSet.witnessKey_keyWitness {p : ParamSet} [Fact (Irreducible p.field
     have hj' : j < p.lambda / 8 := by simp [packBits] at hj; exact hj.1
     simp only [Array.getElem_extract, packBits, Array.getElem_map, Array.getElem_range,
       Nat.zero_add]
-    conv_rhs => rw [← byte_eq_sum_bits d[j]]
+    conv_rhs => rw [← toUInt8_sum_bits d[j]]
     congr 1
     refine Finset.sum_congr rfl fun m _ => ?_
     have h8 : 8 * j + (m : ℕ) < p.ell := by have := Nat.div_mul_le_self p.lambda 8; omega

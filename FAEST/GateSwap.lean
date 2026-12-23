@@ -433,24 +433,24 @@ theorem ParamSet.testBit_maskShift_low (ρ : ℕ → ℕ) (i : ℕ) {x : ℕ} (h
 
 /-- The masks' shift fits the VOLE output. -/
 theorem ParamSet.maskShift_lt (ρ : ℕ → ℕ) (i : ℕ) : p.maskShift ρ i < 2 ^ (8 * p.voleBytes) := by
-  have hF : ∀ m < nMaskCount, slice (ρ m) (blockOff p.depth i) (p.depth i) < 2 ^ p.depth 0 :=
+  have hF : ∀ m < nMaskCount, slice (ρ m) (bitBlockOff p.depth i) (p.depth i) < 2 ^ p.depth 0 :=
     fun m _ => lt_of_lt_of_le (by unfold slice; exact Nat.mod_lt _ (by positivity))
       (Nat.pow_le_pow_right (by omega) (depth_le_depth_zero p i))
-  have hb := blockSum_lt (w := fun _ => p.depth 0) hF
+  have hb := bitBlocks_lt (w := fun _ => p.depth 0) hF
   unfold ParamSet.maskShift
   rw [Nat.shiftLeft_eq]
-  calc _ < 2 ^ blockOff (fun _ => p.depth 0) nMaskCount * 2 ^ p.ell :=
+  calc _ < 2 ^ bitBlockOff (fun _ => p.depth 0) nMaskCount * 2 ^ p.ell :=
         Nat.mul_lt_mul_of_pos_right hb (by positivity)
     _ = 2 ^ p.ellHat := by
         rw [← pow_add]; congr 1
-        simp only [blockOff, sum_const, card_range, smul_eq_mul, ParamSet.ellHat]; ring
+        simp only [bitBlockOff, sum_const, card_range, smul_eq_mul, ParamSet.ellHat]; ring
     _ ≤ 2 ^ (8 * p.voleBytes) := Nat.pow_le_pow_right (by omega) (by unfold ParamSet.voleBytes; omega)
 
 /-- The grinding blocks of the masks fit the root's high bytes. -/
 theorem ParamSet.hiSum_lt {η : ℕ → ℕ} (hη : ∀ m < nMaskCount, η m < 2 ^ p.wGrind) :
-    blockSum (fun _ => p.wGrind) η nMaskCount < 2 ^ (8 * p.hiBytes) := by
-  refine lt_of_lt_of_le (blockSum_lt hη) (Nat.pow_le_pow_right (by omega) ?_)
-  simp only [blockOff, sum_const, card_range, smul_eq_mul, ParamSet.hiBytes]
+    bitBlocks (fun _ => p.wGrind) η nMaskCount < 2 ^ (8 * p.hiBytes) := by
+  refine lt_of_lt_of_le (bitBlocks_lt hη) (Nat.pow_le_pow_right (by omega) ?_)
+  simp only [bitBlockOff, sum_const, card_range, smul_eq_mul, ParamSet.hiBytes]
   omega
 
 /-- The bits of `w ⊕ w_0`. -/
@@ -662,7 +662,7 @@ theorem ParamSet.gvPhase_eq_swapped (hp : p ∈ allParamSets) (htab : p.tables =
     let δ := p.swapShifts t hp w w0 owfIn owfOut chall3 c1 c2 (p.viewExps iv hidden VL)
     let ρ := fun m => (p.maskPreimage t (δ m)).1
     let η := fun m => (p.maskPreimage t (δ m)).2
-    let V' := p.viewShift hidden (p.maskShift ρ) (blockSum (fun _ => p.wGrind) η nMaskCount) VL
+    let V' := p.viewShift hidden (p.maskShift ρ) (bitBlocks (fun _ => p.wGrind) η nMaskCount) VL
     let S := fun e => bitMask nMaskCount fun m => (matMulTbl t.f (δ m) p.nMult).testBit e
     let sv := p.smallVolesOf (p.viewExps iv hidden V)
     let sv' := p.smallVolesOf (p.viewExps iv hidden V')
