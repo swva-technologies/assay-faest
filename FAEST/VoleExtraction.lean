@@ -505,6 +505,13 @@ def ParamSet.LeafAmbiguous (p : ParamSet) (known : Set ByteArray) (iv uhash : By
     (p.leafCommit r' iv uhash i).2 = y.extract (p.comBytes * j) (p.comBytes * (j + 1)) ∧
     (p.leafCommit r iv uhash i).1 ≠ (p.leafCommit r' iv uhash i).1
 
+/-- Knowing more inputs keeps an ambiguous leaf commitment ambiguous. -/
+theorem ParamSet.leafAmbiguous_mono (p : ParamSet) {known known' : Set ByteArray}
+    (h : known ⊆ known') {iv uhash : ByteArray} (ha : p.LeafAmbiguous known iv uhash) :
+    p.LeafAmbiguous known' iv uhash := by
+  obtain ⟨i, hi, y, hy, rest⟩ := ha
+  exact ⟨i, hi, y, h hy, rest⟩
+
 /-- **The extracted seeds, in every parameter set.** Under the conditions of `extractedSeed_eq`,
 with no ambiguous leaf commitment among the known inputs in place of no ambiguous commitment
 at all, the extractor reads every seed off the hidden leaves back, up to normalization (in

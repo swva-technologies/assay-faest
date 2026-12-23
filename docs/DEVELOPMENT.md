@@ -267,7 +267,7 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   the bits of the extended witness of an accepted key satisfy them for `y = owf k x`
   (`satisfies_extendedBits`). Keygen's rejection of keys whose first byte has both low bits set
   is what makes the first degree-two constraint (`k_0 k_1 = 0`) hold.
-* EUF-NMA of the byte-level signatures (non-EM sets). `ByteOracle.lean` models the verifier's
+* EUF-NMA of the byte-level signatures. `ByteOracle.lean` models the verifier's
   hash functions as random oracles on byte strings (`byteSpec`, outputs of the verifier's
   lengths; `H5` stays SHAKE, inside the VOLE) and runs the verifier with oracle queries
   (`verifyQ`). `ByteReduction.lean` turns a byte-level forger into a forger against the chained
@@ -282,8 +282,16 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   `VoleBinding.lean`'s bound on the router's queries, and the chained experiment is bounded by
   Assay's round-by-round theorem (`prEvent_byteNmaExperiment_le`). With the relation of the
   one-way function the solver recovers a key mapping the public key's input to its output
-  (`prEvent_byteNmaExperiment_le_owf`). The FAEST-EM sets are not covered: their commitment has
-  no `H0` hash and its binding is not modelled.
+  (`prEvent_byteNmaExperiment_le_owf`). The binding term is first left as the probability of
+  `ForgeryBindingBad` (a graph-game win on the `H1` queries, or `LeafBad`: two seeds behind one
+  leaf commitment among the known `H1` inputs at the forgery's IV), which holds for all sets
+  (`prEvent_byteNmaExperiment_le_of_forgery`). For FAEST-EM, whose leaf commitments are PRG
+  outputs of the opened key, `LeafBad` is a win of the named adversary
+  `nmaInjectivityAdversary` in the specification's almost-injectivity game (Definition 10.13):
+  it runs the forger and the verifier's queries and outputs the forgery's IV with the tweak and
+  block of every `H1` input (`prEvent_byteNmaExperiment_le_em`). FAEST-EM key recovery is its own
+  relation, `emRelation`: from `(x, y)`, a key `k` with `E_x(k) ⊕ k = y`
+  (`owfRelation_eq_emRelation`, `prEvent_byteNmaExperiment_le_em_owf`).
 * EUF-CMA of the byte-level signatures, under an assumption. `ByteSign.lean` signs with the
   hashes as random oracles (`byteSigAlg`, with `H3` a random oracle and fresh randomness `ρ`).
   `ByteSalt.lean` makes `H3` private to each signature (Assay's fresh-salt hop), and
