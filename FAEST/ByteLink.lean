@@ -216,7 +216,7 @@ mirror `M` later. If the verifier reconstructs the VOLE from `M`'s hashes, with 
 every query of the reconstruction cached, and `M` has no binding break (no graph flag of the
 commitments, no bad `H0` answer), then the extracted response at `m` is the verifier's. -/
 theorem ParamSet.snapshotResponse_eq (p : ParamSet) [Fact (Irreducible p.field.modulus)]
-    (hp : p ∈ allParamSets) (hem : p.em = false) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
+    (hp : p ∈ allParamSets) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
         {m M : p.ByteMirror}
     (htrm : ∀ q (y : p.byteSpec.Range q),
       (⟨q, y⟩ : (q : (ByteArray ⊕ ByteArray) ⊕ (HashTag × ByteArray)) × p.byteSpec.Range q) ∈
@@ -252,7 +252,7 @@ theorem ParamSet.snapshotResponse_eq (p : ParamSet) [Fact (Irreducible p.field.m
   obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 hum
   obtain ⟨yh, hyh⟩ := Option.isSome_iff_exists.1 hhm
   obtain ⟨l, hl⟩ := hl
-  have hnot := not_bindingBreak_of_states hp hem hash5 t (h := h)
+  have hnot := not_bindingBreak_of_states hp hash5 t (h := h)
     (iv := p.cacheTagged M.1 .iv (ivPre ++ mu)) (chall3, decom, c, cMult)
     (s₁ := (p.bavcCache m.1, p.bavcTrace m.2)) (s₂ := (p.bavcCache M.1, p.bavcTrace M.2))
     (fun t y => p.mem_bavcTrace.trans (htrm _ _)) hu hyh
@@ -420,7 +420,7 @@ theorem chainVerify_forgedProof {p : ParamSet} [Fact (Irreducible p.field.modulu
   intro hrej
   refine hrej ?_
   have e3 : (⟨(p.sigFields sig).chall3, hs⟩ : p.RawChallenge) = y3 := Subtype.ext ech3.symm
-  have hR := p.snapshotResponse_eq hp hem hash5 t (hsnap _ _ hτ).2.2 htr (hsnap _ _ hτ).1
+  have hR := p.snapshotResponse_eq hp hash5 t (hsnap _ _ hτ).2.2 htr (hsnap _ _ hτ).1
     (hsnap _ _ hτ).2.1 (hextra _ _ hτ) (p.size_cacheTagged _ _ _)
     (size_h_of_voleReconstructWith hem hvr) hcs hms hivs hs hvr rfl hdecs hcov hflag hbad
   rw [e3] at hR hresp

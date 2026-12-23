@@ -262,7 +262,7 @@ theorem ParamSet.size_cacheHash1 (p : ParamSet) (c : p.bavcSpec.QueryCache) (x :
 
 /-- **The verifier's queries cover the reconstruction**: after the verifier's queries, every
 input that the reconstruction with the cached hashes feeds to `H1` is cached. -/
-theorem verifierQueries_cached {p : ParamSet} (hem : p.em = false) {α : Type}
+theorem verifierQueries_cached {p : ParamSet} {α : Type}
     {iv decom : ByteArray} {hidden : Array ℕ} {o : α} {u : p.UhashValue}
     (s : BindingAdversary.State p) (hu : s.1 (.inl iv) = some u) {z : α × BindingAdversary.State p}
     (hz : z ∈ support ((simulateQ (tracedOracleImpl p.bavcSpec)
@@ -303,8 +303,8 @@ theorem verifierQueries_cached {p : ParamSet} (hem : p.em = false) {α : Type}
       exact h.symm
     refine ⟨rfl, ⟨l₃ ++ l₂ ++ l₁, by simp [hl₃, hl₂, hl₁]⟩,
       fun t y' h => hc₃ t y' (hc₂ t y' (hc₁ t y' h)), fun qs hqs x hx => ?_⟩
-    simp only [ParamSet.bavcQueries, hk, hem, Bool.false_eq_true, ↓reduceIte, h0,
-      Option.map_some, Option.some.injEq] at hqs
+    simp only [ParamSet.bavcQueries_eq_hash0, hk, h0, Option.map_some,
+      Option.some.injEq] at hqs
     subst hqs
     rcases List.mem_cons.1 hx with rfl | hx
     · rw [← hys]
@@ -318,12 +318,12 @@ theorem verifierQueries_cached {p : ParamSet} (hem : p.em = false) {α : Type}
 
 /-! ## No bad event, no break -/
 
-/-- **Without the bad events, no break, at two states.** At the commitment's state `s₁`, whose
-trace is its cache, `H0(iv)` and `H1(h)` are cached; the end state `s₂` extends it, its trace is
-its cache, and it caches every `H1` input of the reconstruction. If the `H1` queries of `s₂` do
-not win the graph game and no cached `H0` answer makes a leaf commitment ambiguous, every
-accepted opening is the extracted response of `s₁`. -/
-theorem not_bindingBreak_of_states {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+/-- **Without the bad events, no break, at two states, in every parameter set.** At the
+commitment's state `s₁`, whose trace is its cache, `H0(iv)` and `H1(h)` are cached; the end state
+`s₂` extends it, its trace is its cache, and it caches every `H1` input of the reconstruction. If
+the `H1` queries of `s₂` do not win the graph game and no leaf commitment among the inputs known
+at `s₁` is ambiguous, every accepted opening is the extracted response of `s₁`. -/
+theorem not_bindingBreak_of_states_of_not_leafAmbiguous {p : ParamSet} (hp : p ∈ allParamSets)
     (hash5 : ByteArray → ByteArray) (t : Crt.Tables) {h iv : ByteArray} (o : ByteArray × ByteArray
         × ByteArray × ByteArray)
     {s₁ s₂ : BindingAdversary.State p}
@@ -338,7 +338,7 @@ theorem not_bindingBreak_of_states {p : ParamSet} (hp : p ∈ allParamSets) (hem
     (hcov : ∀ qs, p.bavcQueries (p.cacheHash0 s₂.1) (p.cacheHash1 s₂.1) o.2.1
       (p.decodeChallenge o.1) iv = some qs → ∀ x ∈ qs, (s₂.1 (.inr x)).isSome)
     (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut s₂.2)
-    (hbad : ¬ s₂.1.HasBadAnswer p.uhashBad) :
+    (hamb : ¬ p.LeafAmbiguous (p.knownInputs s₁.2) iv u.1) :
     ¬ p.BindingBreak hash5 t h iv o s₁ s₂ := by
   classical
   obtain ⟨chall3, decom, c, cMult⟩ := o
@@ -399,33 +399,60 @@ theorem not_bindingBreak_of_states {p : ParamSet} (hp : p ∈ allParamSets) (hem
     rw [show hash1 x = y.1 from p.cacheHash1_of_eq hy,
       show hash1 x' = y'.1 from p.cacheHash1_of_eq hy'] at heq
     exact this heq
-  -- No ambiguous leaf commitment.
-  have hamb : ∀ i < p.tau, ∀ r r' : ByteArray, r.size = p.lambda / 8 → r'.size = p.lambda / 8 →
-      (p.leafCommit r iv (hash0 iv) i).2 = (p.leafCommit r' iv (hash0 iv) i).2 →
-        (p.leafCommit r iv (hash0 iv) i).1 = (p.leafCommit r' iv (hash0 iv) i).1 := by
-    intro i hi r r' hr hr' hcom
-    by_contra hseed
-    rw [h0] at hcom hseed
-    exact hbad ⟨.inl iv, u, hu₂, i, hi, ⟨r, hr⟩, ⟨r', hr'⟩, hseed, hcom⟩
-  have hext := extractedResponse_eq hp hem hr hq (p.size_cacheHash1 _) hinj hdecom hamb
+  have hext := extractedResponse_eq_of_not_leafAmbiguous hp hr hq (p.size_cacheHash1 _) hinj hdecom
+    (by change ¬ p.LeafAmbiguous K iv (hash0 iv); rw [h0]; exact hamb)
   apply hne
   rw [p.cacheHash0_of_eq hu₁, ← h0, ← hext]
   refine p.extractedResponse_congr hash5 t (fun x hx => ?_) _ _ _ _ _ _
   obtain ⟨y, hy₁, hy₂, -⟩ := hK x hx
   rw [p.cacheHash1_of_eq hy₁, p.cacheHash1_of_eq hy₂]
 
-/-- **Without the bad events, no break** (deterministic half on the experiment's support): if
-the `H1` queries do not win the graph game and no cached `H0` answer makes a leaf commitment
-ambiguous, every accepted opening is the extracted response. -/
-theorem not_bindingBreak_of_mem_support {p : ParamSet} (hp : p ∈ allParamSets)
-    (hem : p.em = false) {σ : Type} (adv : BindingAdversary p σ) (hash5 : ByteArray → ByteArray) (t
-        : Crt.Tables)
+/-- **Without the bad events, no break, at two states.** At the commitment's state `s₁`, whose
+trace is its cache, `H0(iv)` and `H1(h)` are cached; the end state `s₂` extends it, its trace is
+its cache, and it caches every `H1` input of the reconstruction. If the `H1` queries of `s₂` do
+not win the graph game and no cached `H0` answer makes a leaf commitment ambiguous, every
+accepted opening is the extracted response of `s₁`. -/
+theorem not_bindingBreak_of_states {p : ParamSet} (hp : p ∈ allParamSets)
+    (hash5 : ByteArray → ByteArray) (t : Crt.Tables) {h iv : ByteArray} (o : ByteArray × ByteArray
+        × ByteArray × ByteArray)
+    {s₁ s₂ : BindingAdversary.State p}
+    (htr₁ : ∀ t (y : p.bavcSpec.Range t),
+      (⟨t, y⟩ : (t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t) ∈ s₁.2 ↔ s₁.1 t = some y)
+    {u : p.UhashValue} (hu₁ : s₁.1 (.inl iv) = some u) {yh : p.H1Value}
+    (hyh : s₁.1 (.inr h) = some yh) {l : List ((t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t)}
+    (hl : s₂.2 = l ++ s₁.2)
+    (hc₂ : ∀ t (y : p.bavcSpec.Range t), s₁.1 t = some y → s₂.1 t = some y)
+    (htr₂ : ∀ t (y : p.bavcSpec.Range t),
+      (⟨t, y⟩ : (t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t) ∈ s₂.2 ↔ s₂.1 t = some y)
+    (hcov : ∀ qs, p.bavcQueries (p.cacheHash0 s₂.1) (p.cacheHash1 s₂.1) o.2.1
+      (p.decodeChallenge o.1) iv = some qs → ∀ x ∈ qs, (s₂.1 (.inr x)).isSome)
+    (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut s₂.2)
+    (hbad : ¬ s₂.1.HasBadAnswer p.uhashBad) :
+    ¬ p.BindingBreak hash5 t h iv o s₁ s₂ :=
+  -- An ambiguous commitment among the known inputs makes the cached `H0(iv)` bad.
+  not_bindingBreak_of_states_of_not_leafAmbiguous hp hash5 t o htr₁ hu₁ hyh hl hc₂ htr₂ hcov hflag
+    fun ⟨i, hi, _, _, _, _, r, r', hr, hr', hc, hc', hne⟩ =>
+      hbad ⟨.inl iv, u, hc₂ _ _ hu₁, i, hi, ⟨r, hr⟩, ⟨r', hr'⟩, hne, hc.trans hc'.symm⟩
+
+/-- **The experiment's two states**: at the commitment's state `s₁` the trace is the cache and
+`H0(iv)`, `H1(h)` are cached; the end state extends it, its trace is its cache, and it caches every
+`H1` input that the reconstruction of the opening hashes. -/
+theorem states_of_mem_support_experiment {p : ParamSet} {σ : Type} (adv : BindingAdversary p σ)
     {z : (ByteArray × ByteArray × σ) × (ByteArray × ByteArray × ByteArray × ByteArray) ×
       BindingAdversary.State p × BindingAdversary.State p}
-    (hz : z ∈ support adv.experiment)
-    (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut z.2.2.2.2)
-    (hbad : ¬ z.2.2.2.1.HasBadAnswer p.uhashBad) :
-    ¬ p.BindingBreak hash5 t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2 := by
+    (hz : z ∈ support adv.experiment) :
+    (∀ t (y : p.bavcSpec.Range t),
+      (⟨t, y⟩ : (t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t) ∈ z.2.2.1.2 ↔
+        z.2.2.1.1 t = some y) ∧
+    (∃ u : p.UhashValue, z.2.2.1.1 (.inl z.1.2.1) = some u) ∧
+    (∃ yh : p.H1Value, z.2.2.1.1 (.inr z.1.1) = some yh) ∧
+    (∃ l, z.2.2.2.2 = l ++ z.2.2.1.2) ∧
+    (∀ t (y : p.bavcSpec.Range t), z.2.2.1.1 t = some y → z.2.2.2.1 t = some y) ∧
+    (∀ t (y : p.bavcSpec.Range t),
+      (⟨t, y⟩ : (t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t) ∈ z.2.2.2.2 ↔
+        z.2.2.2.1 t = some y) ∧
+    ∀ qs, p.bavcQueries (p.cacheHash0 z.2.2.2.1) (p.cacheHash1 z.2.2.2.1) z.2.1.2.1
+      (p.decodeChallenge z.2.1.1) z.1.2.1 = some qs → ∀ x ∈ qs, (z.2.2.2.1 (.inr x)).isSome := by
   classical
   simp only [BindingAdversary.experiment, mem_support_bind_iff, support_pure,
     Set.mem_singleton_iff] at hz
@@ -457,12 +484,45 @@ theorem not_bindingBreak_of_mem_support {p : ParamSet} (hp : p ∈ allParamSets)
   rw [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at h₂
   obtain ⟨⟨o', s₃⟩, h₃, h₂⟩ := h₂
   have hext₃ := extends_of_mem_support_tracedOracleImpl _ s₁ h₃
-  obtain ⟨ho, -, -, hcov⟩ := verifierQueries_cached hem s₃ (hext₃.2 _ _ hu₁) h₂
+  obtain ⟨ho, -, -, hcov⟩ := verifierQueries_cached s₃ (hext₃.2 _ _ hu₁) h₂
   simp only at ho
   subst ho
-  obtain ⟨⟨l, hl⟩, hc₂⟩ := hext₂
-  exact not_bindingBreak_of_states hp hem hash5 t _ htr₁ hu₁ hyh hl hc₂
-    htr₂ hcov hflag hbad
+  exact ⟨htr₁, ⟨u, hu₁⟩, ⟨yh, hyh⟩, hext₂.1, hext₂.2, htr₂, hcov⟩
+
+/-- **Without the bad events, no break, in every parameter set** (deterministic half on the
+experiment's support): if the `H1` queries do not win the graph game and no leaf commitment
+among the `H1` inputs known at the commitment's time is ambiguous, every accepted opening is the
+extracted response. -/
+theorem not_bindingBreak_of_mem_support_of_not_leafAmbiguous {p : ParamSet}
+    (hp : p ∈ allParamSets) {σ : Type} (adv : BindingAdversary p σ)
+    (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
+    {z : (ByteArray × ByteArray × σ) × (ByteArray × ByteArray × ByteArray × ByteArray) ×
+      BindingAdversary.State p × BindingAdversary.State p}
+    (hz : z ∈ support adv.experiment)
+    (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut z.2.2.2.2)
+    (hamb : ¬ p.LeafAmbiguous (p.knownInputs z.2.2.1.2) z.1.2.1
+      (p.cacheHash0 z.2.2.1.1 z.1.2.1)) :
+    ¬ p.BindingBreak hash5 t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2 := by
+  obtain ⟨htr₁, ⟨u, hu₁⟩, ⟨yh, hyh⟩, ⟨l, hl⟩, hc₂, htr₂, hcov⟩ :=
+    states_of_mem_support_experiment adv hz
+  rw [p.cacheHash0_of_eq hu₁] at hamb
+  exact not_bindingBreak_of_states_of_not_leafAmbiguous hp hash5 t _ htr₁ hu₁ hyh hl hc₂ htr₂
+    hcov hflag hamb
+
+/-- **Without the bad events, no break** (deterministic half on the experiment's support): if
+the `H1` queries do not win the graph game and no cached `H0` answer makes a leaf commitment
+ambiguous, every accepted opening is the extracted response. -/
+theorem not_bindingBreak_of_mem_support {p : ParamSet} (hp : p ∈ allParamSets)
+    {σ : Type} (adv : BindingAdversary p σ) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
+    {z : (ByteArray × ByteArray × σ) × (ByteArray × ByteArray × ByteArray × ByteArray) ×
+      BindingAdversary.State p × BindingAdversary.State p}
+    (hz : z ∈ support adv.experiment)
+    (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut z.2.2.2.2)
+    (hbad : ¬ z.2.2.2.1.HasBadAnswer p.uhashBad) :
+    ¬ p.BindingBreak hash5 t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2 := by
+  obtain ⟨htr₁, ⟨u, hu₁⟩, ⟨yh, hyh⟩, ⟨l, hl⟩, hc₂, htr₂, hcov⟩ :=
+    states_of_mem_support_experiment adv hz
+  exact not_bindingBreak_of_states hp hash5 t _ htr₁ hu₁ hyh hl hc₂ htr₂ hcov hflag hbad
 
 /-! ## The probability of the bad events -/
 
@@ -628,7 +688,7 @@ theorem prEvent_bindingBreak_le (hp : p ∈ allParamSets) (hem : p.em = false) {
     simp only [graphCount, zero_add, hwz] at hcnt
     by_contra hn
     simp only [not_or, GF, not_and] at hn
-    exact not_bindingBreak_of_mem_support hp hem adv hash5 t hz (fun h => hn.1 h hcnt) hn.2 hbr
+    exact not_bindingBreak_of_mem_support hp adv hash5 t hz (fun h => hn.1 h hcnt) hn.2 hbr
   have hgf : Pr{let w ← run}[GF w.2] ≤
       (p.tau + 1) * (Q : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ := by
     have hk : ∀ t, bavcGraph t = true → (p.bavcNodeIn t).card ≤ p.tau + 1 := by
@@ -659,5 +719,131 @@ theorem prEvent_bindingBreak_le (hp : p ∈ allParamSets) (hem : p.em = false) {
     _ ≤ _ := add_le_add hgf hbad
 
 end Probability
+
+/-! ## FAEST-EM: an almost-injective PRG -/
+
+section EvenMansour
+
+variable {p : ParamSet}
+
+/-- **A PRG output with two preimages** (the event of the specification's Definition 10.13): two
+different keys of `λ/8` bytes whose `2λ` bits of output at `iv` and `tweak` are `y`. -/
+def ParamSet.PrgCollides (p : ParamSet) (iv : ByteArray) (tweak : ℕ) (y : ByteArray) : Prop :=
+  ∃ k k' : ByteArray, k.size = p.lambda / 8 ∧ k'.size = p.lambda / 8 ∧ k ≠ k' ∧
+    p.prg k iv tweak (2 * (p.lambda / 8)) = y ∧ p.prg k' iv tweak (2 * (p.lambda / 8)) = y
+
+/-- **A win in the almost-injectivity game** (the specification's Definition 10.13): the
+adversary names an IV and tuples `(tweak_j, y_j)`, and wins if some `y_j` is a PRG output with
+two preimages at that IV and tweak. The adversary need not know the preimages. -/
+def ParamSet.InjectivityWin (p : ParamSet) (z : ByteArray × List (ℕ × ByteArray)) : Prop :=
+  ∃ e ∈ z.2, p.PrgCollides z.1 e.1 e.2
+
+/-- The tuples of a trace: for each `H1` input of the trace, each tree `i` and each leaf `j`,
+the tweak `i + L - 1` of tree `i`'s leaf commitments and the input's block `j` of `comBytes`
+bytes. -/
+def ParamSet.leafTuples (p : ParamSet)
+    (tr : List ((t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t)) : List (ℕ × ByteArray) :=
+  (tr.filterMap fun e => e.1.getRight?).flatMap fun x =>
+    (List.range p.tau).flatMap fun i => (List.range (p.width i)).map fun j =>
+      (i + p.leaves - 1, x.extract (p.comBytes * j) (p.comBytes * (j + 1)))
+
+/-- **In FAEST-EM, an ambiguous leaf commitment among the known inputs wins the
+almost-injectivity game** with the trace's tuples: the seed is the key, so two seeds with one
+commitment are two preimages of one PRG output. -/
+theorem injectivityWin_leafTuples (hem : p.em = true)
+    {tr : List ((t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t)} {iv uhash : ByteArray}
+    (h : p.LeafAmbiguous (p.knownInputs tr) iv uhash) :
+    p.InjectivityWin (iv, p.leafTuples tr) := by
+  obtain ⟨i, hi, y, ⟨yv, hy⟩, j, hj, r, r', hr, hr', hc, hc', hne⟩ := h
+  simp only [p.leafCommit_em hem] at hc hc' hne
+  refine ⟨(i + p.leaves - 1, y.extract (p.comBytes * j) (p.comBytes * (j + 1))), ?_,
+    r, r', hr, hr', hne, hc, hc'⟩
+  simp only [ParamSet.leafTuples, List.mem_flatMap, List.mem_filterMap, List.mem_range,
+    List.mem_map]
+  exact ⟨y, ⟨_, hy, rfl⟩, i, hi, j, hj, rfl⟩
+
+namespace BindingAdversary
+
+variable {σ : Type}
+
+/-- **The almost-injectivity adversary of a binding adversary** (the specification's `B_t` in
+the proof of Lemma 10.19 for FAEST-EM): it runs the commitment stage on the traced random oracle
+and names the committed IV with the tuples of every `H1` input known then. It never inverts the
+PRG. -/
+noncomputable def injectivityAdversary (adv : BindingAdversary p σ) :
+    ProbComp (ByteArray × List (ℕ × ByteArray)) :=
+  (fun z => (z.1.2.1, p.leafTuples z.2.2)) <$>
+    (simulateQ (tracedOracleImpl p.bavcSpec) adv.commitStage).run (∅, [])
+
+end BindingAdversary
+
+/-- **Extractable binding of the FAEST-EM VOLE commitment** (the specification's Lemma 10.19
+for FAEST-EM): with `Q = qc + qo + τ + 4` hash queries as in `prEvent_bindingBreak_le`, an
+opening other than the extracted response has probability at most `(τ + 1) Q² / 2^(2λ)` plus the
+success of the named adversary `injectivityAdversary adv` in the almost-injectivity game of the
+PRG (Definition 10.13). -/
+theorem prEvent_bindingBreak_le_em (hp : p ∈ allParamSets) (hem : p.em = true) {σ : Type}
+    (adv : BindingAdversary p σ) (hash5 : ByteArray → ByteArray) (t : Crt.Tables) {qc qo : ℕ}
+    (hc : IsQueryBoundP adv.commit (fun t => t.isRight = true) qc)
+    (ho : ∀ st, IsQueryBoundP (adv.opening st) (fun t => t.isRight = true) qo) :
+    Pr{let z ← adv.experiment}[p.BindingBreak hash5 t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2] ≤
+      (p.tau + 1) * ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ +
+        Pr{let z ← adv.injectivityAdversary}[p.InjectivityWin z] := by
+  -- A break needs a graph-game win at the end or an ambiguous commitment at the commitment's
+  -- time; the first as in `prEvent_bindingBreak_le`, the second is the adversary's win.
+  set Q := qc + qo + p.tau + 4
+  have hQ := adv.isQueryBoundP_stages hc ho
+  set run := (simulateQ (tracedOracleImpl p.bavcSpec) adv.stages).run (∅, [])
+  let GF : BindingAdversary.State p → Prop := fun s =>
+    GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut s.2 ∧ graphCount bavcGraph s.2 ≤ Q
+  let LA : ByteArray → BindingAdversary.State p → Prop := fun iv s =>
+    p.LeafAmbiguous (p.knownInputs s.2) iv (p.cacheHash0 s.1 iv)
+  have hsupp : ∀ z ∈ support adv.experiment,
+      p.BindingBreak hash5 t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2 →
+        GF z.2.2.2 ∨ LA z.1.2.1 z.2.2.1 := by
+    intro z hz hbr
+    have hmem : z.2.2.2 ∈ support (Prod.snd <$> run) := by
+      rw [← adv.map_experiment_eq, support_map]
+      exact ⟨z, hz, rfl⟩
+    rw [support_map] at hmem
+    obtain ⟨w, hw, hwz⟩ := hmem
+    have hcnt := graphCount_le_of_mem_support_tracedOracleImpl bavcGraph
+      (hQ.of_imp fun t ht => by rcases t with _ | _ <;> simp_all [bavcGraph]) (∅, []) hw
+    simp only [graphCount, zero_add, hwz] at hcnt
+    by_contra hn
+    simp only [not_or, GF, not_and] at hn
+    exact not_bindingBreak_of_mem_support_of_not_leafAmbiguous hp adv hash5 t hz
+      (fun h => hn.1 h hcnt) hn.2 hbr
+  have hgf : Pr{let z ← adv.experiment}[GF z.2.2.2] ≤
+      (p.tau + 1) * (Q : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ := by
+    have hk : ∀ t, bavcGraph t = true → (p.bavcNodeIn t).card ≤ p.tau + 1 := by
+      rintro (_ | x) ht
+      · simp [bavcGraph] at ht
+      · refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+        exact Finset.card_image_le.trans (Finset.card_range _).le
+    have := prEvent_graphFlag_le bavcGraph p.bavcNodeIn p.bavcNodeOut (Nat.le_add_left 1 _) hk
+      _ (by simp) (prEvent_bavcNodeOut_mem_le hp) adv.stages Q
+    rw [← prEvent_map adv.experiment (fun z => z.2.2.2) GF, adv.map_experiment_eq, prEvent_map]
+    simpa using this
+  have hla : Pr{let z ← adv.experiment}[LA z.1.2.1 z.2.2.1] ≤
+      Pr{let z ← adv.injectivityAdversary}[p.InjectivityWin z] := by
+    -- The event reads only the commitment stage's output.
+    unfold BindingAdversary.experiment
+    refine (prEvent_bind_le_prEvent_of_forall_eq_zero _ _ (fun a => LA a.1.2.1 a.2) _
+      fun a ha => prEvent_eq_zero_of_forall_mem_support _ _ fun y hy => ?_).trans ?_
+    · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hy
+      obtain ⟨_, -, rfl⟩ := hy
+      exact ha
+    · unfold BindingAdversary.injectivityAdversary
+      rw [prEvent_map]
+      exact prEvent_mono_of_support _ _ _ fun a _ h => injectivityWin_leafTuples hem h
+  calc Pr{let z ← adv.experiment}[p.BindingBreak hash5 t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2]
+      ≤ Pr{let z ← adv.experiment}[GF z.2.2.2 ∨ LA z.1.2.1 z.2.2.1] :=
+        prEvent_mono_of_support _ _ _ hsupp
+    _ ≤ Pr{let z ← adv.experiment}[GF z.2.2.2] +
+        Pr{let z ← adv.experiment}[LA z.1.2.1 z.2.2.1] := prEvent_or_le _ _ _
+    _ ≤ _ := add_le_add hgf hla
+
+end EvenMansour
 
 end FAEST

@@ -92,6 +92,113 @@ theorem ParamSet.leafCommit_normKey {p : ParamSet} (hp : p ∈ allParamSets) (ke
     p.leafCommit (p.normKey key) iv uhash i = p.leafCommit key iv uhash i := by
   simp only [ParamSet.leafCommit, hem, Bool.false_eq_true, ↓reduceIte, p.prg_normKey hp]
 
+/-- A normalized key reads as the key below `λ/8`. -/
+theorem ParamSet.get!_normKey (p : ParamSet) (key : ByteArray) {i : ℕ} (hi : i < p.lambda / 8) :
+    (p.normKey key).get! i = key.get! i := by
+  simp [ParamSet.normKey, ByteArray.get!, hi]
+
+/-- Normalizing twice is normalizing once. -/
+theorem ParamSet.normKey_normKey (p : ParamSet) (key : ByteArray) :
+    p.normKey (p.normKey key) = p.normKey key := by
+  -- Entry by entry below `λ/8`.
+  unfold ParamSet.normKey
+  congr 1
+  refine Array.ext (by simp) fun i h1 _ => ?_
+  simp only [Array.size_map, Array.size_range] at h1
+  simp only [Array.getElem_map, Array.getElem_range]
+  exact p.get!_normKey key h1
+
+/-- An FAEST-EM leaf commitment: the key is the seed, and the PRG's `2λ` bits the commitment. -/
+theorem ParamSet.leafCommit_em {p : ParamSet} (hem : p.em = true) (key iv uhash : ByteArray)
+    (i : ℕ) : p.leafCommit key iv uhash i =
+      (key, p.prg key iv (i + p.leaves - 1) (2 * (p.lambda / 8))) := by
+  simp [ParamSet.leafCommit, hem]
+
+/-- A key and its normalization give the same leaf commitment, in every parameter set. -/
+theorem ParamSet.leafCommit_normKey_snd {p : ParamSet} (hp : p ∈ allParamSets)
+    (key iv uhash : ByteArray) (i : ℕ) :
+    (p.leafCommit (p.normKey key) iv uhash i).2 = (p.leafCommit key iv uhash i).2 := by
+  cases hem : p.em
+  · rw [p.leafCommit_normKey hp _ _ _ _ hem]
+  · simp only [p.leafCommit_em hem, p.prg_normKey hp]
+
+/-- A key and its normalization give leaf seeds with one normalization, in every parameter set
+(in FAEST-EM the seed is the key). -/
+theorem ParamSet.normKey_leafCommit_fst_normKey {p : ParamSet} (hp : p ∈ allParamSets)
+    (key iv uhash : ByteArray) (i : ℕ) :
+    p.normKey (p.leafCommit (p.normKey key) iv uhash i).1 =
+      p.normKey (p.leafCommit key iv uhash i).1 := by
+  cases hem : p.em
+  · rw [p.leafCommit_normKey hp _ _ _ _ hem]
+  · simp only [p.leafCommit_em hem, p.normKey_normKey]
+
+/-! ## Seeds that the PRG cannot tell apart -/
+
+/-- The verifier's small VOLE (`bot`) reads each seed but the first only through its
+normalization. -/
+theorem convertToVole_bot_congr_normKey {p : ParamSet} (hp : p ∈ allParamSets) (iv : ByteArray)
+    {sd sd' : Array ByteArray} (i : ℕ) (hs : sd.size = sd'.size)
+    (h : ∀ j, 0 < j → j < sd.size → p.normKey sd[j]! = p.normKey sd'[j]!) :
+    p.convertToVole iv sd i true = p.convertToVole iv sd' i true := by
+  -- The expanded leaf strings agree: the PRG reads only the normalized key.
+  rw [convertToVole_eq, convertToVole_eq]
+  have hr : ((Array.range sd.size).map fun j => if (true && j = 0) then 0
+      else bitsOf (p.prg sd[j]! iv (i ^^^ 2 ^ 31) ((p.ellHat + 7) / 8))) =
+      ((Array.range sd'.size).map fun j => if (true && j = 0) then 0
+      else bitsOf (p.prg sd'[j]! iv (i ^^^ 2 ^ 31) ((p.ellHat + 7) / 8))) := by
+    rw [← hs]
+    refine Array.ext (by simp) fun j hj _ => ?_
+    simp only [Array.size_map, Array.size_range] at hj
+    simp only [Array.getElem_map, Array.getElem_range, Bool.true_and]
+    by_cases h0 : j = 0
+    · simp [h0]
+    · simp only [h0, decide_false, Bool.false_eq_true, ↓reduceIte]
+      rw [← p.prg_normKey hp sd[j]!, h j (Nat.pos_of_ne_zero h0) hj, p.prg_normKey hp]
+  simp only [hr]
+
+/-- One tree: the verifier's rows read the seeds off the hidden leaf only through their
+normalizations. -/
+theorem treeRows_congr_normKey {p : ParamSet} (hp : p ∈ allParamSets) (iv : ByteArray)
+    {seeds seeds' : Array ByteArray} (hidden : Array ℕ) (c : ByteArray) (i : ℕ)
+    (hδ : hidden[i]! < 2 ^ p.depth i)
+    (h : ∀ x < 2 ^ p.depth i, x ≠ hidden[i]! →
+      p.normKey seeds[p.leafOffset i + x]! = p.normKey seeds'[p.leafOffset i + x]!) :
+    treeRows p iv seeds hidden c i = treeRows p iv seeds' hidden c i := by
+  -- Leaf `x` of the relabelled tree is leaf `x ⊕ δ`, which is not `δ` for `x ≠ 0`.
+  have hconv : p.convertToVole iv ((Array.range (p.width i)).map fun x =>
+        seeds[p.leafOffset i + (x ^^^ hidden[i]!)]!) i true =
+      p.convertToVole iv ((Array.range (p.width i)).map fun x =>
+        seeds'[p.leafOffset i + (x ^^^ hidden[i]!)]!) i true := by
+    refine convertToVole_bot_congr_normKey hp iv i (by simp) fun j hj0 hj => ?_
+    simp only [Array.size_map, Array.size_range, ParamSet.width] at hj
+    simp only [Array.getElem!_eq_getD, Array.getD_eq_getD_getElem?, Array.getElem?_map,
+      Array.getElem?_range, ParamSet.width, hj, ↓reduceIte, Option.map_some, Option.getD_some]
+    simp only [← Array.getElem!_eq_getD, ← Array.getD_eq_getD_getElem?]
+    refine h _ (Nat.xor_lt_two_pow hj hδ) fun he => ?_
+    have := congrArg (· ^^^ hidden[i]!) he
+    simp only [Nat.xor_assoc, Nat.xor_self, Nat.xor_zero] at this
+    omega
+  unfold treeRows
+  rw [hconv]
+
+/-- The verifier's lifted rows and masks at `chall_3` read the seeds off the hidden leaves only
+through their normalizations. -/
+theorem voleResponse_congr_normKey {p : ParamSet} (hp : p ∈ allParamSets)
+    (hash5 : ByteArray → ByteArray) (t : Crt.Tables) (iv chall3 : ByteArray)
+    {seeds seeds' : Array ByteArray} (c cMult : ByteArray)
+    (h : ∀ i < p.tau, ∀ x < 2 ^ p.depth i, x ≠ (p.decodeChallenge chall3)[i]! →
+      p.normKey seeds[p.leafOffset i + x]! = p.normKey seeds'[p.leafOffset i + x]!) :
+    p.voleResponse hash5 t iv chall3 seeds c cMult =
+      p.voleResponse hash5 t iv chall3 seeds' c cMult := by
+  -- Tree by tree through the rows.
+  have hv : p.verifierRows iv seeds (p.decodeChallenge chall3) c =
+      p.verifierRows iv seeds' (p.decodeChallenge chall3) c := by
+    rw [verifierRows_eq, verifierRows_eq]
+    refine List.foldl_ext _ _ _ fun acc i hi => ?_
+    rw [List.mem_range] at hi
+    rw [treeRows_congr_normKey hp iv _ c i (decodeChallenge_lt p chall3 i hi) (h i hi)]
+  simp only [ParamSet.voleResponse, hv]
+
 /-! ## The reconstruction's seeds and hash inputs -/
 
 /-- The first leaf of tree `i` is the number of leaves of the trees before it. -/
@@ -174,6 +281,42 @@ theorem ParamSet.bavcReconstructWith_eq (p : ParamSet) (hash0 hash1 : ByteArray 
   refine List.map_congr_left fun i hi => ?_
   rw [p.treeComsOf_treeLeaves decom hidden keys iv _ (List.mem_range.1 hi)]
 
+/-- A leaf commitment with the key `uhash` of the reconstruction (empty in FAEST-EM, where the
+commitment does not read it) is the one with `H0(iv)`. -/
+theorem ParamSet.leafCommit_uhashOf (p : ParamSet) (hash0 : ByteArray → ByteArray)
+    (key iv : ByteArray) (i : ℕ) :
+    p.leafCommit key iv (if p.em then ByteArray.empty else hash0 iv) i =
+      p.leafCommit key iv (hash0 iv) i := by
+  cases hem : p.em
+  · rfl
+  · simp only [p.leafCommit_em hem]
+
+/-- The trees' commitments with the reconstruction's `uhash` are the ones with `H0(iv)`. -/
+theorem ParamSet.treeComs_uhashOf (p : ParamSet) (hash0 : ByteArray → ByteArray)
+    (decom : ByteArray) (hidden : Array ℕ) (keys : Array ByteArray) (iv : ByteArray) (i : ℕ) :
+    p.treeComs decom hidden keys iv (if p.em then ByteArray.empty else hash0 iv) i =
+      p.treeComs decom hidden keys iv (hash0 iv) i := by
+  simp only [ParamSet.treeComs, p.leafCommit_uhashOf]
+
+/-- The trees' seeds with the reconstruction's `uhash` are the ones with `H0(iv)`. -/
+theorem ParamSet.treeSeeds_uhashOf (p : ParamSet) (hash0 : ByteArray → ByteArray)
+    (hidden : Array ℕ) (keys : Array ByteArray) (iv : ByteArray) :
+    p.treeSeeds hidden keys iv (if p.em then ByteArray.empty else hash0 iv) =
+      p.treeSeeds hidden keys iv (hash0 iv) := by
+  simp only [ParamSet.treeSeeds, p.leafCommit_uhashOf]
+
+/-- The reconstruction with the leaf commitments read at `H0(iv)`, in every parameter set. -/
+theorem ParamSet.bavcReconstructWith_eq_hash0 (p : ParamSet) (hash0 hash1 : ByteArray → ByteArray)
+    (decom : ByteArray) (hidden : Array ℕ) (iv : ByteArray) :
+    p.bavcReconstructWith hash0 hash1 decom hidden iv =
+      (p.bavcKeys decom hidden iv).map fun keys =>
+        (hash1 (((List.range p.tau).map fun i =>
+            hash1 (p.treeComs decom hidden keys iv (hash0 iv) i)).foldl (· ++ ·)
+              ByteArray.empty),
+          p.treeSeeds hidden keys iv (hash0 iv)) := by
+  rw [p.bavcReconstructWith_eq]
+  simp only [p.treeComs_uhashOf, p.treeSeeds_uhashOf]
+
 /-- The inputs that the reconstruction hashes with `H1`: the concatenation of the trees'
 hashes, then each tree's commitments. -/
 def ParamSet.bavcQueries (p : ParamSet) (hash0 hash1 : ByteArray → ByteArray)
@@ -183,6 +326,17 @@ def ParamSet.bavcQueries (p : ParamSet) (hash0 hash1 : ByteArray → ByteArray)
     (((List.range p.tau).map fun i =>
         hash1 (p.treeComs decom hidden keys iv uhash i)).foldl (· ++ ·) ByteArray.empty) ::
       (List.range p.tau).map fun i => p.treeComs decom hidden keys iv uhash i
+
+/-- The inputs that the reconstruction hashes, with the leaf commitments read at `H0(iv)`. -/
+theorem ParamSet.bavcQueries_eq_hash0 (p : ParamSet) (hash0 hash1 : ByteArray → ByteArray)
+    (decom : ByteArray) (hidden : Array ℕ) (iv : ByteArray) :
+    p.bavcQueries hash0 hash1 decom hidden iv =
+      (p.bavcKeys decom hidden iv).map fun keys =>
+        (((List.range p.tau).map fun i =>
+            hash1 (p.treeComs decom hidden keys iv (hash0 iv) i)).foldl (· ++ ·)
+              ByteArray.empty) ::
+          (List.range p.tau).map fun i => p.treeComs decom hidden keys iv (hash0 iv) i := by
+  simp only [ParamSet.bavcQueries, p.treeComs_uhashOf]
 
 /-- The size in bytes of an `H1` output, `2λ/8`. -/
 def ParamSet.h1Bytes (p : ParamSet) : ℕ := 2 * (p.lambda / 8)
@@ -199,10 +353,14 @@ noncomputable def ParamSet.extractedSeed (p : ParamSet) (known : Set ByteArray)
       uniqueChoice fun s => ∃ r : ByteArray, r.size = p.lambda / 8 ∧
         p.leafCommit r iv uhash i = (s, y.extract (p.comBytes * j) (p.comBytes * (j + 1)))
 
-/-- A FAEST leaf commitment has `comBytes` bytes. -/
-theorem ParamSet.size_leafCommit_snd {p : ParamSet} (hem : p.em = false) (key iv uhash : ByteArray)
-    (i : ℕ) : (p.leafCommit key iv uhash i).2.size = p.comBytes := by
-  simp [ParamSet.leafCommit, hem, bytesOf, Assay.size_toLE, ParamSet.comBytes, ParamSet.nLeafCom]
+/-- A leaf commitment has `comBytes` bytes. -/
+theorem ParamSet.size_leafCommit_snd (p : ParamSet) (key iv uhash : ByteArray) (i : ℕ) :
+    (p.leafCommit key iv uhash i).2.size = p.comBytes := by
+  cases hem : p.em
+  · simp [ParamSet.leafCommit, hem, bytesOf, Assay.size_toLE, ParamSet.comBytes,
+      ParamSet.nLeafCom]
+  · rw [p.leafCommit_em hem, size_prg]
+    simp [ParamSet.comBytes, ParamSet.nLeafCom, hem]
 
 /-- **The extracted seeds are the reconstructed seeds.** If a FAEST reconstruction with the
 hashes `H0`, `H1` returns `(h, seeds)`, every input it hashes with `H1` is known, `H1` has
@@ -251,7 +409,7 @@ theorem extractedSeed_eq {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = 
         have : (i + 1) * p.comBytes ≤ p.tau * p.comBytes := Nat.mul_le_mul_right _ hi
         rw [Nat.min_eq_left (by omega), Nat.add_mul]
         omega
-      · exact p.size_leafCommit_snd hem _ _ _ _
+      · exact p.size_leafCommit_snd _ _ _ _
   -- The seed is unique among keys of `λ/8` bytes; the normalized key is one.
   have h2 : ∃! s, ∃ r : ByteArray, r.size = p.lambda / 8 ∧
       p.leafCommit r iv (hash0 iv) i = (s, (p.leafCommit key iv (hash0 iv) i).2) := by
@@ -334,9 +492,129 @@ noncomputable def ParamSet.extractedResponse (p : ParamSet) (hash5 : ByteArray �
     some (p.voleResponse hash5 t iv chall3 (p.extractedSeeds known hash1 h iv uhash) c cMult)
   else none
 
-/-- **Extractable binding, deterministic part.** Under the conditions of `extractedSeed_eq`,
-an accepted VOLE reconstruction to `h` is the extracted response at its challenge. -/
-theorem extractedResponse_eq {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+/-! ## Extraction in every parameter set -/
+
+/-- **An ambiguous leaf commitment among the known inputs**: in some tree `i`, a commitment
+that is block `j` of a known input is the commitment of two keys of `λ/8` bytes with different
+seeds. In FAEST-EM the seed is the key, so this is a PRG output with two preimages. -/
+def ParamSet.LeafAmbiguous (p : ParamSet) (known : Set ByteArray) (iv uhash : ByteArray) :
+    Prop :=
+  ∃ i < p.tau, ∃ y ∈ known, ∃ j < p.width i, ∃ r r' : ByteArray,
+    r.size = p.lambda / 8 ∧ r'.size = p.lambda / 8 ∧
+    (p.leafCommit r iv uhash i).2 = y.extract (p.comBytes * j) (p.comBytes * (j + 1)) ∧
+    (p.leafCommit r' iv uhash i).2 = y.extract (p.comBytes * j) (p.comBytes * (j + 1)) ∧
+    (p.leafCommit r iv uhash i).1 ≠ (p.leafCommit r' iv uhash i).1
+
+/-- **The extracted seeds, in every parameter set.** Under the conditions of `extractedSeed_eq`,
+with no ambiguous leaf commitment among the known inputs in place of no ambiguous commitment
+at all, the extractor reads every seed off the hidden leaves back, up to normalization (in
+FAEST-EM a reconstructed seed is an opened key, which the PRG reads only up to normalization). -/
+theorem extractedSeed_normKey {p : ParamSet} (hp : p ∈ allParamSets)
+    {hash0 hash1 : ByteArray → ByteArray} {known : Set ByteArray}
+    {decom iv h : ByteArray} {hidden : Array ℕ} {seeds : Array ByteArray}
+    (hr : p.bavcReconstructWith hash0 hash1 decom hidden iv = some (h, seeds))
+    (hq : ∀ qs, p.bavcQueries hash0 hash1 decom hidden iv = some qs → ∀ x ∈ qs, x ∈ known)
+    (hsize : ∀ x, (hash1 x).size = p.h1Bytes) (hinj : Set.InjOn hash1 known)
+    (hdecom : p.tau * p.comBytes ≤ decom.size)
+    (hamb : ¬ p.LeafAmbiguous known iv (hash0 iv))
+    {i j : ℕ} (hi : i < p.tau) (hj : j < p.width i) (hji : j ≠ hidden[i]!) :
+    ∃ s, p.extractedSeed known hash1 h iv (hash0 iv) i j = some s ∧
+      p.normKey s = p.normKey seeds[p.leafOffset i + j]! := by
+  -- Follow the reconstruction's hash inputs down to leaf `j` of tree `i`, as in
+  -- `extractedSeed_eq`; the seed is unique by `hamb`.
+  rw [ParamSet.bavcReconstructWith_eq_hash0] at hr
+  obtain ⟨keys, hk, hrk⟩ := Option.map_eq_some_iff.1 hr
+  simp only [Prod.mk.injEq] at hrk
+  obtain ⟨rfl, rfl⟩ := hrk
+  set tc := fun i => p.treeComs decom hidden keys iv (hash0 iv) i with htc
+  set outer := ((List.range p.tau).map fun i => hash1 (tc i)).foldl (· ++ ·) ByteArray.empty
+  have hqs := hq (outer :: (List.range p.tau).map tc)
+    (by rw [ParamSet.bavcQueries_eq_hash0]; simp [hk, outer, tc])
+  have hout : outer ∈ known := hqs outer (by simp [outer])
+  have eb : outer.extract (p.h1Bytes * i) (p.h1Bytes * (i + 1)) = hash1 (tc i) := by
+    rw [extract_foldl_append_block _ (by simp [hsize]) i (by simpa using hi)]
+    simp
+  have htci : tc i ∈ known :=
+    hqs (tc i) (List.mem_cons_of_mem _ (List.mem_map.2 ⟨i, List.mem_range.2 hi, rfl⟩))
+  set key := keys[p.posInTree i j]!
+  have ec : (tc i).extract (p.comBytes * j) (p.comBytes * (j + 1)) =
+      (p.leafCommit key iv (hash0 iv) i).2 := by
+    simp only [htc, ParamSet.treeComs]
+    rw [extract_foldl_append_block _ ?_ j (by simpa using hj)]
+    · simp [hji, key]
+    · simp only [List.mem_map, List.mem_range, forall_exists_index, and_imp]
+      rintro b x hx rfl
+      split_ifs
+      · simp only [ByteArray.size_extract]
+        have : (i + 1) * p.comBytes ≤ p.tau * p.comBytes := Nat.mul_le_mul_right _ hi
+        rw [Nat.min_eq_left (by omega), Nat.add_mul]
+        omega
+      · exact p.size_leafCommit_snd _ _ _ _
+  -- The normalized key's seed is the only seed with that commitment.
+  set s₀ := (p.leafCommit (p.normKey key) iv (hash0 iv) i).1
+  have h2 : ∃! s, ∃ r : ByteArray, r.size = p.lambda / 8 ∧
+      p.leafCommit r iv (hash0 iv) i = (s, (p.leafCommit key iv (hash0 iv) i).2) := by
+    refine ⟨s₀, ⟨p.normKey key, p.size_normKey key,
+      Prod.ext rfl (p.leafCommit_normKey_snd hp _ _ _ _)⟩, ?_⟩
+    rintro s ⟨r, hr, hrs⟩
+    by_contra hne
+    refine hamb ⟨i, hi, tc i, htci, j, hj, r, p.normKey key, hr, p.size_normKey key, ?_, ?_, ?_⟩
+    · rw [hrs, ec]
+    · rw [p.leafCommit_normKey_snd hp, ec]
+    · rw [hrs]
+      exact hne
+  refine ⟨s₀, ?_, ?_⟩
+  · rw [ParamSet.extractedSeed,
+      uniqueChoice_eq_some (existsUnique_preimage hinj hout) ⟨hout, rfl⟩, Option.bind_some, eb,
+      uniqueChoice_eq_some (existsUnique_preimage hinj htci) ⟨htci, rfl⟩, Option.bind_some, ec]
+    exact uniqueChoice_eq_some h2
+      ⟨p.normKey key, p.size_normKey key, Prod.ext rfl (p.leafCommit_normKey_snd hp _ _ _ _)⟩
+  · rw [ParamSet.getElem!_treeSeeds p hidden keys iv _ hi hj, ite_eq_right hji]
+    exact p.normKey_leafCommit_fst_normKey hp _ _ _ _
+
+/-- **Extractable binding, deterministic part, in every parameter set.** Under the conditions
+of `extractedSeed_normKey`, an accepted VOLE reconstruction to `h` is the extracted response at
+its challenge. -/
+theorem extractedResponse_eq_of_not_leafAmbiguous {p : ParamSet} (hp : p ∈ allParamSets)
+    {hash0 hash1 hash5 : ByteArray → ByteArray} {known : Set ByteArray} {t : Crt.Tables}
+    {iv chall3 decom c cMult : ByteArray} {r : VoleReconstruction}
+    (hr : p.voleReconstructWith hash0 hash1 hash5 t iv chall3 decom c cMult = some r)
+    (hq : ∀ qs, p.bavcQueries hash0 hash1 decom (p.decodeChallenge chall3) iv = some qs →
+      ∀ x ∈ qs, x ∈ known)
+    (hsize : ∀ x, (hash1 x).size = p.h1Bytes) (hinj : Set.InjOn hash1 known)
+    (hdecom : p.tau * p.comBytes ≤ decom.size)
+    (hamb : ¬ p.LeafAmbiguous known iv (hash0 iv)) :
+    p.extractedResponse hash5 t known hash1 r.h iv (hash0 iv) c cMult chall3 =
+      some (r.qRows, r.qBar) := by
+  -- Every seed off the hidden leaves is extracted, equal to the opening's up to normalization,
+  -- which the response does not see.
+  obtain ⟨seeds, hb, -, hresp⟩ := voleReconstructWith_eq_some hr
+  have hseed : ∀ i < p.tau, ∀ x < p.width i, x ≠ (p.decodeChallenge chall3)[i]! →
+      ∃ s, p.extractedSeed known hash1 r.h iv (hash0 iv) i x = some s ∧
+        p.normKey s = p.normKey seeds[p.leafOffset i + x]! :=
+    fun i hi x hx hne => extractedSeed_normKey hp hb hq hsize hinj hdecom hamb hi hx hne
+  rw [ParamSet.extractedResponse, ite_eq_left fun i hi x hx hne => by
+    obtain ⟨s, hs, -⟩ := hseed i hi x hx hne
+    simp [hs]]
+  rw [hresp seeds fun _ _ _ _ _ => rfl]
+  refine congrArg some (voleResponse_congr_normKey hp hash5 t iv chall3 c cMult
+    fun i hi x hx hne => ?_)
+  have hx' : x < p.width i := hx
+  obtain ⟨s, hs, hns⟩ := hseed i hi x hx' hne
+  -- The extracted array's entry is the extracted seed.
+  have h := getElem?_flatMap_range (fun i => (List.range (p.width i)).map fun j =>
+    (p.extractedSeed known hash1 r.h iv (hash0 iv) i j).getD ByteArray.empty) p.tau i hi x
+    (by simpa using hx')
+  simp only [List.length_map, List.length_range] at h
+  have he : (p.extractedSeeds known hash1 r.h iv (hash0 iv))[p.leafOffset i + x]! = s := by
+    rw [ParamSet.extractedSeeds, getElem!_def, List.getElem?_toArray, p.leafOffset_eq_sum, h]
+    simp [hx', hs]
+  rw [he, hns]
+
+/-- **Extractable binding, deterministic part.** Under the conditions of `extractedSeed_eq` (in
+every parameter set: in FAEST-EM through `extractedResponse_eq_of_not_leafAmbiguous`), an
+accepted VOLE reconstruction to `h` is the extracted response at its challenge. -/
+theorem extractedResponse_eq {p : ParamSet} (hp : p ∈ allParamSets)
     {hash0 hash1 hash5 : ByteArray → ByteArray} {known : Set ByteArray} {t : Crt.Tables}
     {iv chall3 decom c cMult : ByteArray} {r : VoleReconstruction}
     (hr : p.voleReconstructWith hash0 hash1 hash5 t iv chall3 decom c cMult = some r)
@@ -348,25 +626,10 @@ theorem extractedResponse_eq {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.e
       (p.leafCommit r iv (hash0 iv) i).2 = (p.leafCommit r' iv (hash0 iv) i).2 →
         (p.leafCommit r iv (hash0 iv) i).1 = (p.leafCommit r' iv (hash0 iv) i).1) :
     p.extractedResponse hash5 t known hash1 r.h iv (hash0 iv) c cMult chall3 =
-      some (r.qRows, r.qBar) := by
-  -- Every seed off the hidden leaves is extracted and equals the opening's.
-  obtain ⟨seeds, hb, -, hresp⟩ := voleReconstructWith_eq_some hr
-  have hseed : ∀ i < p.tau, ∀ x < p.width i, x ≠ (p.decodeChallenge chall3)[i]! →
-      p.extractedSeed known hash1 r.h iv (hash0 iv) i x = some seeds[p.leafOffset i + x]! :=
-    fun i hi x hx hne => extractedSeed_eq hp hem hb hq hsize hinj hdecom hamb hi hx hne
-  rw [ParamSet.extractedResponse, ite_eq_left fun i hi x hx hne => by
-    simp [hseed i hi x hx hne]]
-  refine congrArg some (hresp _ fun i hi x hx hne => ?_).symm
-  have hx' : x < p.width i := hx
-  -- The extracted array's entry is the extracted seed.
-  have h := getElem?_flatMap_range (fun i => (List.range (p.width i)).map fun j =>
-    (p.extractedSeed known hash1 r.h iv (hash0 iv) i j).getD ByteArray.empty) p.tau i hi x
-    (by simpa using hx')
-  simp only [List.length_map, List.length_range] at h
-  have he : (p.extractedSeeds known hash1 r.h iv (hash0 iv))[p.leafOffset i + x]! =
-      seeds[p.leafOffset i + x]! := by
-    rw [ParamSet.extractedSeeds, getElem!_def, List.getElem?_toArray, p.leafOffset_eq_sum, h]
-    simp [hx', hseed i hi x hx' hne, ← p.leafOffset_eq_sum]
-  exact he.symm
+      some (r.qRows, r.qBar) :=
+  -- No ambiguous commitment at all, so none among the known inputs.
+  extractedResponse_eq_of_not_leafAmbiguous hp hr hq hsize hinj hdecom
+    fun ⟨i, hi, _, _, _, _, r, r', hr, hr', hc, hc', hne⟩ =>
+      hne (hamb i hi r r' hr hr' (hc.trans hc'.symm))
 
 end FAEST

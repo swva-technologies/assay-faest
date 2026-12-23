@@ -289,7 +289,7 @@ example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
   extractedSeed_eq hp hem hr hq hsize hinj hdecom hamb hi hj hji
 
 -- An accepted reconstruction is the extracted response at its challenge.
-example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
+example {p : ParamSet} (hp : p ∈ allParamSets)
     {hash0 hash1 hash5 : ByteArray → ByteArray} {known : Set ByteArray} {t : Crt.Tables}
     {iv chall3 decom c cMult : ByteArray} {r : VoleReconstruction}
     (hr : p.voleReconstructWith hash0 hash1 hash5 t iv chall3 decom c cMult = some r)
@@ -302,7 +302,7 @@ example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
         (p.leafCommit r iv (hash0 iv) i).1 = (p.leafCommit r' iv (hash0 iv) i).1) :
     p.extractedResponse hash5 t known hash1 r.h iv (hash0 iv) c cMult chall3 =
       some (r.qRows, r.qBar) :=
-  extractedResponse_eq hp hem hr hq hsize hinj hdecom hamb
+  extractedResponse_eq hp hr hq hsize hinj hdecom hamb
 
 -- Extractable binding with random oracles: a break has probability at most
 -- (τ + 1) Q² / 2^(2λ) + Q τ / 2^λ.
@@ -315,6 +315,33 @@ example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false) {σ : Type
       (p.tau + 1) * ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ +
         ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹) :=
   prEvent_bindingBreak_le hp hem adv hash5 t hc ho
+
+-- In every parameter set, with no ambiguous leaf commitment among the known inputs (no
+-- condition on H0), an accepted reconstruction is the extracted response.
+example {p : ParamSet} (hp : p ∈ allParamSets)
+    {hash0 hash1 hash5 : ByteArray → ByteArray} {known : Set ByteArray} {t : Crt.Tables}
+    {iv chall3 decom c cMult : ByteArray} {r : VoleReconstruction}
+    (hr : p.voleReconstructWith hash0 hash1 hash5 t iv chall3 decom c cMult = some r)
+    (hq : ∀ qs, p.bavcQueries hash0 hash1 decom (p.decodeChallenge chall3) iv = some qs →
+      ∀ x ∈ qs, x ∈ known)
+    (hsize : ∀ x, (hash1 x).size = p.h1Bytes) (hinj : Set.InjOn hash1 known)
+    (hdecom : p.tau * p.comBytes ≤ decom.size)
+    (hamb : ¬ p.LeafAmbiguous known iv (hash0 iv)) :
+    p.extractedResponse hash5 t known hash1 r.h iv (hash0 iv) c cMult chall3 =
+      some (r.qRows, r.qBar) :=
+  extractedResponse_eq_of_not_leafAmbiguous hp hr hq hsize hinj hdecom hamb
+
+-- Extractable binding of the FAEST-EM VOLE commitment: (τ + 1) Q² / 2^(2λ) plus the named
+-- almost-injectivity adversary's success (spec Definition 10.13).
+open OracleSpec OracleComp ENNReal in
+example {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = true) {σ : Type}
+    (adv : BindingAdversary p σ) (hash5 : ByteArray → ByteArray) (t : Crt.Tables) {qc qo : ℕ}
+    (hc : IsQueryBoundP adv.commit (fun t => t.isRight = true) qc)
+    (ho : ∀ st, IsQueryBoundP (adv.opening st) (fun t => t.isRight = true) qo) :
+    Pr{let z ← adv.experiment}[p.BindingBreak hash5 t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2] ≤
+      (p.tau + 1) * ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ +
+        Pr{let z ← adv.injectivityAdversary}[p.InjectivityWin z] :=
+  prEvent_bindingBreak_le_em hp hem adv hash5 t hc ho
 
 -- The one-way function's constraints hold on wires of bits exactly when every constraint
 -- polynomial vanishes at the bits.
