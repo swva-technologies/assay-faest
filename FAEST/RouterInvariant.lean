@@ -33,7 +33,7 @@ open OracleSpec OracleComp RoundByRound Assay Assay.MultiRound Assay.RandomOracl
 attribute [local instance] KnowledgeExtractionFamily.chainSpec.sampleable
 
 variable (p : ParamSet) [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
-  (t : Crt.Tables)
+  (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
 
 /-- The query a chained query pads: `H9`, `H10` or `H11` at the padding. -/
 noncomputable def ParamSet.byteDecode (q : (p.byteGames hp t).ChainQuery) :
@@ -47,7 +47,7 @@ noncomputable def ParamSet.byteDecode (q : (p.byteGames hp t).ChainQuery) :
 theorem byteDecode_of_byteRoute (pk : ByteArray) (s : p.ByteMirror × p.Snapshots)
     (q : (ByteArray ⊕ ByteArray) ⊕ (HashTag × ByteArray)) (q' : (p.byteGames hp t).ChainQuery)
     (e : (p.byteGames hp t).chainSpec.Range q' ≃ p.byteSpec.Range q)
-    (h : p.byteRoute hp t pk s q = some ⟨q', e⟩) : p.byteDecode hp t q' = q := by
+    (h : p.byteRoute hp hash5 t pk s q = some ⟨q', e⟩) : p.byteDecode hp t q' = q := by
   rcases q with q | ⟨tag, x⟩
   · simp [ParamSet.byteRoute] at h
   · cases tag <;> simp only [ParamSet.byteRoute, Option.some.injEq, reduceCtorEq] at h
@@ -77,7 +77,7 @@ def ParamSet.RouterInv (pk : ByteArray)
       (⟨q, y⟩ : (q : (ByteArray ⊕ ByteArray) ⊕ (HashTag × ByteArray)) × p.byteSpec.Range q) ∈
         s.1.1.2 ↔ s.1.1.1 q = some y) ∧
     (∀ x (y : p.Challenge), s.1.1.1 (.inr (.chall1, x)) = some y →
-      ∃ m, s.1.2 x = some m ∧ s.2 (p.point1 hp t pk m x) = some y) ∧
+      ∃ m, s.1.2 x = some m ∧ s.2 (p.point1 hp hash5 t pk m x) = some y) ∧
     (∀ x (y : p.ChallengeRest), s.1.1.1 (.inr (.chall2, x)) = some y →
       ∀ h, s.2 (p.point2 hp t x h) = some y) ∧
     (∀ x (y : p.RawChallenge), s.1.1.1 (.inr (.chall3, x)) = some y →
@@ -92,12 +92,12 @@ def ParamSet.RouterInv (pk : ByteArray)
 noncomputable abbrev ParamSet.byteRoutedImpl (pk : ByteArray) :
     QueryImpl (unifSpec + p.byteSpec)
       (StateT ((p.ByteMirror × p.Snapshots) × (p.byteGames hp t).chainSpec.QueryCache) ProbComp) :=
-  routedImpl (p.byteRoute hp t pk) fun s q _ => p.byteRecord s q
+  routedImpl (p.byteRoute hp hash5 t pk) fun s q _ => p.byteRecord s q
 
 /-- **The router keeps its invariant.** -/
 theorem preservesInv_routerInv (pk : ByteArray) :
-    QueryImpl.PreservesInv (p.byteRoutedImpl hp t pk) (p.RouterInv hp t pk) := by
-  have hdec := byteDecode_of_byteRoute p hp t pk
+    QueryImpl.PreservesInv (p.byteRoutedImpl hp hash5 t pk) (p.RouterInv hp hash5 t pk) := by
+  have hdec := byteDecode_of_byteRoute p hp hash5 t pk
   rintro (n | q) s hs z hz
   · rw [mem_support_routedImpl_run_inl _ _ n s hz]
     exact hs
@@ -237,10 +237,11 @@ theorem snapshots_of_mem_support_byteRoutedImpl (pk : ByteArray)
     (hs : RouteInv (p.byteDecode hp t) s)
     {z : p.byteSpec.Range q ×
       ((p.ByteMirror × p.Snapshots) × (p.byteGames hp t).chainSpec.QueryCache)}
-    (hz : z ∈ support ((p.byteRoutedImpl hp t pk (.inr q)).run s)) :
+    (hz : z ∈ support ((p.byteRoutedImpl hp hash5 t pk (.inr q)).run s)) :
     z.2.1.2 = s.1.2 ∨
       ∃ x, q = .inr (.chall1, x) ∧ z.2.1.2 = Function.update s.1.2 x (some s.1.1) := by
-  rcases mem_support_routedImpl_run_inr _ _ _ (byteDecode_of_byteRoute p hp t pk) q _ hs hz with
+  rcases mem_support_routedImpl_run_inr _ _ _ (byteDecode_of_byteRoute p hp hash5 t pk) q _ hs hz
+      with
     ⟨-, hs'⟩ | ⟨-, q', e, -, -, hs'⟩ | ⟨-, -, hs'⟩ <;> rw [hs']
   · exact Or.inl rfl
   · rcases q with q | ⟨tag, x⟩
@@ -265,7 +266,7 @@ def ParamSet.ExtrasCached (m : p.ByteMirror) (x : ByteArray) : Prop :=
 was taken after the extra queries of its `H9` input. -/
 def ParamSet.RouterInvExtra (pk : ByteArray)
     (s : (p.ByteMirror × p.Snapshots) × (p.byteGames hp t).chainSpec.QueryCache) : Prop :=
-  p.RouterInv hp t pk s ∧ ∀ x m, s.1.2 x = some m → p.ExtrasCached m x
+  p.RouterInv hp hash5 t pk s ∧ ∀ x m, s.1.2 x = some m → p.ExtrasCached m x
 
 /-- One query of a run of the router. -/
 theorem exists_of_mem_support_byteRoutedImpl_bind (pk : ByteArray) {α : Type}
@@ -273,9 +274,9 @@ theorem exists_of_mem_support_byteRoutedImpl_bind (pk : ByteArray) {α : Type}
     (k : p.byteSpec.Range q → OracleComp (unifSpec + p.byteSpec) α)
     (s : (p.ByteMirror × p.Snapshots) × (p.byteGames hp t).chainSpec.QueryCache)
     {z : α × ((p.ByteMirror × p.Snapshots) × (p.byteGames hp t).chainSpec.QueryCache)}
-    (hz : z ∈ support ((simulateQ (p.byteRoutedImpl hp t pk) (p.byteQuery q >>= k)).run s)) :
-    ∃ y s₁, (y, s₁) ∈ support ((p.byteRoutedImpl hp t pk (.inr q)).run s) ∧
-      z ∈ support ((simulateQ (p.byteRoutedImpl hp t pk) (k y)).run s₁) := by
+    (hz : z ∈ support ((simulateQ (p.byteRoutedImpl hp hash5 t pk) (p.byteQuery q >>= k)).run s)) :
+    ∃ y s₁, (y, s₁) ∈ support ((p.byteRoutedImpl hp hash5 t pk (.inr q)).run s) ∧
+      z ∈ support ((simulateQ (p.byteRoutedImpl hp hash5 t pk) (k y)).run s₁) := by
   rw [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hz
   obtain ⟨⟨y, s₁⟩, h₁, hz⟩ := hz
   exact ⟨y, s₁, by simpa [ParamSet.byteQuery] using h₁, hz⟩
@@ -285,23 +286,24 @@ an `H9` query. -/
 theorem routerInvExtra_of_step (pk : ByteArray)
     (q : (ByteArray ⊕ ByteArray) ⊕ (HashTag × ByteArray)) (hq : ∀ x, q ≠ .inr (.chall1, x))
     (s : (p.ByteMirror × p.Snapshots) × (p.byteGames hp t).chainSpec.QueryCache)
-    (hs : p.RouterInvExtra hp t pk s)
+    (hs : p.RouterInvExtra hp hash5 t pk s)
     {z : p.byteSpec.Range q ×
       ((p.ByteMirror × p.Snapshots) × (p.byteGames hp t).chainSpec.QueryCache)}
-    (hz : z ∈ support ((p.byteRoutedImpl hp t pk (.inr q)).run s)) :
-    p.RouterInvExtra hp t pk z.2 ∧ z.2.1.2 = s.1.2 := by
+    (hz : z ∈ support ((p.byteRoutedImpl hp hash5 t pk (.inr q)).run s)) :
+    p.RouterInvExtra hp hash5 t pk z.2 ∧ z.2.1.2 = s.1.2 := by
   have hτ : z.2.1.2 = s.1.2 := by
-    rcases snapshots_of_mem_support_byteRoutedImpl p hp t pk q s hs.1.1 hz with h | ⟨x, rfl, -⟩
+    rcases snapshots_of_mem_support_byteRoutedImpl p hp hash5 t pk q s hs.1.1 hz with h | ⟨x, rfl,
+        -⟩
     · exact h
     · exact absurd rfl (hq x)
-  refine ⟨⟨preservesInv_routerInv p hp t pk (.inr q) s hs.1 z hz, fun x m hm => ?_⟩, hτ⟩
+  refine ⟨⟨preservesInv_routerInv p hp hash5 t pk (.inr q) s hs.1 z hz, fun x m hm => ?_⟩, hτ⟩
   rw [hτ] at hm
   exact hs.2 x m hm
 
 /-- **The router with the extra queries keeps its invariant.** -/
 theorem preservesInv_routerInvExtra (pk : ByteArray) :
-    QueryImpl.PreservesInv (p.byteRoutedImpl hp t pk ∘ₛ withExtra p.byteExtra)
-      (p.RouterInvExtra hp t pk) := by
+    QueryImpl.PreservesInv (p.byteRoutedImpl hp hash5 t pk ∘ₛ withExtra p.byteExtra)
+      (p.RouterInvExtra hp hash5 t pk) := by
   rintro (n | q) s hs z hz
   · simp only [QueryImpl.apply_compose, withExtra_apply, ParamSet.byteExtra, pure_bind] at hz
     rw [mem_support_routedImpl_run_inl _ _ n s (by simpa using hz)]
@@ -309,26 +311,27 @@ theorem preservesInv_routerInvExtra (pk : ByteArray) :
   simp only [QueryImpl.apply_compose, withExtra_apply] at hz
   rcases q with q | ⟨tag, x⟩
   · simp only [ParamSet.byteExtra, pure_bind] at hz
-    exact (routerInvExtra_of_step p hp t pk (.inl q) (by simp) s hs (by simpa using hz)).1
+    exact (routerInvExtra_of_step p hp hash5 t pk (.inl q) (by simp) s hs (by simpa using hz)).1
   cases tag
   case chall1 =>
     -- The extra queries keep the snapshots and cache `iv`, `H0(iv)`, `H1(h)`; then a first
     -- `H9` query takes the mirror, which has them, as its snapshot.
     simp only [ParamSet.byteExtra, bind_assoc, pure_bind] at hz
-    obtain ⟨y₁, s₁, h₁, hz⟩ := exists_of_mem_support_byteRoutedImpl_bind p hp t pk _ _ s hz
-    obtain ⟨hs₁, -⟩ := routerInvExtra_of_step p hp t pk _ (by simp) s hs h₁
-    obtain ⟨y₂, s₂, h₂, hz⟩ := exists_of_mem_support_byteRoutedImpl_bind p hp t pk _ _ s₁ hz
-    obtain ⟨hs₂, -⟩ := routerInvExtra_of_step p hp t pk _ (by simp) s₁ hs₁ h₂
-    obtain ⟨y₃, s₃, h₃, hz⟩ := exists_of_mem_support_byteRoutedImpl_bind p hp t pk _ _ s₂ hz
-    obtain ⟨hs₃, -⟩ := routerInvExtra_of_step p hp t pk _ (by simp) s₂ hs₂ h₃
-    have hz' : z ∈ support ((p.byteRoutedImpl hp t pk (.inr (.inr (.chall1, x)))).run s₃) := by
+    obtain ⟨y₁, s₁, h₁, hz⟩ := exists_of_mem_support_byteRoutedImpl_bind p hp hash5 t pk _ _ s hz
+    obtain ⟨hs₁, -⟩ := routerInvExtra_of_step p hp hash5 t pk _ (by simp) s hs h₁
+    obtain ⟨y₂, s₂, h₂, hz⟩ := exists_of_mem_support_byteRoutedImpl_bind p hp hash5 t pk _ _ s₁ hz
+    obtain ⟨hs₂, -⟩ := routerInvExtra_of_step p hp hash5 t pk _ (by simp) s₁ hs₁ h₂
+    obtain ⟨y₃, s₃, h₃, hz⟩ := exists_of_mem_support_byteRoutedImpl_bind p hp hash5 t pk _ _ s₂ hz
+    obtain ⟨hs₃, -⟩ := routerInvExtra_of_step p hp hash5 t pk _ (by simp) s₂ hs₂ h₃
+    have hz' : z ∈ support ((p.byteRoutedImpl hp hash5 t pk (.inr (.inr (.chall1, x)))).run s₃) :=
+        by
       simpa using hz
     have hm₁ := mem_support_routedImpl_run_inr_mirror _ _ _ s h₁
     have hm₂ := mem_support_routedImpl_run_inr_mirror _ _ _ s₁ h₂
     have hm₃ := mem_support_routedImpl_run_inr_mirror _ _ _ s₂ h₃
     simp only at hm₁ hm₂ hm₃
-    refine ⟨preservesInv_routerInv p hp t pk _ s₃ hs₃.1 z hz', fun x' m hm => ?_⟩
-    rcases snapshots_of_mem_support_byteRoutedImpl p hp t pk _ s₃ hs₃.1.1 hz' with
+    refine ⟨preservesInv_routerInv p hp hash5 t pk _ s₃ hs₃.1 z hz', fun x' m hm => ?_⟩
+    rcases snapshots_of_mem_support_byteRoutedImpl p hp hash5 t pk _ s₃ hs₃.1.1 hz' with
       hτ | ⟨x'', hq, hτ⟩
     · rw [hτ] at hm
       exact hs₃.2 x' m hm
@@ -349,17 +352,19 @@ theorem preservesInv_routerInvExtra (pk : ByteArray) :
         exact hs₃.2 x' m hm
   case iv =>
     simp only [ParamSet.byteExtra, pure_bind] at hz
-    exact (routerInvExtra_of_step p hp t pk (.inr (.iv, x)) (by simp) s hs (by simpa using hz)).1
+    exact (routerInvExtra_of_step p hp hash5 t pk (.inr (.iv, x)) (by simp) s hs (by simpa using
+        hz)).1
   case mu =>
     simp only [ParamSet.byteExtra, pure_bind] at hz
-    exact (routerInvExtra_of_step p hp t pk (.inr (.mu, x)) (by simp) s hs (by simpa using hz)).1
+    exact (routerInvExtra_of_step p hp hash5 t pk (.inr (.mu, x)) (by simp) s hs (by simpa using
+        hz)).1
   case chall2 =>
     simp only [ParamSet.byteExtra, pure_bind] at hz
-    exact (routerInvExtra_of_step p hp t pk (.inr (.chall2, x)) (by simp) s hs
+    exact (routerInvExtra_of_step p hp hash5 t pk (.inr (.chall2, x)) (by simp) s hs
       (by simpa using hz)).1
   case chall3 =>
     simp only [ParamSet.byteExtra, pure_bind] at hz
-    exact (routerInvExtra_of_step p hp t pk (.inr (.chall3, x)) (by simp) s hs
+    exact (routerInvExtra_of_step p hp hash5 t pk (.inr (.chall3, x)) (by simp) s hs
       (by simpa using hz)).1
 
 end FAEST

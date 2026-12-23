@@ -43,7 +43,7 @@ namespace FAEST
 open OracleSpec OracleComp RoundByRound Assay Assay.MultiRound Assay.RandomOracle
 open scoped ENNReal
 
-variable (p : ParamSet) (t : Crt.Tables)
+variable (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
 
 /-- The verifier's queries, among the signer's oracles, are Assay's left lift. -/
 theorem ParamSet.byteToCma_eq_liftLeft : p.byteToCma = liftLeft p.randSpec := by
@@ -53,8 +53,8 @@ theorem ParamSet.byteToCma_eq_liftLeft : p.byteToCma = liftLeft p.randSpec := by
 /-- The forgery judge on `verifyCma` is the forgery judge on `verifyQ`, lifted. -/
 theorem ParamSet.forgeryJudge_verifyCma (pk : ByteArray) (a : ByteArray × ByteArray)
     (log : QueryLog (ByteArray →ₒ ByteArray)) :
-    forgeryJudge (p.verifyCma t) pk a log = simulateQ (liftLeft p.randSpec)
-      (forgeryJudge (fun pk msg sig => p.verifyQ t pk msg sig) pk a log) := by
+    forgeryJudge (p.verifyCma hash5 t) pk a log = simulateQ (liftLeft p.randSpec)
+      (forgeryJudge (fun pk msg sig => p.verifyQ hash5 t pk msg sig) pk a log) := by
   simp [forgeryJudge, ParamSet.verifyCma, p.byteToCma_eq_liftLeft]
 
 /-- **The signing simulator assumption**, for the forger `main`: the chosen-message experiment
@@ -63,9 +63,9 @@ with the programming signer is won at most `ε` more often than the game with th
 def ParamSet.SimulatesSigner (gen : ProbComp (ByteArray × ByteArray))
     (main : ByteArray → OracleComp ((unifSpec + p.cmaSpec) + (ByteArray →ₒ ByteArray))
       (ByteArray × ByteArray)) (ε : ℝ≥0∞) : Prop :=
-  𝒟[cmaExperiment gen (p.verifyCma t) (p.signerOn t p.progSignImpl) main] {true} ≤
-    Pr{let b ← signerGame gen (fun pk _ => progSigner (p.simSign t pk)) main
-        (forgeryJudge (p.verifyCma t))}[b = true] + ε
+  𝒟[cmaExperiment gen (p.verifyCma hash5 t) (p.signerOn hash5 t p.progSignImpl) main] {true} ≤
+    Pr{let b ← signerGame gen (fun pk _ => progSigner (p.simSign hash5 t pk)) main
+        (forgeryJudge (p.verifyCma hash5 t))}[b = true] + ε
 
 /-- **EUF-CMA of FAEST's byte-level signatures, under the signing simulator assumption.** For a
 forger making at most `N` signing queries, `qH` hash queries and `qH3` queries to `H3`, whose
@@ -79,17 +79,17 @@ game with the programming signer the simulator `simSign` matches up to `ε`
 * `(N qH + C(N, 2)(2 + 2^24)) · programCost`: programming the challenges,
 * `qH3 · 2N / 256^(λ/8) + C(N, 2) / 256^(λ/8)`: fresh randomness in place of `H3`. -/
 theorem ParamSet.unforgeableAdvantage_le_byteNma (gen : ProbComp (ByteArray × ByteArray))
-    (adv : SignatureAlg.UnforgeableAdversary (p.byteSigAlg t gen)) {N qH qH3 : ℕ} {ε : ℝ≥0∞}
+    (adv : SignatureAlg.UnforgeableAdversary (p.byteSigAlg hash5 t gen)) {N qH qH3 : ℕ} {ε : ℝ≥0∞}
     (hN : ∀ pk, IsQueryBoundP (adv.main pk)
       (fun q => isSignQuery p.byteSpec p.RandValue ByteArray ByteArray q = true) N)
     (hH3 : ∀ pk, IsQueryBoundP (adv.main pk)
       (fun q => isSaltedCmaQuery p.byteSpec p.RandValue ByteArray ByteArray q = true) qH3)
     (hH : ∀ pk, IsQueryBoundP (adv.main pk)
       (fun q => cmaHashQuery p.cmaSpec ByteArray ByteArray q = true) qH)
-    (hsim : p.SimulatesSigner t gen adv.main ε) :
+    (hsim : p.SimulatesSigner hash5 t gen adv.main ε) :
     SignatureAlg.unforgeableAdvantage (ProbCompRuntime.rom p.cmaSpec) adv ≤
-      Pr{let b ← byteNmaExperiment p t gen
-          (fun pk => (·.1) <$> overlayForger (p.simSign t pk) (adv.main pk))}[b = true] +
+      Pr{let b ← byteNmaExperiment p hash5 t gen
+          (fun pk => (·.1) <$> overlayForger (p.simSign hash5 t pk) (adv.main pk))}[b = true] +
         ((qH + N * 3 + 3 : ℕ) : ℝ≥0∞) ^ 2 * p.collisionCost + ε +
         (N * qH + N.choose 2 * (2 + grindFuel : ℕ)) * p.programCost +
         (qH3 * (2 * N / 256 ^ (p.lambda / 8)) + N.choose 2 / 256 ^ (p.lambda / 8)) := by
@@ -100,14 +100,14 @@ theorem ParamSet.unforgeableAdvantage_le_byteNma (gen : ProbComp (ByteArray × B
       rcases q with q | q
       · simp [cmaSignQuery] at h
       · rfl
-  have hjudge : forgeryJudge (p.verifyCma t) = fun pk a log => simulateQ (liftLeft p.randSpec)
-      (forgeryJudge (fun pk msg sig => p.verifyQ t pk msg sig) pk a log) := by
+  have hjudge : forgeryJudge (p.verifyCma hash5 t) = fun pk a log => simulateQ (liftLeft p.randSpec)
+      (forgeryJudge (fun pk msg sig => p.verifyQ hash5 t pk msg sig) pk a log) := by
     funext pk a log
-    exact p.forgeryJudge_verifyCma t pk a log
-  have hred := signerGame_simSign_le p t gen adv.main hH hS
+    exact p.forgeryJudge_verifyCma hash5 t pk a log
+  have hred := signerGame_simSign_le p hash5 t gen adv.main hH hS
   rw [← hjudge] at hred
-  have hprog := (p.cmaExperiment_freshSaltSigner_le_progSigner t gen adv.main hS hH).1
-  have hsalt := p.unforgeableAdvantage_le_freshSaltSigner t gen adv hN hH3
+  have hprog := (p.cmaExperiment_freshSaltSigner_le_progSigner hash5 t gen adv.main hS hH).1
+  have hsalt := p.unforgeableAdvantage_le_freshSaltSigner hash5 t gen adv hN hH3
   have h1 := hsalt.trans (add_le_add (add_le_add hprog le_rfl) le_rfl)
   have h2 := h1.trans (add_le_add (add_le_add (add_le_add hsim le_rfl) le_rfl) le_rfl)
   have h3 := h2.trans
@@ -119,14 +119,32 @@ theorem ParamSet.unforgeableAdvantage_le_byteNma (gen : ProbComp (ByteArray × B
 theorem byteNmaExperiment_eq_of_map_fst {W W' : Type} {gen : ProbComp (ByteArray × W)}
     {gen' : ProbComp (ByteArray × W')} (hpk : Prod.fst <$> gen' = Prod.fst <$> gen)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray)) :
-    byteNmaExperiment p t gen' forger = byteNmaExperiment p t gen forger := by
-  have h : ∀ {V : Type} (g : ProbComp (ByteArray × V)), byteNmaExperiment p t g forger =
+    byteNmaExperiment p hash5 t gen' forger = byteNmaExperiment p hash5 t gen forger := by
+  have h : ∀ {V : Type} (g : ProbComp (ByteArray × V)), byteNmaExperiment p hash5 t g forger =
       (Prod.fst <$> g) >>= fun pk => (simulateQ p.byteSpec.romImpl (do
         let out ← forger pk
-        p.verifyQ t pk out.1 out.2)).run' ∅ := fun g => by
+        p.verifyQ hash5 t pk out.1 out.2)).run' ∅ := fun g => by
     rw [bind_map_left]
     rfl
   rw [h, h, hpk]
+
+/-- For a simulator asking at most `n` queries of the verifier's oracles per signature, the
+overlay forger asks at most `qH + N n` of them. -/
+theorem isQueryBoundP_overlayForger_sim_isRight (sim : ByteArray → OracleComp p.simSpec ByteArray)
+    {n : ℕ}
+    (hsim : ∀ msg, IsQueryBoundP (sim msg) (fun t => simGraphQuery (fun _ => true) t = true) n)
+    (main : OracleComp ((unifSpec + p.cmaSpec) + (ByteArray →ₒ ByteArray)) (ByteArray × ByteArray))
+    {N qH : ℕ}
+    (hH : IsQueryBoundP main (fun q => cmaHashQuery p.cmaSpec ByteArray ByteArray q = true) qH)
+    (hS : IsQueryBoundP main (fun q => cmaSignQuery p.cmaSpec ByteArray ByteArray q = true) N) :
+    IsQueryBoundP ((·.1) <$> overlayForger sim main) (fun t => t.isRight = true) (qH + N * n) := by
+  have h := isQueryBoundP_overlayForger (fun _ => true) sim main hH hS hsim
+  rw [map_eq_bind_pure_comp]
+  refine (isQueryBoundP_bind (h.of_imp fun q hq => ?_) fun _ _ => isQueryBoundP_pure _ _ 0).mono
+    (by simp)
+  rcases q with q | q
+  · simp at hq
+  · rfl
 
 /-- The overlay forger asks at most `qH + N (2τ + 8)` queries of the verifier's oracles. -/
 theorem isQueryBoundP_overlayForger_isRight
@@ -134,16 +152,9 @@ theorem isQueryBoundP_overlayForger_isRight
     (pk : ByteArray) {N qH : ℕ}
     (hH : IsQueryBoundP main (fun q => cmaHashQuery p.cmaSpec ByteArray ByteArray q = true) qH)
     (hS : IsQueryBoundP main (fun q => cmaSignQuery p.cmaSpec ByteArray ByteArray q = true) N) :
-    IsQueryBoundP ((·.1) <$> overlayForger (p.simSign t pk) main) (fun t => t.isRight = true)
-      (qH + N * (2 * p.tau + 8)) := by
-  have h := isQueryBoundP_overlayForger (fun _ => true) (p.simSign t pk) main hH hS
-    (fun msg => isQueryBoundP_all_simSign p t pk msg)
-  rw [map_eq_bind_pure_comp]
-  refine (isQueryBoundP_bind (h.of_imp fun q hq => ?_) fun _ _ => isQueryBoundP_pure _ _ 0).mono
-    (by simp)
-  rcases q with q | q
-  · simp at hq
-  · rfl
+    IsQueryBoundP ((·.1) <$> overlayForger (p.simSign hash5 t pk) main) (fun t => t.isRight = true)
+      (qH + N * (2 * p.tau + 8)) :=
+  isQueryBoundP_overlayForger_sim_isRight p _ (isQueryBoundP_all_simSign p hash5 t pk) main hH hS
 
 variable [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
 
@@ -156,19 +167,19 @@ theorem ParamSet.unforgeableAdvantage_le_owf (hem : p.em = false) (htab : p.tabl
     (hcrt : t.crtLiftHolds = true) (gen : ProbComp (ByteArray × ByteArray))
     (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.owfRelation)
     (hpk : Prod.fst <$> hr.gen = Prod.fst <$> gen)
-    (adv : SignatureAlg.UnforgeableAdversary (p.byteSigAlg t gen)) {N qH qH3 : ℕ} {ε : ℝ≥0∞}
+    (adv : SignatureAlg.UnforgeableAdversary (p.byteSigAlg hash5 t gen)) {N qH qH3 : ℕ} {ε : ℝ≥0∞}
     (hN : ∀ pk, IsQueryBoundP (adv.main pk)
       (fun q => isSignQuery p.byteSpec p.RandValue ByteArray ByteArray q = true) N)
     (hH3 : ∀ pk, IsQueryBoundP (adv.main pk)
       (fun q => isSaltedCmaQuery p.byteSpec p.RandValue ByteArray ByteArray q = true) qH3)
     (hH : ∀ pk, IsQueryBoundP (adv.main pk)
       (fun q => cmaHashQuery p.cmaSpec ByteArray ByteArray q = true) qH)
-    (hsim : p.SimulatesSigner t gen adv.main ε) :
+    (hsim : p.SimulatesSigner hash5 t gen adv.main ε) :
     SignatureAlg.unforgeableAdvantage (ProbCompRuntime.rom p.cmaSpec) adv ≤
       Pr{let b ← hardRelationExperiment hr
           (nmaKeyRecovery (p.byteGames hp t) p.owfRelation (fun pk (_ : ByteArray) => pk)
-            fun pk => (p.byteGames hp t).chainAdversary (p.chainForger hp t
-              (fun pk => (·.1) <$> overlayForger (p.simSign t pk) (adv.main pk)) pk))}[
+            fun pk => (p.byteGames hp t).chainAdversary (p.chainForger hp hash5 t
+              (fun pk => (·.1) <$> overlayForger (p.simSign hash5 t pk) (adv.main pk)) pk))}[
               b = true] +
         ((4 * (qH + N * (2 * p.tau + 8) + (p.tau + 7)) + 3 : ℕ) : ℝ≥0∞) *
           (⨆ round, responseError p.RawChallenge p.Challenge p.ChallengeRest
@@ -191,11 +202,11 @@ theorem ParamSet.unforgeableAdvantage_le_owf (hem : p.em = false) (htab : p.tabl
       rcases q with q | q
       · simp [cmaSignQuery] at h
       · rfl
-  have hcma := p.unforgeableAdvantage_le_byteNma t gen adv hN hH3 hH hsim
-  have hnma := prEvent_byteNmaExperiment_le_owf hp t hem htab hcrt hr
-    (fun pk => (·.1) <$> overlayForger (p.simSign t pk) (adv.main pk))
-    (fun pk => isQueryBoundP_overlayForger_isRight p t (adv.main pk) pk (hH pk) (hS pk))
-  rw [byteNmaExperiment_eq_of_map_fst p t hpk] at hnma
+  have hcma := p.unforgeableAdvantage_le_byteNma hash5 t gen adv hN hH3 hH hsim
+  have hnma := prEvent_byteNmaExperiment_le_owf hp hash5 t hem htab hcrt hr
+    (fun pk => (·.1) <$> overlayForger (p.simSign hash5 t pk) (adv.main pk))
+    (fun pk => isQueryBoundP_overlayForger_isRight p hash5 t (adv.main pk) pk (hH pk) (hS pk))
+  rw [byteNmaExperiment_eq_of_map_fst p hash5 t hpk] at hnma
   refine hcma.trans ?_
   gcongr
 

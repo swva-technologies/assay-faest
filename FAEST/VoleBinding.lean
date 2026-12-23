@@ -177,12 +177,13 @@ end BindingAdversary
 /-- **A break of binding**: the opening `(chall_3, decom, c, c_mult)` of the commitment
 `(h, iv)` is accepted (well formed, reconstructing `h`, with a full-size `decom`), and its
 response is not the extracted response, read from the `H1` inputs of the commitment's time. -/
-def ParamSet.BindingBreak (p : ParamSet) (t : Crt.Tables) (h iv : ByteArray)
+def ParamSet.BindingBreak (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables) (h iv :
+    ByteArray)
     (o : ByteArray × ByteArray × ByteArray × ByteArray)
     (s₁ s₂ : BindingAdversary.State p) : Prop :=
-  ∃ r, p.voleReconstructWith (p.cacheHash0 s₂.1) (p.cacheHash1 s₂.1) t iv o.1 o.2.1 o.2.2.1
+  ∃ r, p.voleReconstructWith (p.cacheHash0 s₂.1) (p.cacheHash1 s₂.1) hash5 t iv o.1 o.2.1 o.2.2.1
       o.2.2.2 = some r ∧ r.h = h ∧ p.tau * p.comBytes ≤ o.2.1.size ∧
-    p.extractedResponse t (p.knownInputs s₁.2) (p.cacheHash1 s₁.1) h iv (p.cacheHash0 s₁.1 iv)
+    p.extractedResponse hash5 t (p.knownInputs s₁.2) (p.cacheHash1 s₁.1) h iv (p.cacheHash0 s₁.1 iv)
       o.2.2.1 o.2.2.2 o.1 ≠ some (r.qRows, r.qBar)
 
 /-! ## The extractor reads only the known inputs -/
@@ -198,11 +199,12 @@ theorem ParamSet.extractedSeed_congr (p : ParamSet) {known : Set ByteArray}
   simp only [ParamSet.extractedSeed, e]
 
 /-- The extracted response depends on `H1` only at the known inputs. -/
-theorem ParamSet.extractedResponse_congr (p : ParamSet) (t : Crt.Tables) {known : Set ByteArray}
+theorem ParamSet.extractedResponse_congr (p : ParamSet) (hash5 : ByteArray → ByteArray) (t :
+    Crt.Tables) {known : Set ByteArray}
     {hash1 hash1' : ByteArray → ByteArray} (hk : ∀ x ∈ known, hash1 x = hash1' x)
     (h iv uhash c cMult chall3 : ByteArray) :
-    p.extractedResponse t known hash1 h iv uhash c cMult chall3 =
-      p.extractedResponse t known hash1' h iv uhash c cMult chall3 := by
+    p.extractedResponse hash5 t known hash1 h iv uhash c cMult chall3 =
+      p.extractedResponse hash5 t known hash1' h iv uhash c cMult chall3 := by
   have e : p.extractedSeed known hash1 h iv uhash = p.extractedSeed known hash1' h iv uhash :=
     funext fun i => funext fun j => p.extractedSeed_congr hk h iv uhash i j
   simp only [ParamSet.extractedResponse, ParamSet.extractedSeeds, e]
@@ -322,7 +324,8 @@ its cache, and it caches every `H1` input of the reconstruction. If the `H1` que
 not win the graph game and no cached `H0` answer makes a leaf commitment ambiguous, every
 accepted opening is the extracted response of `s₁`. -/
 theorem not_bindingBreak_of_states {p : ParamSet} (hp : p ∈ allParamSets) (hem : p.em = false)
-    (t : Crt.Tables) {h iv : ByteArray} (o : ByteArray × ByteArray × ByteArray × ByteArray)
+    (hash5 : ByteArray → ByteArray) (t : Crt.Tables) {h iv : ByteArray} (o : ByteArray × ByteArray
+        × ByteArray × ByteArray)
     {s₁ s₂ : BindingAdversary.State p}
     (htr₁ : ∀ t (y : p.bavcSpec.Range t),
       (⟨t, y⟩ : (t : ByteArray ⊕ ByteArray) × p.bavcSpec.Range t) ∈ s₁.2 ↔ s₁.1 t = some y)
@@ -336,7 +339,7 @@ theorem not_bindingBreak_of_states {p : ParamSet} (hp : p ∈ allParamSets) (hem
       (p.decodeChallenge o.1) iv = some qs → ∀ x ∈ qs, (s₂.1 (.inr x)).isSome)
     (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut s₂.2)
     (hbad : ¬ s₂.1.HasBadAnswer p.uhashBad) :
-    ¬ p.BindingBreak t h iv o s₁ s₂ := by
+    ¬ p.BindingBreak hash5 t h iv o s₁ s₂ := by
   classical
   obtain ⟨chall3, decom, c, cMult⟩ := o
   simp only at hcov
@@ -407,7 +410,7 @@ theorem not_bindingBreak_of_states {p : ParamSet} (hp : p ∈ allParamSets) (hem
   have hext := extractedResponse_eq hp hem hr hq (p.size_cacheHash1 _) hinj hdecom hamb
   apply hne
   rw [p.cacheHash0_of_eq hu₁, ← h0, ← hext]
-  refine p.extractedResponse_congr t (fun x hx => ?_) _ _ _ _ _ _
+  refine p.extractedResponse_congr hash5 t (fun x hx => ?_) _ _ _ _ _ _
   obtain ⟨y, hy₁, hy₂, -⟩ := hK x hx
   rw [p.cacheHash1_of_eq hy₁, p.cacheHash1_of_eq hy₂]
 
@@ -415,13 +418,14 @@ theorem not_bindingBreak_of_states {p : ParamSet} (hp : p ∈ allParamSets) (hem
 the `H1` queries do not win the graph game and no cached `H0` answer makes a leaf commitment
 ambiguous, every accepted opening is the extracted response. -/
 theorem not_bindingBreak_of_mem_support {p : ParamSet} (hp : p ∈ allParamSets)
-    (hem : p.em = false) {σ : Type} (adv : BindingAdversary p σ) (t : Crt.Tables)
+    (hem : p.em = false) {σ : Type} (adv : BindingAdversary p σ) (hash5 : ByteArray → ByteArray) (t
+        : Crt.Tables)
     {z : (ByteArray × ByteArray × σ) × (ByteArray × ByteArray × ByteArray × ByteArray) ×
       BindingAdversary.State p × BindingAdversary.State p}
     (hz : z ∈ support adv.experiment)
     (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut z.2.2.2.2)
     (hbad : ¬ z.2.2.2.1.HasBadAnswer p.uhashBad) :
-    ¬ p.BindingBreak t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2 := by
+    ¬ p.BindingBreak hash5 t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2 := by
   classical
   simp only [BindingAdversary.experiment, mem_support_bind_iff, support_pure,
     Set.mem_singleton_iff] at hz
@@ -457,7 +461,7 @@ theorem not_bindingBreak_of_mem_support {p : ParamSet} (hp : p ∈ allParamSets)
   simp only at ho
   subst ho
   obtain ⟨⟨l, hl⟩, hc₂⟩ := hext₂
-  exact not_bindingBreak_of_states hp hem t _ htr₁ hu₁ hyh hl hc₂
+  exact not_bindingBreak_of_states hp hem hash5 t _ htr₁ hu₁ hyh hl hc₂
     htr₂ hcov hflag hbad
 
 /-! ## The probability of the bad events -/
@@ -597,10 +601,10 @@ specification's Lemma 10.19): if the adversary makes at most `qc` hash queries t
 `qo` to open, so `Q = qc + qo + τ + 4` with the experiment's own, it opens to a response other
 than the extracted one with probability at most `(τ + 1) Q² / 2^(2λ) + Q τ / 2^λ`. -/
 theorem prEvent_bindingBreak_le (hp : p ∈ allParamSets) (hem : p.em = false) {σ : Type}
-    (adv : BindingAdversary p σ) (t : Crt.Tables) {qc qo : ℕ}
+    (adv : BindingAdversary p σ) (hash5 : ByteArray → ByteArray) (t : Crt.Tables) {qc qo : ℕ}
     (hc : IsQueryBoundP adv.commit (fun t => t.isRight = true) qc)
     (ho : ∀ st, IsQueryBoundP (adv.opening st) (fun t => t.isRight = true) qo) :
-    Pr{let z ← adv.experiment}[p.BindingBreak t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2] ≤
+    Pr{let z ← adv.experiment}[p.BindingBreak hash5 t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2] ≤
       (p.tau + 1) * ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ +
         ((qc + qo + p.tau + 4 : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹) := by
   -- A break needs a graph-game win or a bad `H0` answer at the end; bound each on one run of
@@ -612,7 +616,7 @@ theorem prEvent_bindingBreak_le (hp : p ∈ allParamSets) (hem : p.em = false) {
     GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut s.2 ∧ graphCount bavcGraph s.2 ≤ Q
   let Bad : BindingAdversary.State p → Prop := fun s => s.1.HasBadAnswer p.uhashBad
   have hsupp : ∀ z ∈ support adv.experiment,
-      p.BindingBreak t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2 → GF z.2.2.2 ∨ Bad z.2.2.2 := by
+      p.BindingBreak hash5 t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2 → GF z.2.2.2 ∨ Bad z.2.2.2 := by
     intro z hz hbr
     have hmem : z.2.2.2 ∈ support (Prod.snd <$> run) := by
       rw [← adv.map_experiment_eq, support_map]
@@ -624,7 +628,7 @@ theorem prEvent_bindingBreak_le (hp : p ∈ allParamSets) (hem : p.em = false) {
     simp only [graphCount, zero_add, hwz] at hcnt
     by_contra hn
     simp only [not_or, GF, not_and] at hn
-    exact not_bindingBreak_of_mem_support hp hem adv t hz (fun h => hn.1 h hcnt) hn.2 hbr
+    exact not_bindingBreak_of_mem_support hp hem adv hash5 t hz (fun h => hn.1 h hcnt) hn.2 hbr
   have hgf : Pr{let w ← run}[GF w.2] ≤
       (p.tau + 1) * (Q : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ := by
     have hk : ∀ t, bavcGraph t = true → (p.bavcNodeIn t).card ≤ p.tau + 1 := by
@@ -645,7 +649,7 @@ theorem prEvent_bindingBreak_le (hp : p ∈ allParamSets) (hem : p.em = false) {
     refine (prEvent_run_hasBadAnswer_le p.uhashBad (fun _ => p.tau * (2 ^ p.lambda)⁻¹)
       (prEvent_uhashBad_le hp hem) adv.stages hQ).trans ?_
     rw [ciSup_const]
-  calc Pr{let z ← adv.experiment}[p.BindingBreak t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2]
+  calc Pr{let z ← adv.experiment}[p.BindingBreak hash5 t z.1.1 z.1.2.1 z.2.1 z.2.2.1 z.2.2.2]
       ≤ Pr{let z ← adv.experiment}[GF z.2.2.2 ∨ Bad z.2.2.2] :=
         prEvent_mono_of_support _ _ _ hsupp
     _ = Pr{let w ← run}[GF w.2 ∨ Bad w.2] := by

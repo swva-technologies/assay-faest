@@ -32,26 +32,27 @@ namespace FAEST
 
 open OracleSpec OracleComp Assay.RandomOracle
 
-variable (p : ParamSet) (t : Crt.Tables)
+variable (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
 
 /-- **Signing with `H3` taking the prefix alone**: the salted oracle of Assay's fresh-salt hop. -/
 def ParamSet.saltedSign (_pk sk msg : ByteArray) : OracleComp (unifSpec + p.cmaSpec) ByteArray :=
-  p.signBy t p.cmaQuery p.randQuery sk msg
+  p.signBy hash5 t p.cmaQuery p.randQuery sk msg
 
 /-- The scheme's signer draws `ρ` and appends it to every `H3` query. -/
 theorem ParamSet.byteSigAlg_sign_eq (gen : ProbComp (ByteArray × ByteArray))
     (pk sk msg : ByteArray) :
-    (p.byteSigAlg t gen).sign pk sk msg =
+    (p.byteSigAlg hash5 t gen).sign pk sk msg =
       (liftM ($ᵗ (Vector UInt8 (p.lambda / 8)) : ProbComp _) :
         OracleComp (unifSpec + p.cmaSpec) _) >>=
-        fun v => fixedSaltSign (SaltCode.vector (p.lambda / 8)) (p.saltedSign t) v pk sk msg := by
+        fun v => fixedSaltSign (SaltCode.vector (p.lambda / 8)) (p.saltedSign hash5 t) v pk sk msg
+            := by
   refine bind_congr fun v => ?_
   simp only [ParamSet.signQ, fixedSaltSign, ParamSet.saltedSign, simulateQ_signBy]
   rfl
 
 /-- The verifier asks no `H3` query. -/
 theorem ParamSet.isQueryBoundP_verifyCma (pk msg sig : ByteArray) :
-    IsQueryBoundP (p.verifyCma t pk msg sig)
+    IsQueryBoundP (p.verifyCma hash5 t pk msg sig)
       (fun q => isSaltedPubQuery p.byteSpec p.RandValue q = true) 0 := by
   refine isQueryBoundP_simulateQ_zero _ fun q => ?_
   rcases q with n | q <;>
@@ -62,18 +63,20 @@ most `qH` queries to `H3`, the chosen-message advantage against the byte-level s
 the success of the chosen-message experiment whose signer hashes with a private random `H3`,
 plus `qH · 2N / 256^(λ/8)` and `C(N, 2) / 256^(λ/8)`. -/
 theorem ParamSet.unforgeableAdvantage_le_freshSaltSigner (gen : ProbComp (ByteArray × ByteArray))
-    (adv : SignatureAlg.UnforgeableAdversary (p.byteSigAlg t gen)) {N qH : ℕ}
+    (adv : SignatureAlg.UnforgeableAdversary (p.byteSigAlg hash5 t gen)) {N qH : ℕ}
     (hbound : ∀ pk, IsQueryBoundP (adv.main pk)
       (fun q => isSignQuery p.byteSpec p.RandValue ByteArray ByteArray q = true) N)
     (hH3 : ∀ pk, IsQueryBoundP (adv.main pk)
       (fun q => isSaltedCmaQuery p.byteSpec p.RandValue ByteArray ByteArray q = true) qH) :
     SignatureAlg.unforgeableAdvantage (ProbCompRuntime.rom p.cmaSpec) adv ≤
-      𝒟[cmaExperiment gen (p.verifyCma t) (freshSaltSigner (p.saltedSign t)) adv.main] {true} +
+      𝒟[cmaExperiment gen (p.verifyCma hash5 t) (freshSaltSigner (p.saltedSign hash5 t)) adv.main]
+          {true} +
         qH * (2 * N / 256 ^ (p.lambda / 8)) + N.choose 2 / 256 ^ (p.lambda / 8) := by
-  rw [unforgeableAdvantage_eq_cmaExperiment (p.byteSigAlg t gen) gen rfl adv]
-  have h := cmaExperiment_le_freshSaltSigner (SaltCode.vector (p.lambda / 8)) gen (p.verifyCma t)
-    (sign := (p.byteSigAlg t gen).sign) (p.byteSigAlg_sign_eq t gen) adv.main hbound hH3
-    (p.isQueryBoundP_verifyCma t)
+  rw [unforgeableAdvantage_eq_cmaExperiment (p.byteSigAlg hash5 t gen) gen rfl adv]
+  have h := cmaExperiment_le_freshSaltSigner (SaltCode.vector (p.lambda / 8)) gen (p.verifyCma
+      hash5 t)
+    (sign := (p.byteSigAlg hash5 t gen).sign) (p.byteSigAlg_sign_eq hash5 t gen) adv.main hbound hH3
+    (p.isQueryBoundP_verifyCma hash5 t)
   have hc : (Fintype.card (Vector UInt8 (p.lambda / 8)) : ENNReal) = 256 ^ (p.lambda / 8) := by
     rw [Fintype.card_arrayVector, ← FinEnum.card_eq_fintypeCard]
     push_cast

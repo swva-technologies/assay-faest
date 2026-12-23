@@ -247,7 +247,8 @@ def ParamSet.verifyWith (p : ParamSet) (t : Crt.Tables) (hash : ℕ → ByteArra
   let owfOut := pk.extract p.owfInputBytes p.pkBytes
   let mu := hash 8 (owfIn ++ owfOut ++ msg)
   let iv := hash 4 (ivPre ++ mu)
-  let some vr := p.voleReconstructWith (hash 0) (hash 1) t iv chall3 decom c cMult | return false
+  let some vr := p.voleReconstructWith (hash 0) (hash 1) (hash 5) t iv chall3 decom c cMult |
+      return false
   let F := p.field
   let chall1 := hash 9 (mu ++ vr.h ++ c ++ cMult ++ ivPre)
   let qTilde := p.voleHash chall1 (vr.qRows ++ vr.qBar)
@@ -336,7 +337,7 @@ theorem verifyWith_eq_true_iff (p : ParamSet) (t : Crt.Tables) (hash : ℕ → B
     (pk msg sig : ByteArray) :
     p.verifyWith t hash pk msg sig = true ↔
       pk.size = p.pkBytes ∧ sig.size = p.sigBytes ∧ p.grindOk (p.sigFields sig).chall3 = true ∧
-      ∃ vr, p.voleReconstructWith (hash 0) (hash 1) t
+      ∃ vr, p.voleReconstructWith (hash 0) (hash 1) (hash 5) t
           (p.verifierIv hash (p.verifierMu hash pk msg) (p.sigFields sig))
           (p.sigFields sig).chall3 (p.sigFields sig).decom (p.sigFields sig).c
           (p.sigFields sig).cMult = some vr ∧
@@ -392,23 +393,23 @@ theorem size_sigFields_d {p : ParamSet} (hp : p ∈ allParamSets) {sig : ByteArr
   omega
 
 /-- The response's shape: lifted rows, and masks that are sums of two table products. -/
-theorem voleResponse_eq (p : ParamSet) (t : Crt.Tables) (iv chall3 : ByteArray)
-    (seeds : Array ByteArray) (c cMult : ByteArray) :
-    ∃ rt gates : Array ℕ, p.voleResponse t iv chall3 seeds c cMult =
+theorem voleResponse_eq (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
+    (iv chall3 : ByteArray) (seeds : Array ByteArray) (c cMult : ByteArray) :
+    ∃ rt gates : Array ℕ, p.voleResponse hash5 t iv chall3 seeds c cMult =
       (p.liftColumns t (columnsOf (p.verifierRows iv seeds (p.decodeChallenge chall3) c) p.ellHat),
         (Array.range nMaskCount).map fun m =>
           matMulTbl t.wTree rt[m]! p.lambda ^^^ matMulTbl t.wGate gates[m]! p.lambda) := by
-  unfold ParamSet.voleResponse
+  unfold ParamSet.voleResponse ParamSet.voleResponseG
   exact ⟨_, _, rfl⟩
 
 /-- A reconstruction's rows and masks: `ℓ` rows and ten masks, all below `2^λ`. -/
-theorem voleReconstructWith_shape {p : ParamSet} {hash0 hash1 : ByteArray → ByteArray}
+theorem voleReconstructWith_shape {p : ParamSet} {hash0 hash1 hash5 : ByteArray → ByteArray}
     {t : Crt.Tables} {iv chall3 decom c cMult : ByteArray} {r : VoleReconstruction}
-    (hr : p.voleReconstructWith hash0 hash1 t iv chall3 decom c cMult = some r) :
+    (hr : p.voleReconstructWith hash0 hash1 hash5 t iv chall3 decom c cMult = some r) :
     r.qRows.size = p.ell ∧ r.qBar.size = nMaskCount ∧
       (∀ i : ℕ, (r.qRows ++ r.qBar)[i]! < 2 ^ p.lambda) ∧ r.delta < 2 ^ p.lambda := by
   obtain ⟨seeds, -, hd, hresp⟩ := voleReconstructWith_eq_some hr
-  obtain ⟨rt, gates, he⟩ := voleResponse_eq p t iv chall3 seeds c cMult
+  obtain ⟨rt, gates, he⟩ := voleResponse_eq p hash5 t iv chall3 seeds c cMult
   have h := hresp seeds fun _ _ _ _ _ => rfl
   rw [he, Prod.mk.injEq] at h
   obtain ⟨h1, h2⟩ := h
@@ -528,9 +529,9 @@ constraints `transcriptConstraints`, the VOLE hash under `chall_1`, the ZK hash'
 under `chall_2`, QuickSilver's six masks, the correction `d`, the prover's `ũ`, the `ṽ` the
 verifier recomputes and the coefficients `ã_0` (recomputed) and `ã_1, …, ã_6`. -/
 theorem responseAccepts_of_voleReconstructWith (hp : p ∈ allParamSets)
-    {hash0 hash1 : ByteArray → ByteArray} {t : Crt.Tables}
+    {hash0 hash1 hash5 : ByteArray → ByteArray} {t : Crt.Tables}
     {iv chall3 decom c cMult : ByteArray} {vr : VoleReconstruction}
-    (hvr : p.voleReconstructWith hash0 hash1 t iv chall3 decom c cMult = some vr)
+    (hvr : p.voleReconstructWith hash0 hash1 hash5 t iv chall3 decom c cMult = some vr)
     (owfIn owfOut uTilde d a1toi chall1 : ByteArray) (r : p.ChallengeRest)
     (hd : d.size = p.ell / 8) :
     Vole.ResponseAccepts (d := 7) (p.transcriptConstraints owfIn owfOut)
@@ -657,7 +658,7 @@ theorem verifyWith_accepts (hp : p ∈ allParamSets) {t : Crt.Tables} (htab : p.
     (h : p.verifyWith t hash pk msg sig = true) :
     ∃ (hs : (p.sigFields sig).chall3.size = p.lambda / 8) (vr : VoleReconstruction),
       p.grindOk (p.sigFields sig).chall3 = true ∧
-      p.voleReconstructWith (hash 0) (hash 1) t
+      p.voleReconstructWith (hash 0) (hash 1) (hash 5) t
           (p.verifierIv hash (p.verifierMu hash pk msg) (p.sigFields sig))
           (p.sigFields sig).chall3 (p.sigFields sig).decom (p.sigFields sig).c
           (p.sigFields sig).cMult = some vr ∧

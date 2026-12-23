@@ -304,6 +304,32 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   `ByteUnforgeable.lean` chains the hops (`unforgeableAdvantage_le_byteNma`) and then the
   EUF-NMA bound, for a relation generator with the scheme's public keys
   (`unforgeableAdvantage_le_owf`).
+* EUF-CMA with `H5` a random oracle, without the simulator assumption. The specification's
+  proof models the gate hash `H5` as a random oracle, and so does `RomUnforgeable.lean`.
+  `H5Oracle.lean` makes `H5` an oracle on its inputs `iv ‖ e ‖ point` and answers it by a world;
+  the prover hashes the two points `L_e` and `L_e ⊕ u'` of each gate, the verifier its key `K_e`.
+  The signer reads `L_e` through the secret key's encoding, so, averaged over a uniform table, the
+  game is VCVio's real derivation game, which Assay's overlap lemma takes to the ideal one
+  (`prEvent_treeSigner_table_le_ideal`, `H5Judge.lean`), and the ideal game to fresh derivations
+  up to a repeat, which needs an IV collision (`IvCollision.lean`). In the fresh game the swap of
+  one signature is a distributional identity up to `2 · 2^-λ`: the dummy-witness signer signs
+  with the zero witness `w0` and the verifier's `ã_0` (`VerifierA0.lean`), and the shift that
+  turns its view into the real one is built at given challenges (`SwapConstruction.lean`) from
+  moving a hidden leaf's expansion (`LeafShift.lean`), the small VOLEs' `u` (`MaskShift.lean`),
+  a mask preimage modulo `M_TREE` (`MaskPreimage.lean`), the linearity of the VOLE hash
+  (`MaskEntry.lean`) and an override of the gate hash at `L_e ⊕ u'` (`GateShift.lean`). Each of
+  these keeps the hybrid view's law (`ViewShift.lean`, Assay's keyed-tree shift), so one
+  signature moves within the probability that `u_λ` is `0` or `L` (`SignatureSwap.lean`); the
+  honest transcript (`HonestTranscript.lean`, on the masks' correlation in `MaskCorrelation.lean`
+  and the CRT product in `CrtProduct.lean`) makes the real side well-defined. Summed over the
+  signatures (`DummyWorld.lean`), the game becomes that of the key-free signer, which reads no
+  secret: its judge is a chosen-message game over a uniform table (`KeyFreeTable.lean`), an
+  overlap of a derived input with a key-encoding query is a key recovery (`KeyRecovery.lean`),
+  and with honest `chall_1`, `chall_2` queries it is the programming signer of a simulator
+  (`KeyFreeHonest.lean`, `KeyFreeSim.lean`), which the overlay reduction takes to EUF-NMA.
+  `prEvent_h5CmaExperiment_le` chains these with the grinding-first and GGM-tree hybrids: two
+  named key-recovery solvers, the PRG's multi-key challenge advantages of named reductions, and
+  statistical terms (non-EM sets, given the tables' lift check).
 
 ## Verification
 

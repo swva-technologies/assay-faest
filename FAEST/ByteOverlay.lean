@@ -32,6 +32,11 @@ meet at the programmed point, so they collide somewhere below it.
 
 * `FAEST.ParamSet.nodeCollision_of_chainTo` — two chains from distinct messages to the same point
   collide.
+* `FAEST.signerGame_progSigner_le_byteNma` — the game of any simulator that keeps the forger's
+  invariant and asks at most three chain queries, reduced to byte-level EUF-NMA; for a core
+  whose queries chain its message to its prefix (`ParamSet.CoreChains`), its simulator
+  `signOfCore` keeps the invariant (`ParamSet.forgerInv_of_mem_support_signOfCore`).
+* `FAEST.signerGame_simSign_le` — the same for the simulator `simSign`.
 -/
 
 @[expose] public section
@@ -41,7 +46,7 @@ namespace FAEST
 open OracleSpec OracleComp Assay.RandomOracle
 open scoped ENNReal
 
-variable (p : ParamSet) (t : Crt.Tables)
+variable (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
 
 /-! ## Chains of challenge answers -/
 
@@ -189,7 +194,7 @@ with an overlay of `chall_3` inputs only, they leave the tables alone, add to th
 prefix `pre3` they return has a chain from `msg` in the final cache. -/
 theorem ParamSet.chainTo_of_mem_support_simCore (pk msg : ByteArray) (s : p.ForgerState)
     (hO : p.OnlyChall3 s.1.1) {z}
-    (hz : z ∈ support ((simulateQ p.coreImpl (p.simCore t pk msg)).run s)) :
+    (hz : z ∈ support ((simulateQ p.coreImpl (p.simCore hash5 t pk msg)).run s)) :
     z.2.1 = s.1 ∧ s.2 ≤ z.2.2 ∧
       ∀ pre3 drawn, z.1.2 = some (pre3, drawn) → p.ChainTo z.2.2 pk msg pre3 := by
   have hgrow := p.mem_support_run_coreImpl _ s hz
@@ -246,6 +251,20 @@ theorem ParamSet.chainTo_of_mem_support_simCore (pk msg : ByteArray) (s : p.Forg
   case e2 => simp only [ByteArray.append_assoc]; rfl
   case e3 => simp only [ByteArray.append_assoc]; rfl
 
+/-- **A core whose queries chain its message to the prefix it programs**: run by the forger with
+an overlay of `chall_3` inputs only, every prefix `pre3` it returns has a chain from `msg` in the
+final cache. -/
+def ParamSet.CoreChains (pk msg : ByteArray)
+    (core : OracleComp (unifSpec + p.byteSpec)
+      (ByteArray × Option (ByteArray × List p.RawChallenge))) : Prop :=
+  ∀ s : p.ForgerState, p.OnlyChall3 s.1.1 → ∀ z ∈ support ((simulateQ p.coreImpl core).run s),
+    ∀ pre3 drawn, z.1.2 = some (pre3, drawn) → p.ChainTo z.2.2 pk msg pre3
+
+/-- The simulator's core chains its message to the prefix it programs. -/
+theorem ParamSet.coreChains_simCore (pk msg : ByteArray) :
+    p.CoreChains pk msg (p.simCore hash5 t pk msg) :=
+  fun s hO _ hz => (p.chainTo_of_mem_support_simCore hash5 t pk msg s hO hz).2.2
+
 /-- **Programming the drawn challenges**, run by the forger: it writes only to the overlay, at
 `pre3 ‖ ctr` inputs of `chall_3`. -/
 theorem ParamSet.mem_support_programGrind (pre3 : ByteArray) :
@@ -282,20 +301,24 @@ def ParamSet.ForgerInv (pk : ByteArray) (O : p.byteSpec.QueryCache)
     (log : QueryLog (ByteArray →ₒ ByteArray)) (R : p.byteSpec.QueryCache) : Prop :=
   ∀ b, O b ≠ none → ∃ x, b = .inr (.chall3, x) ∧ ∃ msg ∈ log.map (·.1), p.ChainTo R pk msg x
 
-/-- **A signing query keeps the forger's invariant.** -/
-theorem ParamSet.forgerInv_of_mem_support_simSign (pk msg : ByteArray) (s : OverlayState p.byteSpec p.randSpec)
+/-- **A signing query of a chaining core's simulator keeps the forger's invariant.** -/
+theorem ParamSet.forgerInv_of_mem_support_signOfCore (pk msg : ByteArray)
+    (core : OracleComp (unifSpec + p.byteSpec)
+      (ByteArray × Option (ByteArray × List p.RawChallenge)))
+    (hcore : p.CoreChains pk msg core) (s : OverlayState p.byteSpec p.randSpec)
     (log : QueryLog (ByteArray →ₒ ByteArray)) (R : p.byteSpec.QueryCache)
     (hinv : p.ForgerInv pk s.1 log R) {z : ByteArray × p.ForgerState}
-    (hz : z ∈ support ((simulateQ overlaySimFlat (p.simSign t pk msg)).run (s, R))) :
+    (hz : z ∈ support ((simulateQ overlaySimFlat (p.signOfCore core)).run (s, R))) :
     p.ForgerInv pk z.2.1.1 (log ++ [⟨msg, z.1⟩]) z.2.2 := by
   have hO : p.OnlyChall3 s.1 := fun b hb => by
     obtain ⟨x, hx, -⟩ := hinv b hb
     exact ⟨x, hx⟩
-  unfold ParamSet.simSign at hz
+  unfold ParamSet.signOfCore at hz
   rw [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hz
   obtain ⟨⟨r, st₁⟩, h₁, hz⟩ := hz
   rw [← QueryImpl.simulateQ_compose] at h₁
-  obtain ⟨e₁, l₁, hchain⟩ := p.chainTo_of_mem_support_simCore t pk msg (s, R) hO h₁
+  obtain ⟨e₁, l₁⟩ := p.mem_support_run_coreImpl _ (s, R) h₁
+  have hchain := hcore (s, R) hO _ h₁
   simp only at e₁ l₁ hchain
   have hlog : ∀ m ∈ log.map (·.1),
       m ∈ (log ++ [⟨msg, z.1⟩] : QueryLog (ByteArray →ₒ ByteArray)).map (·.1) := fun m hm => by
@@ -323,6 +346,16 @@ theorem ParamSet.forgerInv_of_mem_support_simSign (pk msg : ByteArray) (s : Over
     · refine ⟨_, rfl, msg, by simp, ?_⟩
       rw [e₂]
       exact (hchain pre3 drawn hr).append _
+
+/-- **A signing query keeps the forger's invariant.** -/
+theorem ParamSet.forgerInv_of_mem_support_simSign (pk msg : ByteArray)
+    (s : OverlayState p.byteSpec p.randSpec)
+    (log : QueryLog (ByteArray →ₒ ByteArray)) (R : p.byteSpec.QueryCache)
+    (hinv : p.ForgerInv pk s.1 log R) {z : ByteArray × p.ForgerState}
+    (hz : z ∈ support ((simulateQ overlaySimFlat (p.simSign hash5 t pk msg)).run (s, R))) :
+    p.ForgerInv pk z.2.1.1 (log ++ [⟨msg, z.1⟩]) z.2.2 :=
+  p.forgerInv_of_mem_support_signOfCore pk msg _ (p.coreChains_simCore hash5 t pk msg) s log R
+    hinv hz
 
 end Walk
 
@@ -364,7 +397,8 @@ theorem isQueryBoundP_graph_mapM_bind (g : (ByteArray ⊕ ByteArray) ⊕ (HashTa
 variable (p) in
 /-- **The verifier asks `chall_3` at most once.** -/
 theorem isQueryBoundP_chall3_verifyQ (pk msg sig : ByteArray) :
-    IsQueryBoundP (p.verifyQ t pk msg sig) (fun t => Sum.elim (fun _ => false) isChall3 t = true)
+    IsQueryBoundP (p.verifyQ hash5 t pk msg sig) (fun t => Sum.elim (fun _ => false) isChall3 t =
+        true)
       1 := by
   unfold ParamSet.verifyQ
   dsimp only
@@ -391,7 +425,8 @@ from the message**, in the end cache. -/
 theorem chainTo_of_mem_support_verifyQ {σ : Type}
     {impl : QueryImpl (unifSpec + p.byteSpec) (StateT σ ProbComp)}
     {cacheOf : σ → p.byteSpec.QueryCache} (himpl : Caches impl cacheOf) (pk msg sig : ByteArray)
-    (s₀ : σ) {z : Bool × σ} (hz : z ∈ support ((simulateQ impl (p.verifyQ t pk msg sig)).run s₀))
+    (s₀ : σ) {z : Bool × σ} (hz : z ∈ support ((simulateQ impl (p.verifyQ hash5 t pk msg sig)).run
+        s₀))
     (htrue : z.1 = true) :
     ∃ x3, cacheOf z.2 (.inr (.chall3, x3)) ≠ none ∧ p.ChainTo (cacheOf z.2) pk msg x3 := by
   -- Walk the queries as `verifyWith_of_mem_support_verifyQ` does, keeping the chain's answers.
@@ -495,10 +530,14 @@ variable (p) in
 asking a programmed input, two distinct `μ`, `chall_1` or `chall_2` inputs of the random oracle's
 cache have equal answers. -/
 theorem nodeCollision_of_mem_support_overlayJudged (pk : ByteArray)
+    (sim : ByteArray → OracleComp p.simSpec ByteArray)
+    (hsim : ∀ msg s log R (z : ByteArray × p.ForgerState), p.ForgerInv pk s.1 log R →
+      z ∈ support ((simulateQ overlaySimFlat (sim msg)).run (s, R)) →
+        p.ForgerInv pk z.2.1.1 (log ++ [⟨msg, z.1⟩]) z.2.2)
     (main : OracleComp ((unifSpec + (p.byteSpec + p.randSpec)) +
       (ByteArray →ₒ ByteArray)) (ByteArray × ByteArray))
-    {z} (hz : z ∈ support ((simulateQ p.byteSpec.romImpl (overlayJudged (p.simSign t pk) main
-      (forgeryJudge (fun pk msg sig => p.verifyQ t pk msg sig) pk))).run ∅))
+    {z} (hz : z ∈ support ((simulateQ p.byteSpec.romImpl (overlayJudged sim main
+      (forgeryJudge (fun pk msg sig => p.verifyQ hash5 t pk msg sig) pk))).run ∅))
     (hbad : z.1.1.1 = true ∧ ∃ b, z.1.1.2 b ≠ none ∧ z.1.2.1.1 b ≠ none) :
     NodeCollision p.chainGraph p.chainNode z.2 := by
   -- The forger's overlay holds only `chall_3` points chained from signed messages; the judge's
@@ -514,7 +553,7 @@ theorem nodeCollision_of_mem_support_overlayJudged (pk : ByteArray)
       (fun _ _ _ _ h hR b hb => by
         obtain ⟨x, hx, m, hm, hc⟩ := h b hb
         exact ⟨x, hx, m, hm, hc.mono hR⟩)
-      (fun msg s log R z hI hz => p.forgerInv_of_mem_support_simSign t pk msg s log R hI hz) hy
+      (fun msg s log R z hI hz => hsim msg s log R z hI hz) hy
   set O := y.1.2.1.1
   unfold forgeryJudge at hw
   rw [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hw
@@ -524,9 +563,10 @@ theorem nodeCollision_of_mem_support_overlayJudged (pk : ByteArray)
   obtain ⟨hacc, b, hbT, hbO⟩ := hbad
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at hacc hbT
   obtain ⟨hfresh, hver⟩ := hacc
-  obtain ⟨x3, hx3, hchain⟩ := chainTo_of_mem_support_verifyQ t (caches_touchFlat p O) _ _ _ _ hv hver
+  obtain ⟨x3, hx3, hchain⟩ := chainTo_of_mem_support_verifyQ hash5 t (caches_touchFlat p O) _ _ _ _
+      hv hver
   have hcount := encard_chall3_le_of_mem_support_touchFlat O y.2 _
-    (isQueryBoundP_chall3_verifyQ p t pk y.1.1.1 y.1.1.2) hv
+    (isQueryBoundP_chall3_verifyQ p hash5 t pk y.1.1.1 y.1.1.2) hv
   obtain ⟨hTO, hRR⟩ := le_of_mem_support_run_touchFlat O y.2 _ hv
   obtain ⟨x, rfl, msg', hmsg', hc'⟩ := hinv b hbO
   have hx : x = x3 := by
@@ -601,7 +641,7 @@ theorem isQueryBoundP_graph_bavcCommitBy_bind
 variable (p) in
 /-- **The verifier asks at most three chain queries**: `μ`, `chall_1` and `chall_2`. -/
 theorem isQueryBoundP_chainGraph_verifyQ (pk msg sig : ByteArray) :
-    IsQueryBoundP (p.verifyQ t pk msg sig)
+    IsQueryBoundP (p.verifyQ hash5 t pk msg sig)
       (fun t => Sum.elim (fun _ => false) p.chainGraph t = true) 3 := by
   unfold ParamSet.verifyQ
   dsimp only
@@ -627,7 +667,7 @@ theorem isQueryBoundP_chainGraph_verifyQ (pk msg sig : ByteArray) :
 variable (p) in
 /-- **The simulator's core asks at most three chain queries**: `μ`, `chall_1` and `chall_2`. -/
 theorem isQueryBoundP_chainGraph_simCore (pk msg : ByteArray) :
-    IsQueryBoundP (p.simCore t pk msg)
+    IsQueryBoundP (p.simCore hash5 t pk msg)
       (fun t => Sum.elim (fun _ => false) p.chainGraph t = true) 3 := by
   have hg : ∀ x, p.chainGraph (.inl x) = false := fun _ => rfl
   unfold ParamSet.simCore
@@ -672,12 +712,16 @@ theorem isQueryBoundP_programGrind (g : (ByteArray ⊕ ByteArray) ⊕ (HashTag �
       fun _ => isQueryBoundP_programGrind g pre3 (ctr + 1) us
 
 variable (p) in
-/-- **The signing simulator asks at most three chain queries.** -/
-theorem isQueryBoundP_chainGraph_simSign (pk msg : ByteArray) :
-    IsQueryBoundP (p.simSign t pk msg) (fun t => simGraphQuery p.chainGraph t = true) 3 := by
-  unfold ParamSet.simSign
-  refine (isQueryBoundP_bind ((isQueryBoundP_chainGraph_simCore p t pk msg).simulateQ_of_step
-    (fun q hq => ?_) fun q hq => ?_) fun r _ => (?_ : IsQueryBoundP _ _ 0)).mono (by simp)
+/-- **A core's simulator asks the core's hash queries of the verifier's oracles**, among those
+in a graph `g`: programming asks none. -/
+theorem isQueryBoundP_signOfCore (g : (ByteArray ⊕ ByteArray) ⊕ (HashTag × ByteArray) → Bool)
+    (core : OracleComp (unifSpec + p.byteSpec)
+      (ByteArray × Option (ByteArray × List p.RawChallenge))) {n : ℕ}
+    (h : IsQueryBoundP core (fun t => Sum.elim (fun _ => false) g t = true) n) :
+    IsQueryBoundP (p.signOfCore core) (fun t => simGraphQuery g t = true) n := by
+  unfold ParamSet.signOfCore
+  refine (isQueryBoundP_bind (h.simulateQ_of_step (fun q hq => ?_) fun q hq => ?_) fun r _ =>
+    (?_ : IsQueryBoundP _ _ 0)).mono (by simp)
   · rcases q with n | q
     · simp at hq
     · exact (isQueryBoundP_query_iff (spec := p.simSpec) _ _ 1).2 fun _ => Nat.one_pos
@@ -689,6 +733,12 @@ theorem isQueryBoundP_chainGraph_simSign (pk msg : ByteArray) :
   · split
     · trivial
     · exact isQueryBoundP_bind_zero _ _ (isQueryBoundP_programGrind _ _ _ _) fun _ => trivial
+
+variable (p) in
+/-- **The signing simulator asks at most three chain queries.** -/
+theorem isQueryBoundP_chainGraph_simSign (pk msg : ByteArray) :
+    IsQueryBoundP (p.simSign hash5 t pk msg) (fun t => simGraphQuery p.chainGraph t = true) 3 :=
+  isQueryBoundP_signOfCore p _ _ (isQueryBoundP_chainGraph_simCore p hash5 t pk msg)
 
 /-- The `H1` queries over a list: one hash query per entry. -/
 theorem isQueryBoundP_all_mapM_bind {α β : Type} (f : β → ByteArray) :
@@ -739,7 +789,7 @@ theorem isQueryBoundP_all_bavcCommitBy_bind {α : Type} (rootKey iv : ByteArray)
 variable (p) in
 /-- **The simulator's core asks at most `2τ + 8` hash queries.** -/
 theorem isQueryBoundP_all_simCore (pk msg : ByteArray) :
-    IsQueryBoundP (p.simCore t pk msg)
+    IsQueryBoundP (p.simCore hash5 t pk msg)
       (fun t => Sum.elim (fun _ => false) (fun _ => true) t = true) (2 * p.tau + 8) := by
   have hstep : ∀ {α : Type} (q) (k : p.byteSpec.Range q → OracleComp (unifSpec + p.byteSpec) α)
       {m : ℕ}, (∀ y, IsQueryBoundP (k y)
@@ -774,21 +824,9 @@ theorem isQueryBoundP_all_simCore (pk msg : ByteArray) :
 variable (p) in
 /-- **The signing simulator asks at most `2τ + 8` hash queries of the verifier's oracles.** -/
 theorem isQueryBoundP_all_simSign (pk msg : ByteArray) :
-    IsQueryBoundP (p.simSign t pk msg) (fun t => simGraphQuery (fun _ => true) t = true)
-      (2 * p.tau + 8) := by
-  unfold ParamSet.simSign
-  refine (isQueryBoundP_bind ((isQueryBoundP_all_simCore p t pk msg).simulateQ_of_step
-    (fun q hq => ?_) fun q hq => ?_) fun r _ => (?_ : IsQueryBoundP _ _ 0)).mono (by simp)
-  · rcases q with n | q
-    · simp at hq
-    · exact (isQueryBoundP_query_iff (spec := p.simSpec) _ _ 1).2 fun _ => Nat.one_pos
-  · rcases q with n | q
-    · exact (isQueryBoundP_query_iff (spec := p.simSpec) _ _ 0).2 fun h => by
-        simp [simGraphQuery, hashGraphQuery] at h
-    · exact (hq rfl).elim
-  · split
-    · trivial
-    · exact isQueryBoundP_bind_zero _ _ (isQueryBoundP_programGrind _ _ _ _) fun _ => trivial
+    IsQueryBoundP (p.simSign hash5 t pk msg) (fun t => simGraphQuery (fun _ => true) t = true)
+      (2 * p.tau + 8) :=
+  isQueryBoundP_signOfCore p _ _ (isQueryBoundP_all_simCore p hash5 t pk msg)
 
 end ChainCount
 
@@ -829,6 +867,68 @@ theorem prEvent_chainNode_mem_le (q : (ByteArray ⊕ ByteArray) ⊕ (HashTag × 
   · exact le_add_left le_rfl
   · exact absurd hq Bool.false_ne_true
 
+/-- **A chaining simulator's chosen-message game, reduced to byte-level EUF-NMA.** For a
+simulator `sim` that keeps the forger's invariant (its programmed inputs chain from signed
+messages) and asks at most three chain queries, a forger making at most `qH` hash queries and
+`qS` signing queries, signed by the programming simulator and judged by the forgery judge on the
+verifier, wins at most as often as the no-message forger `overlayForger` (the forger with the
+simulator run against its own overlay) wins byte-level EUF-NMA, plus the chance of a collision
+among the `(qH + 3 qS + 3)` chain queries. -/
+theorem signerGame_progSigner_le_byteNma {W : Type} (gen : ProbComp (ByteArray × W))
+    (sim : ByteArray → ByteArray → OracleComp p.simSpec ByteArray)
+    (hsim : ∀ pk msg s log R (z : ByteArray × p.ForgerState), p.ForgerInv pk s.1 log R →
+      z ∈ support ((simulateQ overlaySimFlat (sim pk msg)).run (s, R)) →
+        p.ForgerInv pk z.2.1.1 (log ++ [⟨msg, z.1⟩]) z.2.2)
+    (hchain : ∀ pk msg,
+      IsQueryBoundP (sim pk msg) (fun t => simGraphQuery p.chainGraph t = true) 3)
+    (main : ByteArray → OracleComp ((unifSpec + (p.byteSpec + p.randSpec)) +
+      (ByteArray →ₒ ByteArray)) (ByteArray × ByteArray)) {qH qS : ℕ}
+    (hH : ∀ pk, IsQueryBoundP (main pk)
+      (fun t => cmaHashQuery (p.byteSpec + p.randSpec) ByteArray ByteArray t = true) qH)
+    (hS : ∀ pk, IsQueryBoundP (main pk)
+      (fun t => cmaSignQuery (p.byteSpec + p.randSpec) ByteArray ByteArray t = true) qS) :
+    Pr{let b ← signerGame gen (fun pk _ => progSigner (sim pk)) main
+        (fun pk a log => simulateQ (liftLeft p.randSpec)
+          (forgeryJudge (fun pk msg sig => p.verifyQ hash5 t pk msg sig) pk a log))}[b = true] ≤
+      Pr{let b ← byteNmaExperiment p hash5 t gen
+          (fun pk => (·.1) <$> overlayForger (sim pk) (main pk))}[b = true] +
+        ((qH + qS * 3 + 3 : ℕ) : ℝ≥0∞) ^ 2 * p.collisionCost := by
+  -- The overlay hop, then: the judge accepts only when the verifier does, and its bad event is
+  -- a collision among the chain queries.
+  refine (signerGame_progSigner_le gen sim main _).trans
+    (add_le_add ?_ ?_)
+  · unfold byteNmaExperiment
+    apply prEvent_bind_mono_of_forall_le
+    intro x
+    obtain ⟨pk, w⟩ := x
+    dsimp only
+    set A := overlayForger (sim pk) (main pk)
+    have hL : (A >>= fun w => forgeryJudge (fun pk msg sig => p.verifyQ hash5 t pk msg sig) pk w.1
+        w.2.2)
+        = (fun z => (!(@QueryLog.wasQueried _ _ (fun a b => Classical.propDecidable (a = b))
+            z.1.2.2 z.1.1.1) && z.2)) <$>
+          (A >>= fun w => (fun v => (w, v)) <$> p.verifyQ hash5 t pk w.1.1 w.1.2) := by
+      simp [forgeryJudge, map_bind]
+    have hR : ((fun x => x.1) <$> A >>= fun out => p.verifyQ hash5 t pk out.1 out.2) =
+        Prod.snd <$> (A >>= fun w => (fun v => (w, v)) <$> p.verifyQ hash5 t pk w.1.1 w.1.2) := by
+      simp [map_bind]
+    rw [hL, hR, simulateQ_map, simulateQ_map, StateT.run'_eq, StateT.run'_eq, StateT.run_map,
+      StateT.run_map, Functor.map_map, Functor.map_map, prEvent_map, prEvent_map]
+    refine prEvent_mono _ _ _ fun z hz => ?_
+    simp only [Bool.and_eq_true] at hz ⊢
+    exact hz.2
+  · refine prEvent_bind_le_of_forall_le _ _ _ fun x => ?_
+    have hq := isQueryBoundP_overlayJudged p.chainGraph (sim x.1) (main x.1)
+      (forgeryJudge (fun pk msg sig => p.verifyQ hash5 t pk msg sig) x.1) (hH x.1) (hS x.1)
+      (fun msg => hchain x.1 msg) (j := 3) fun a log =>
+        (isQueryBoundP_bind (isQueryBoundP_chainGraph_verifyQ p hash5 t x.1 a.1 a.2)
+          fun _ _ => isQueryBoundP_pure _ _ 0).mono (by simp)
+    exact (prEvent_mono_of_support _ _ _ fun z hz hbad =>
+      nodeCollision_of_mem_support_overlayJudged p hash5 t x.1 (sim x.1) (hsim x.1) (main x.1) hz
+        hbad).trans
+      (prEvent_nodeCollision_le p.chainGraph p.chainNode _ (collisionCost_ne_top p)
+        (prEvent_chainNode_mem_le p) _ hq)
+
 /-- **The simulator's chosen-message game, reduced to byte-level EUF-NMA.** A forger making at
 most `qH` hash queries and `qS` signing queries, signed by the programming simulator `simSign`
 and judged by the forgery judge on the verifier, wins at most as often as the no-message forger
@@ -841,45 +941,15 @@ theorem signerGame_simSign_le {W : Type} (gen : ProbComp (ByteArray × W))
       (fun t => cmaHashQuery (p.byteSpec + p.randSpec) ByteArray ByteArray t = true) qH)
     (hS : ∀ pk, IsQueryBoundP (main pk)
       (fun t => cmaSignQuery (p.byteSpec + p.randSpec) ByteArray ByteArray t = true) qS) :
-    Pr{let b ← signerGame gen (fun pk _ => progSigner (p.simSign t pk)) main
+    Pr{let b ← signerGame gen (fun pk _ => progSigner (p.simSign hash5 t pk)) main
         (fun pk a log => simulateQ (liftLeft p.randSpec)
-          (forgeryJudge (fun pk msg sig => p.verifyQ t pk msg sig) pk a log))}[b = true] ≤
-      Pr{let b ← byteNmaExperiment p t gen
-          (fun pk => (·.1) <$> overlayForger (p.simSign t pk) (main pk))}[b = true] +
-        ((qH + qS * 3 + 3 : ℕ) : ℝ≥0∞) ^ 2 * p.collisionCost := by
-  -- The overlay hop, then: the judge accepts only when the verifier does, and its bad event is
-  -- a collision among the chain queries.
-  refine (signerGame_progSigner_le gen (fun pk => p.simSign t pk) main _).trans
-    (add_le_add ?_ ?_)
-  · unfold byteNmaExperiment
-    apply prEvent_bind_mono_of_forall_le
-    intro x
-    obtain ⟨pk, w⟩ := x
-    dsimp only
-    set A := overlayForger (p.simSign t pk) (main pk)
-    have hL : (A >>= fun w => forgeryJudge (fun pk msg sig => p.verifyQ t pk msg sig) pk w.1 w.2.2)
-        = (fun z => (!(@QueryLog.wasQueried _ _ (fun a b => Classical.propDecidable (a = b))
-            z.1.2.2 z.1.1.1) && z.2)) <$>
-          (A >>= fun w => (fun v => (w, v)) <$> p.verifyQ t pk w.1.1 w.1.2) := by
-      simp [forgeryJudge, map_bind]
-    have hR : ((fun x => x.1) <$> A >>= fun out => p.verifyQ t pk out.1 out.2) =
-        Prod.snd <$> (A >>= fun w => (fun v => (w, v)) <$> p.verifyQ t pk w.1.1 w.1.2) := by
-      simp [map_bind]
-    rw [hL, hR, simulateQ_map, simulateQ_map, StateT.run'_eq, StateT.run'_eq, StateT.run_map,
-      StateT.run_map, Functor.map_map, Functor.map_map, prEvent_map, prEvent_map]
-    refine prEvent_mono _ _ _ fun z hz => ?_
-    simp only [Bool.and_eq_true] at hz ⊢
-    exact hz.2
-  · refine prEvent_bind_le_of_forall_le _ _ _ fun x => ?_
-    have hq := isQueryBoundP_overlayJudged p.chainGraph (p.simSign t x.1) (main x.1)
-      (forgeryJudge (fun pk msg sig => p.verifyQ t pk msg sig) x.1) (hH x.1) (hS x.1)
-      (fun msg => isQueryBoundP_chainGraph_simSign p t x.1 msg) (j := 3) fun a log =>
-        (isQueryBoundP_bind (isQueryBoundP_chainGraph_verifyQ p t x.1 a.1 a.2)
-          fun _ _ => isQueryBoundP_pure _ _ 0).mono (by simp)
-    exact (prEvent_mono_of_support _ _ _ fun z hz hbad =>
-      nodeCollision_of_mem_support_overlayJudged p t x.1 (main x.1) hz hbad).trans
-      (prEvent_nodeCollision_le p.chainGraph p.chainNode _ (collisionCost_ne_top p)
-        (prEvent_chainNode_mem_le p) _ hq)
+          (forgeryJudge (fun pk msg sig => p.verifyQ hash5 t pk msg sig) pk a log))}[b = true] ≤
+      Pr{let b ← byteNmaExperiment p hash5 t gen
+          (fun pk => (·.1) <$> overlayForger (p.simSign hash5 t pk) (main pk))}[b = true] +
+        ((qH + qS * 3 + 3 : ℕ) : ℝ≥0∞) ^ 2 * p.collisionCost :=
+  signerGame_progSigner_le_byteNma p hash5 t gen (p.simSign hash5 t)
+    (fun pk msg s log R _ hI hz => p.forgerInv_of_mem_support_simSign hash5 t pk msg s log R hI hz)
+    (isQueryBoundP_chainGraph_simSign p hash5 t) main hH hS
 
 end Reduction
 

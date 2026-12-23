@@ -273,23 +273,25 @@ def Tables.crtLiftHolds (t : Tables) : Bool :=
       let c := t.crtCols[j]!
       c < 2 ^ t.nDelta && residues t.moduli c == 1 <<< j
 
+/-- The transpose of the bit matrix `rows`, `width` columns wide: entry `k` is the mask of the
+rows that have bit `k` set. -/
+def transposeRows (rows : Array Nat) (width : Nat) : Array Nat := Id.run do
+  let mut acc := Array.replicate width 0
+  for r in [0:rows.size] do
+    for k in bits rows[r]! do
+      if k < width then acc := acc.set! k (acc[k]! ||| (1 <<< r))
+  return acc
+
 /-- The identity `Tables.mul u Δ' = u · (W_CRT Δ') mod p` on every basis pair `(x^i, e_j)`,
 hence (both sides being bilinear) on all inputs. Each output is the exclusive or of the
 `W_GATE` columns of the gates that fire and the `W_TREE` columns of the tree residue bits that
 are set; the right-hand side is updated from `x^i` to `x^(i+1)` by one shift and reduction. -/
 def Tables.basisIdentityHolds (t : Tables) (p : Nat) : Bool :=
   let cols := t.crtCols
-  -- `transpose rows width`: entry `k` is the mask of the rows that read bit `k`.
-  let transpose (rows : Array Nat) (width : Nat) : Array Nat := Id.run do
-    let mut acc := Array.replicate width 0
-    for r in [0:rows.size] do
-      for k in bits rows[r]! do
-        if k < width then acc := acc.set! k (acc[k]! ||| (1 <<< r))
-    return acc
-  let fOf := transpose t.f t.lam
-  let gOf := transpose t.g t.nDelta
-  let wGateCols := transpose t.wGate t.f.size
-  let wTreeCols := transpose t.wTree t.nDelta
+  let fOf := transposeRows t.f t.lam
+  let gOf := transposeRows t.g t.nDelta
+  let wGateCols := transposeRows t.wGate t.f.size
+  let wTreeCols := transposeRows t.wTree t.nDelta
   let resU := (Array.range t.lam).map fun i => t.moduli.map (pmod (1 <<< i) ·)
   (List.range t.nDelta).all fun j =>
     let resB := t.moduli.map (pmod cols[j]! ·)

@@ -45,7 +45,7 @@ namespace FAEST
 
 open OracleSpec OracleComp Assay.RandomOracle
 
-variable (p : ParamSet)
+variable (p : ParamSet) (hash5 : ByteArray → ByteArray)
 
 /-! ## The batch vector commitment and the small VOLEs from a view -/
 
@@ -275,16 +275,18 @@ section respond
 
 variable (t : Crt.Tables) {m : Type → Type} [Monad m] (byteQ : (q : _) → m (p.byteSpec.Range q))
 
-/-- **The challenge phase of signing from the small VOLEs**: `respondGrindBy` with `μ`, `iv_pre`,
-the masks' high bits `hi`, the IV, the batch vector commitment and the small VOLEs `sv` given. -/
-def ParamSet.respondSvBy (sk mu ivPre hi iv : ByteArray) (bavc : Bavc)
-    (sv : Array ℕ × Array ℕ) (g : Option (ByteArray × ℕ)) : m (ByteArray × ByteArray) :=
+/-- **The challenge phase of signing from the small VOLEs and the gate hashes**: `respondGrindBy`
+with `μ`, `iv_pre`, the masks' high bits `hi`, the batch vector commitment, the small VOLEs `sv`
+and the gate hashes `gv` (`gateValues`) given. -/
+def ParamSet.respondGvBy (sk mu ivPre hi : ByteArray) (bavc : Bavc)
+    (sv : Array ℕ × Array ℕ) (gv : Array (ℕ × ℕ)) (g : Option (ByteArray × ℕ)) :
+    m (ByteArray × ByteArray) :=
   let lb := p.lambda / 8
   let owfIn := sk.extract 0 p.owfInputBytes
   let owfKey := sk.extract p.owfInputBytes (p.owfInputBytes + lb)
   let owfOut := owf p owfKey owfIn
   let witness := p.extendWitness owfKey owfIn
-  let vc := p.voleCommitSv (p.shakeHash 5) t hi iv bavc sv
+  let vc := p.voleCommitG t hi bavc sv gv
   let uBits := (Array.range p.ell).map fun i => if bit vc.u i then 1 else 0
   let uTilde := fun c1 : p.Challenge => p.elemsBytes (p.voleHash c1.1 (uBits ++ vc.uBar))
   let vTilde := fun c1 : p.Challenge => p.elemsBytes (p.voleHash c1.1 (vc.vRows ++ vc.vBar))
@@ -301,17 +303,23 @@ def ParamSet.respondSvBy (sk mu ivPre hi iv : ByteArray) (bavc : Bavc)
         vc.c ++ vc.cMult ++ uTilde c1 ++ d ++ a1toi c2 ++ decom ++ chall3 ++ ivPre ++ u32le ctr
       | none => ByteArray.empty) g
 
+/-- **The challenge phase of signing from the small VOLEs**: `respondGrindBy` with `μ`, `iv_pre`,
+the masks' high bits `hi`, the IV, the batch vector commitment and the small VOLEs `sv` given. -/
+def ParamSet.respondSvBy (sk mu ivPre hi iv : ByteArray) (bavc : Bavc)
+    (sv : Array ℕ × Array ℕ) (g : Option (ByteArray × ℕ)) : m (ByteArray × ByteArray) :=
+  p.respondGvBy t byteQ sk mu ivPre hi bavc sv (p.gateValues hash5 t iv sv) g
+
 /-- **The challenge phase of signing from the masks' high bits**: `respondGrindBy` with `μ`,
 `iv_pre`, the high bits `hi`, the IV and the batch vector commitment given. -/
 def ParamSet.respondHiBy (sk mu ivPre hi iv : ByteArray) (bavc : Bavc)
     (g : Option (ByteArray × ℕ)) : m (ByteArray × ByteArray) :=
-  p.respondSvBy t byteQ sk mu ivPre hi iv bavc (p.smallVoles iv bavc.seeds) g
+  p.respondSvBy hash5 t byteQ sk mu ivPre hi iv bavc (p.smallVoles iv bavc.seeds) g
 
 /-- The challenge phase of signing reads the root key only through the masks' high bits. -/
 theorem ParamSet.respondGrindBy_eq_respondHiBy (sk : ByteArray)
     (cm : ByteArray × ByteArray × ByteArray × Bavc) (g : Option (ByteArray × ℕ)) :
-    p.respondGrindBy t byteQ sk cm g =
-      p.respondHiBy t byteQ sk cm.1 (cm.2.1.extract (p.lambda / 8) (p.lambda / 8 + ivBytes))
+    p.respondGrindBy hash5 t byteQ sk cm g =
+      p.respondHiBy hash5 t byteQ sk cm.1 (cm.2.1.extract (p.lambda / 8) (p.lambda / 8 + ivBytes))
         (p.prg (cm.2.1.extract 0 (p.lambda / 8)) cm.2.2.1 (2 ^ 31 - 1) p.hiBytes) cm.2.2.1
         cm.2.2.2 g :=
   rfl
@@ -321,12 +329,13 @@ output.** -/
 theorem ParamSet.respondSvBy_congr (sk mu ivPre hi iv : ByteArray) {b b' : Bavc}
     (sv : Array ℕ × Array ℕ) (g : Option (ByteArray × ℕ)) (hh : b.h = b'.h)
     (hg : p.grindOutput b g = p.grindOutput b' g) :
-    p.respondSvBy t byteQ sk mu ivPre hi iv b sv g = p.respondSvBy t byteQ sk mu ivPre hi iv b' sv g := by
+    p.respondSvBy hash5 t byteQ sk mu ivPre hi iv b sv g = p.respondSvBy hash5 t byteQ sk mu ivPre
+        hi iv b' sv g := by
   obtain ⟨n, sd, cs, h⟩ := b
   obtain ⟨n', sd', cs', h'⟩ := b'
   simp only at hh
   subst hh
-  simp only [ParamSet.respondSvBy, ParamSet.grindPhase, hg]
+  simp only [ParamSet.respondSvBy, ParamSet.respondGvBy, ParamSet.grindPhase, hg]
   rfl
 
 end respond
@@ -351,8 +360,8 @@ noncomputable def ParamSet.uniformRand (_x : ByteArray) :
 /-- Signing with the grinding outcome given commutes with the programming signer's oracles. -/
 theorem ParamSet.simulateQ_progSignImpl_signGrindBy (sk msg : ByteArray)
     (g : Option (ByteArray × ℕ)) :
-    simulateQ p.progSignImpl (p.signGrindBy t p.cmaQuery p.randQuery sk msg g) =
-      p.signGrindBy t p.progQuery p.uniformRand sk msg g := by
+    simulateQ p.progSignImpl (p.signGrindBy hash5 t p.cmaQuery p.randQuery sk msg g) =
+      p.signGrindBy hash5 t p.progQuery p.uniformRand sk msg g := by
   simp only [ParamSet.signGrindBy, simulateQ_bind, p.simulateQ_commitBy,
     p.simulateQ_progSignImpl_cmaQuery, p.simulateQ_progSignImpl_randQuery]
   refine bind_congr fun cm => ?_
@@ -387,29 +396,38 @@ noncomputable def ParamSet.treeView (z : ByteArray × Array ℕ × ByteArray) :
   let k ← $ᵗ p.TreeKey
   pure ((p.ggmTree z.1 z.2.1 z.2.2).realView 0 k)
 
+/-- **The finish of the tree-sampling signer, from the gate hashes**: `treeSignerFinish` with the
+gate hashes `gv` given. -/
+noncomputable def ParamSet.treeSignerFinishGv (sk : ByteArray) (s : p.TreeSignerState)
+    (V : TreeView p.TreeKey ByteArray) (gv : Array (ℕ × ℕ)) :
+    ProbComp (ByteArray × p.cmaSpec.QueryCache) :=
+  (fun z => (z.1, p.withByte s.2.2.2.2.2.1 z.2)) <$> (do
+    let r ← (do
+      let bavc ← p.bavcViewBy p.progQuery s.2.2.2.1 (p.grindHidden s.1.1) s.2.2.2.2.1 V
+      p.respondGvBy t p.progQuery sk s.2.1 s.2.2.1 (p.viewHi V) bavc
+        (p.smallVolesOf (p.viewExps s.2.2.2.1 (p.grindHidden s.1.1) V)) gv s.1.1).run
+        s.2.2.2.2.2.2
+    pure (r.1.1, p.writeGrind r.1.2 0 s.1.2 r.2))
+
 /-- **The finish of the tree-sampling signer**, from a view of the GGM tree: the batch vector
 commitment from the view, the challenge phase from the masks' high bits and the small VOLEs it
 shows, the grinding draws written into the cache. -/
 noncomputable def ParamSet.treeSignerFinish (sk : ByteArray) (s : p.TreeSignerState)
     (V : TreeView p.TreeKey ByteArray) : ProbComp (ByteArray × p.cmaSpec.QueryCache) :=
-  (fun z => (z.1, p.withByte s.2.2.2.2.2.1 z.2)) <$> (do
-    let r ← (do
-      let bavc ← p.bavcViewBy p.progQuery s.2.2.2.1 (p.grindHidden s.1.1) s.2.2.2.2.1 V
-      p.respondSvBy t p.progQuery sk s.2.1 s.2.2.1 (p.viewHi V) s.2.2.2.1 bavc
-        (p.smallVolesOf (p.viewExps s.2.2.2.1 (p.grindHidden s.1.1) V)) s.1.1).run
-        s.2.2.2.2.2.2
-    pure (r.1.1, p.writeGrind r.1.2 0 s.1.2 r.2))
+  p.treeSignerFinishGv t sk s V
+    (p.gateValues hash5 t s.2.2.2.1 (p.smallVolesOf (p.viewExps s.2.2.2.1 (p.grindHidden s.1.1) V)))
 
 /-- **The pointwise step**: on the real view at a root key, after `H0(iv)`, the batch vector
 commitment and the challenge phase from the view are the real ones. -/
 theorem ParamSet.bavcCommitBy_bind_respondHiBy (hp : p ∈ allParamSets) (hem : p.em = false)
     (sk mu ivPre iv : ByteArray) (g : Option (ByteArray × ℕ)) (k : p.TreeKey) :
     (p.bavcCommitBy p.progQuery k.1 iv >>= fun bavc =>
-        p.respondHiBy t p.progQuery sk mu ivPre (p.prg k.1 iv (2 ^ 31 - 1) p.hiBytes) iv bavc g) =
+        p.respondHiBy hash5 t p.progQuery sk mu ivPre (p.prg k.1 iv (2 ^ 31 - 1) p.hiBytes) iv bavc
+            g) =
       (p.progQuery (.inl (.inl iv)) >>= fun u =>
         p.bavcViewBy p.progQuery iv (p.grindHidden g) u.1
             ((p.ggmTree iv (p.grindHidden g) u.1).realView 0 k) >>= fun bavc =>
-          p.respondSvBy t p.progQuery sk mu ivPre
+          p.respondSvBy hash5 t p.progQuery sk mu ivPre
             (p.viewHi ((p.ggmTree iv (p.grindHidden g) u.1).realView 0 k)) iv bavc
             (p.smallVolesOf (p.viewExps iv (p.grindHidden g)
               ((p.ggmTree iv (p.grindHidden g) u.1).realView 0 k))) g) := by
@@ -430,7 +448,7 @@ theorem ParamSet.bavcCommitBy_bind_respondHiBy (hp : p ∈ allParamSets) (hem : 
   refine bind_congr fun b => ?_
   simp only [ParamSet.respondHiBy]
   rw [p.smallVoles_eq_viewExps hp hem iv hpc k u.1]
-  refine p.respondSvBy_congr t p.progQuery sk mu ivPre _ iv _ g rfl ?_
+  refine p.respondSvBy_congr hash5 t p.progQuery sk mu ivPre _ iv _ g rfl ?_
   refine p.grindOutput_congr_nodes g rfl fun c hc => ?_
   exact (p.viewNodes_realView hp iv hpc k u.1 c hc).symm
 
@@ -440,7 +458,7 @@ the tree's real view from a fresh root key, then the batch vector commitment and
 phase from the view. -/
 theorem ParamSet.run_signGrindBy_evalDistEq (hp : p ∈ allParamSets) (hem : p.em = false)
     (sk msg : ByteArray) (g : Option (ByteArray × ℕ)) (c0 : p.byteSpec.QueryCache) :
-    (p.signGrindBy t p.progQuery p.uniformRand sk msg g).run c0 =ᵈ (do
+    (p.signGrindBy hash5 t p.progQuery p.uniformRand sk msg g).run c0 =ᵈ (do
       let mu ← (p.progQuery (.inr (.mu, sk.extract 0 p.owfInputBytes ++
         owf p (sk.extract p.owfInputBytes (p.owfInputBytes + p.lambda / 8))
           (sk.extract 0 p.owfInputBytes) ++ msg))).run c0
@@ -450,7 +468,7 @@ theorem ParamSet.run_signGrindBy_evalDistEq (hp : p ∈ allParamSets) (hem : p.e
       let V ← p.treeView (iv.1.1, p.grindHidden g, u.1.1)
       (do
         let bavc ← p.bavcViewBy p.progQuery iv.1.1 (p.grindHidden g) u.1.1 V
-        p.respondSvBy t p.progQuery sk mu.1.1 ivPre.1 (p.viewHi V) iv.1.1 bavc
+        p.respondSvBy hash5 t p.progQuery sk mu.1.1 ivPre.1 (p.viewHi V) iv.1.1 bavc
           (p.smallVolesOf (p.viewExps iv.1.1 (p.grindHidden g) V)) g).run u.2) := by
   -- Strategy: `H3`'s output is a fresh root key and a fresh `iv_pre` (its two slices); draw
   -- `iv_pre` first and the root key after the IV and `H0`; then the pointwise step.
@@ -459,8 +477,8 @@ theorem ParamSet.run_signGrindBy_evalDistEq (hp : p ∈ allParamSets) (hem : p.e
       StateT p.byteSpec.QueryCache ProbComp (ByteArray × ByteArray) := fun k ivPre mu => do
     let iv ← p.progQuery (.inr (.iv, ivPre ++ mu))
     let bavc ← p.bavcCommitBy p.progQuery k iv.1
-    p.respondHiBy t p.progQuery sk mu ivPre (p.prg k iv.1 (2 ^ 31 - 1) p.hiBytes) iv.1 bavc g
-  have h1 : p.signGrindBy t p.progQuery p.uniformRand sk msg g = (do
+    p.respondHiBy hash5 t p.progQuery sk mu ivPre (p.prg k iv.1 (2 ^ 31 - 1) p.hiBytes) iv.1 bavc g
+  have h1 : p.signGrindBy hash5 t p.progQuery p.uniformRand sk msg g = (do
       let mu ← p.progQuery (.inr (.mu, sk.extract 0 p.owfInputBytes ++
         owf p (sk.extract p.owfInputBytes (p.owfInputBytes + lb))
           (sk.extract 0 p.owfInputBytes) ++ msg))
@@ -483,10 +501,10 @@ theorem ParamSet.run_signGrindBy_evalDistEq (hp : p ∈ allParamSets) (hem : p.e
   refine (EvalDistEq.bind_bind_swap _ _ _).trans ?_
   refine EvalDistEq.bind_right _ fun iv => ?_
   have hk : ∀ k : p.TreeKey, ((p.bavcCommitBy p.progQuery k.1 iv.1.1 >>= fun bavc =>
-      p.respondHiBy t p.progQuery sk mu.1.1 ivPre.1 (p.prg k.1 iv.1.1 (2 ^ 31 - 1) p.hiBytes)
+      p.respondHiBy hash5 t p.progQuery sk mu.1.1 ivPre.1 (p.prg k.1 iv.1.1 (2 ^ 31 - 1) p.hiBytes)
         iv.1.1 bavc g).run iv.2) = _ := fun k =>
     congrArg (fun z => StateT.run z iv.2)
-      (p.bavcCommitBy_bind_respondHiBy t hp hem sk mu.1.1 ivPre.1 iv.1.1 g k)
+      (p.bavcCommitBy_bind_respondHiBy hash5 t hp hem sk mu.1.1 ivPre.1 iv.1.1 g k)
   simp only [StateT.run_bind] at hk
   simp only [hk, ParamSet.treeView, bind_assoc, pure_bind]
   refine (EvalDistEq.bind_bind_swap _ _ _).trans ?_
@@ -497,16 +515,16 @@ in distribution the signer that starts with `treeSignerStart`, samples the real 
 the hidden leaves and `uhash` (`treeView`), and finishes with `treeSignerFinish`. -/
 theorem ParamSet.grindFirstSigner_evalDistEq (hp : p ∈ allParamSets) (hem : p.em = false)
     (pk sk msg : ByteArray) (c : p.cmaSpec.QueryCache) :
-    p.grindFirstSigner t pk sk msg c =ᵈ
+    p.grindFirstSigner hash5 t pk sk msg c =ᵈ
       samplingSigner (fun _ sk msg c => p.treeSignerStart sk msg c)
-        (fun _ sk _ s V => p.treeSignerFinish t sk s V) p.treeView pk sk msg c := by
+        (fun _ sk _ s V => p.treeSignerFinish hash5 t sk s V) p.treeView pk sk msg c := by
   -- Strategy: after the grinding draws, `run_signGrindBy_evalDistEq`; the rest is
   -- reassociation.
   unfold ParamSet.grindFirstSigner samplingSigner ParamSet.treeSignerStart
-    ParamSet.treeSignerFinish
+    ParamSet.treeSignerFinish ParamSet.treeSignerFinishGv
   simp only [p.simulateQ_progSignImpl_signGrindBy, map_bind, map_pure, bind_assoc, pure_bind]
   refine EvalDistEq.bind_right _ fun g => ?_
-  refine ((p.run_signGrindBy_evalDistEq t hp hem sk msg g.1 c.fst).bind_left _).trans ?_
+  refine ((p.run_signGrindBy_evalDistEq hash5 t hp hem sk msg g.1 c.fst).bind_left _).trans ?_
   simp only [bind_assoc]
   exact EvalDistEq.refl _
 
@@ -526,21 +544,22 @@ theorem ParamSet.signerGame_grindFirstSigner_le (hp : p ∈ allParamSets) (hem :
     (main : ByteArray → OracleComp ((unifSpec + p.cmaSpec) + (ByteArray →ₒ ByteArray)) α)
     (judge : ByteArray → α → QueryLog (ByteArray →ₒ ByteArray) →
       OracleComp (unifSpec + p.cmaSpec) Bool) (D : ℕ) :
-    Pr{let b ← signerGame keygen (p.grindFirstSigner t) main judge}[b = true] ≤
+    Pr{let b ← signerGame keygen (p.grindFirstSigner hash5 t) main judge}[b = true] ≤
       Pr{let b ← signerGame keygen
           (samplingSigner (fun _ sk msg c => p.treeSignerStart sk msg c)
-            (fun _ sk _ s V => p.treeSignerFinish t sk s V) (p.treeViewHybrid D))
+            (fun _ sk _ s V => p.treeSignerFinish hash5 t sk s V) (p.treeViewHybrid D))
           main judge}[b = true] +
         ∑ d ∈ Finset.range D, chalAdvantage (keyedReal p.prgAt) (keyedIdeal idealBytes)
           (simulateQ (chalRelay (KeyedTree.treeRelay
             (fun z : ByteArray × Array ℕ × ByteArray => p.ggmTree z.1 z.2.1 z.2.2) idealBytes d))
             (signerReduction keygen (fun _ sk msg c => p.treeSignerStart sk msg c)
-              (fun _ sk _ s V => p.treeSignerFinish t sk s V) main judge)) := by
+              (fun _ sk _ s V => p.treeSignerFinish hash5 t sk s V) main judge)) := by
   -- Strategy: the programming signer samples the real view (`grindFirstSigner_evalDistEq`); the
   -- signer-swap game is the challenge game of `signerReduction`, where the real views give way to
   -- the hybrid at depth `D`, depth by depth (`prEvent_chalGame_hybridView_le`).
   have h1 := (signerGame_evalDistEq keygen
-    (fun pk sk msg c => p.grindFirstSigner_evalDistEq t hp hem pk sk msg c) main judge).prEvent_eq
+    (fun pk sk msg c => p.grindFirstSigner_evalDistEq hash5 t hp hem pk sk msg c) main
+        judge).prEvent_eq
       (· = true)
   refine (le_of_eq h1).trans ?_
   rw [← chalGame_signerReduction, ← chalGame_signerReduction]

@@ -104,9 +104,10 @@ theorem size_sigFields {p : ParamSet} (hp : p ∈ allParamSets) {sig : ByteArray
 
 /-- The commitment of a reconstruction from a cache has `h1Bytes` bytes. -/
 theorem size_h_of_voleReconstructWith {p : ParamSet} (hem : p.em = false)
-    {c : p.bavcSpec.QueryCache} {t : Crt.Tables} {iv chall3 decom cc cMult : ByteArray}
+    {c : p.bavcSpec.QueryCache} {hash5 : ByteArray → ByteArray} {t : Crt.Tables} {iv chall3 decom
+        cc cMult : ByteArray}
     {r : VoleReconstruction}
-    (hr : p.voleReconstructWith (p.cacheHash0 c) (p.cacheHash1 c) t iv chall3 decom cc cMult =
+    (hr : p.voleReconstructWith (p.cacheHash0 c) (p.cacheHash1 c) hash5 t iv chall3 decom cc cMult =
       some r) : r.h.size = p.h1Bytes := by
   rw [voleReconstructWith_eq_voleFromBavc hem] at hr
   obtain ⟨keys, -, rfl⟩ := Option.map_eq_some_iff.1 hr
@@ -215,7 +216,8 @@ mirror `M` later. If the verifier reconstructs the VOLE from `M`'s hashes, with 
 every query of the reconstruction cached, and `M` has no binding break (no graph flag of the
 commitments, no bad `H0` answer), then the extracted response at `m` is the verifier's. -/
 theorem ParamSet.snapshotResponse_eq (p : ParamSet) [Fact (Irreducible p.field.modulus)]
-    (hp : p ∈ allParamSets) (hem : p.em = false) (t : Crt.Tables) {m M : p.ByteMirror}
+    (hp : p ∈ allParamSets) (hem : p.em = false) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
+        {m M : p.ByteMirror}
     (htrm : ∀ q (y : p.byteSpec.Range q),
       (⟨q, y⟩ : (q : (ByteArray ⊕ ByteArray) ⊕ (HashTag × ByteArray)) × p.byteSpec.Range q) ∈
         m.2 ↔ m.1 q = some y)
@@ -228,14 +230,14 @@ theorem ParamSet.snapshotResponse_eq (p : ParamSet) [Fact (Irreducible p.field.m
     (hm : cMult.size = p.offUTilde - p.offCMult) (hi : ivPre.size = p.offCtr - p.offIvPre)
     {chall3 decom : ByteArray} (hs : chall3.size = p.lambda / 8) {vr : VoleReconstruction}
     (hvr : p.voleReconstructWith (p.cacheHash0 (p.bavcCache M.1)) (p.cacheHash1 (p.bavcCache M.1))
-      t (p.cacheTagged M.1 .iv (ivPre ++ mu)) chall3 decom c cMult = some vr) (hvh : vr.h = h)
+      hash5 t (p.cacheTagged M.1 .iv (ivPre ++ mu)) chall3 decom c cMult = some vr) (hvh : vr.h = h)
     (hdecom : p.tau * p.comBytes ≤ decom.size)
     (hcov : ∀ qs, p.bavcQueries (p.cacheHash0 (p.bavcCache M.1)) (p.cacheHash1 (p.bavcCache M.1))
       decom (p.decodeChallenge chall3) (p.cacheTagged M.1 .iv (ivPre ++ mu)) = some qs →
         ∀ x ∈ qs, (M.1 (.inl (.inr x))).isSome)
     (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut (p.bavcTrace M.2))
     (hbad : ¬ (p.bavcCache M.1).HasBadAnswer p.uhashBad) :
-    p.snapshotResponse t m (mu ++ h ++ c ++ cMult ++ ivPre) ⟨chall3, hs⟩ =
+    p.snapshotResponse hash5 t m (mu ++ h ++ c ++ cMult ++ ivPre) ⟨chall3, hs⟩ =
       some (p.keyVector vr.qRows vr.qBar) := by
   -- `not_bindingBreak_of_states` at the snapshot and the end, on their `H0` and `H1` parts.
   classical
@@ -250,7 +252,7 @@ theorem ParamSet.snapshotResponse_eq (p : ParamSet) [Fact (Irreducible p.field.m
   obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 hum
   obtain ⟨yh, hyh⟩ := Option.isSome_iff_exists.1 hhm
   obtain ⟨l, hl⟩ := hl
-  have hnot := not_bindingBreak_of_states hp hem t (h := h)
+  have hnot := not_bindingBreak_of_states hp hem hash5 t (h := h)
     (iv := p.cacheTagged M.1 .iv (ivPre ++ mu)) (chall3, decom, c, cMult)
     (s₁ := (p.bavcCache m.1, p.bavcTrace m.2)) (s₂ := (p.bavcCache M.1, p.bavcTrace M.2))
     (fun t y => p.mem_bavcTrace.trans (htrm _ _)) hu hyh
@@ -322,16 +324,18 @@ invariant, if the verifier accepts `sig` on `msg` with the hashes of the mirror,
 the verifier is cached in the mirror, and the mirror has no binding break, then the chained
 verifier on the forged proof finds its three queries in the chain's cache and accepts. -/
 theorem chainVerify_forgedProof {p : ParamSet} [Fact (Irreducible p.field.modulus)]
-    (hp : p ∈ allParamSets) (hem : p.em = false) {t : Crt.Tables} (htab : p.tables = some t)
+    (hp : p ∈ allParamSets) (hem : p.em = false) {hash5 : ByteArray → ByteArray} {t : Crt.Tables}
+        (htab : p.tables = some t)
     (hcrt : t.crtLiftHolds = true) {pk msg sig : ByteArray}
     {M : p.ByteMirror} {τ : p.Snapshots} {C : (p.byteGames hp t).chainSpec.QueryCache}
-    (hinv : p.RouterInvExtra hp t pk ((M, τ), C))
-    (hacc : p.verifyWith t (p.cacheHashes M.1) pk msg sig = true)
-    (hcached : p.VerifierCached t M.1 pk msg sig)
+    (hinv : p.RouterInvExtra hp hash5 t pk ((M, τ), C))
+    (hacc : p.verifyWith t (p.cacheHashes hash5 M.1) pk msg sig = true)
+    (hcached : p.VerifierCached hash5 t M.1 pk msg sig)
     (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut (p.bavcTrace M.2))
     (hbad : ¬ (p.bavcCache M.1).HasBadAnswer p.uhashBad) :
     ∃ ws, (simulateQ (p.byteGames hp t).chainSpec.romImpl
-      ((p.byteGames hp t).fsChainVerifyTrace pk (p.forgedProof hp t (M, τ) pk msg sig))).run C =
+      ((p.byteGames hp t).fsChainVerifyTrace pk (p.forgedProof hp hash5 t (M, τ) pk msg sig))).run
+          C =
         pure ((true, ws), C) := by
   -- The verifier's three challenges are cached in the mirror; the router's invariant puts them
   -- in the chain's cache at the forged proof's queries; the transcript is the verifier's, with
@@ -341,25 +345,27 @@ theorem chainVerify_forgedProof {p : ParamSet} [Fact (Irreducible p.field.modulu
   simp only at htr h1 h2 h3 hsnap hextra
   obtain ⟨-, hsig, -, -, -, -⟩ := (verifyWith_eq_true_iff p t _ pk msg sig).1 hacc
   obtain ⟨hs, vr, -, hvr, hchain, hresp⟩ :=
-    verifyWith_accepts hp htab hcrt (p.size_cacheHashes_ten M.1) hacc
+    verifyWith_accepts hp htab hcrt (p.size_cacheHashes_ten hash5 M.1) hacc
   obtain ⟨-, -, -, hcov, hch⟩ := hcached
   obtain ⟨c1, c2, c3⟩ := hch vr hvr
   obtain ⟨y1, hy1⟩ := Option.isSome_iff_exists.1 c1
   obtain ⟨y2, hy2⟩ := Option.isSome_iff_exists.1 c2
   obtain ⟨y3, hy3⟩ := Option.isSome_iff_exists.1 c3
-  have hci : p.challengeInputs t M.1 pk msg sig =
-      (p.verifierMu (p.cacheHashes M.1) pk msg ++ vr.h ++ (p.sigFields sig).c ++
+  have hci : p.challengeInputs hash5 t M.1 pk msg sig =
+      (p.verifierMu (p.cacheHashes hash5 M.1) pk msg ++ vr.h ++ (p.sigFields sig).c ++
           (p.sigFields sig).cMult ++ (p.sigFields sig).ivPre,
-        p.verifierChall1 (p.cacheHashes M.1) (p.verifierMu (p.cacheHashes M.1) pk msg) vr.h
+        p.verifierChall1 (p.cacheHashes hash5 M.1) (p.verifierMu (p.cacheHashes hash5 M.1) pk msg)
+            vr.h
             (p.sigFields sig) ++ (p.sigFields sig).uTilde ++
-          p.verifierDHash (p.verifierChall1 (p.cacheHashes M.1)
-            (p.verifierMu (p.cacheHashes M.1) pk msg) vr.h (p.sigFields sig)) vr
+          p.verifierDHash (p.verifierChall1 (p.cacheHashes hash5 M.1)
+            (p.verifierMu (p.cacheHashes hash5 M.1) pk msg) vr.h (p.sigFields sig)) vr
             (p.sigFields sig).uTilde ++ (p.sigFields sig).d,
-        p.verifierChall2 (p.cacheHashes M.1) (p.verifierChall1 (p.cacheHashes M.1)
-            (p.verifierMu (p.cacheHashes M.1) pk msg) vr.h (p.sigFields sig)) vr
+        p.verifierChall2 (p.cacheHashes hash5 M.1) (p.verifierChall1 (p.cacheHashes hash5 M.1)
+            (p.verifierMu (p.cacheHashes hash5 M.1) pk msg) vr.h (p.sigFields sig)) vr
             (p.sigFields sig) ++
-          bytesOf (p.verifierA0 pk (p.verifierChall2 (p.cacheHashes M.1)
-            (p.verifierChall1 (p.cacheHashes M.1) (p.verifierMu (p.cacheHashes M.1) pk msg) vr.h
+          bytesOf (p.verifierA0 pk (p.verifierChall2 (p.cacheHashes hash5 M.1)
+            (p.verifierChall1 (p.cacheHashes hash5 M.1) (p.verifierMu (p.cacheHashes hash5 M.1) pk
+                msg) vr.h
               (p.sigFields sig)) vr (p.sigFields sig)) vr (p.sigFields sig)) (p.lambda / 8) ++
           (p.sigFields sig).a1toi ++ (p.sigFields sig).ctr) := by
     simp only [ParamSet.challengeInputs]
@@ -368,12 +374,13 @@ theorem chainVerify_forgedProof {p : ParamSet} [Fact (Irreducible p.field.modulu
   obtain ⟨m', hτ, hC1⟩ := h1 _ _ hy1
   obtain ⟨hcs, hms, hus, has, hdecs, hivs⟩ := size_sigFields hp hsig
   have hds := size_sigFields_d hp hsig
-  have ech1 : p.verifierChall1 (p.cacheHashes M.1) (p.verifierMu (p.cacheHashes M.1) pk msg) vr.h
+  have ech1 : p.verifierChall1 (p.cacheHashes hash5 M.1) (p.verifierMu (p.cacheHashes hash5 M.1) pk
+      msg) vr.h
       (p.sigFields sig) = y1.1 := by
     show p.cacheTagged M.1 .chall1 _ = _
     exact p.cacheTagged_of_eq hy1
-  have ech2 : p.verifierChall2 (p.cacheHashes M.1) (p.verifierChall1 (p.cacheHashes M.1)
-      (p.verifierMu (p.cacheHashes M.1) pk msg) vr.h (p.sigFields sig)) vr (p.sigFields sig) =
+  have ech2 : p.verifierChall2 (p.cacheHashes hash5 M.1) (p.verifierChall1 (p.cacheHashes hash5 M.1)
+      (p.verifierMu (p.cacheHashes hash5 M.1) pk msg) vr.h (p.sigFields sig)) vr (p.sigFields sig) =
         y2.1 := by
     show p.cacheTagged M.1 .chall2 _ = _
     exact p.cacheTagged_of_eq hy2
@@ -381,18 +388,21 @@ theorem chainVerify_forgedProof {p : ParamSet} [Fact (Irreducible p.field.modulu
     rw [← hchain]
     show _ = p.cacheTagged M.1 .chall3 _
     exact (p.cacheTagged_of_eq hy3).symm
-  have hs1 : (p.verifierChall1 (p.cacheHashes M.1) (p.verifierMu (p.cacheHashes M.1) pk msg) vr.h
+  have hs1 : (p.verifierChall1 (p.cacheHashes hash5 M.1) (p.verifierMu (p.cacheHashes hash5 M.1) pk
+      msg) vr.h
       (p.sigFields sig)).size = p.chall1Length := by rw [ech1]; exact y1.2
-  have hs2 : (p.verifierChall2 (p.cacheHashes M.1) (p.verifierChall1 (p.cacheHashes M.1)
-      (p.verifierMu (p.cacheHashes M.1) pk msg) vr.h (p.sigFields sig)) vr
+  have hs2 : (p.verifierChall2 (p.cacheHashes hash5 M.1) (p.verifierChall1 (p.cacheHashes hash5 M.1)
+      (p.verifierMu (p.cacheHashes hash5 M.1) pk msg) vr.h (p.sigFields sig)) vr
         (p.sigFields sig)).size = p.chall2Length := by rw [ech2]; exact y2.2
   have parse2 := p.chall2Message_append hs1 hus
-    (p.size_verifierDHash (p.verifierChall1 (p.cacheHashes M.1)
-      (p.verifierMu (p.cacheHashes M.1) pk msg) vr.h (p.sigFields sig)) vr
+    (p.size_verifierDHash (p.verifierChall1 (p.cacheHashes hash5 M.1)
+      (p.verifierMu (p.cacheHashes hash5 M.1) pk msg) vr.h (p.sigFields sig)) vr
       (p.sigFields sig).uTilde) hds
   have parse3 := p.chall3Message_append (lambda_mod_eight p hp) hs2
-    (verifierA0_lt hp pk (p.verifierChall2 (p.cacheHashes M.1) (p.verifierChall1 (p.cacheHashes M.1)
-      (p.verifierMu (p.cacheHashes M.1) pk msg) vr.h (p.sigFields sig)) vr (p.sigFields sig)) vr
+    (verifierA0_lt hp pk (p.verifierChall2 (p.cacheHashes hash5 M.1) (p.verifierChall1
+        (p.cacheHashes hash5 M.1)
+      (p.verifierMu (p.cacheHashes hash5 M.1) pk msg) vr.h (p.sigFields sig)) vr (p.sigFields sig))
+          vr
       (p.sigFields sig)) has (ctr := (p.sigFields sig).ctr)
   simp only [ParamSet.forgedProof, hci, hτ, Option.getD_some]
   simp only [KnowledgeExtractionFamily.fsChainVerifyTrace, KnowledgeExtractionFamily.fsChainTrace,
@@ -410,7 +420,7 @@ theorem chainVerify_forgedProof {p : ParamSet} [Fact (Irreducible p.field.modulu
   intro hrej
   refine hrej ?_
   have e3 : (⟨(p.sigFields sig).chall3, hs⟩ : p.RawChallenge) = y3 := Subtype.ext ech3.symm
-  have hR := p.snapshotResponse_eq hp hem t (hsnap _ _ hτ).2.2 htr (hsnap _ _ hτ).1
+  have hR := p.snapshotResponse_eq hp hem hash5 t (hsnap _ _ hτ).2.2 htr (hsnap _ _ hτ).1
     (hsnap _ _ hτ).2.1 (hextra _ _ hτ) (p.size_cacheTagged _ _ _)
     (size_h_of_voleReconstructWith hem hvr) hcs hms hivs hs hvr rfl hdecs hcov hflag hbad
   rw [e3] at hR hresp

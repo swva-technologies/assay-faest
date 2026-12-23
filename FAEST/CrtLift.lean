@@ -257,9 +257,9 @@ def ParamSet.challengeDelta (p : ParamSet) (t : Crt.Tables) (chall3 : ByteArray)
   matMulTbl t.wCrt (slice (bitsOf chall3) 0 (p.lambda - p.wGrind)) p.lambda
 
 /-- The verifier's VOLE reconstruction uses the key `challengeDelta`. -/
-theorem voleReconstructWith_delta {p : ParamSet} {hash0 hash1 : ByteArray → ByteArray}
+theorem voleReconstructWith_delta {p : ParamSet} {hash0 hash1 hash5 : ByteArray → ByteArray}
     {t : Crt.Tables} {iv chall3 decom c cMult : ByteArray} {r : VoleReconstruction}
-    (h : p.voleReconstructWith hash0 hash1 t iv chall3 decom c cMult = some r) :
+    (h : p.voleReconstructWith hash0 hash1 hash5 t iv chall3 decom c cMult = some r) :
     r.delta = p.challengeDelta t chall3 := by
   unfold ParamSet.voleReconstructWith at h
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h
