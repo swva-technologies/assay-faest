@@ -284,7 +284,11 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   verifier's points and programs each `chall_3`. The step from the programming signer to the
   simulator is assumed (`SimulatesSigner`, for the given forger): it is the zero-knowledge step
   of the specification's Theorem 10.42 (hiding of the VOLE commitment through the PRG, the
-  masked responses uniform) and is not proved here. `ByteOverlay.lean` reduces the simulator's
+  masked responses uniform) and is not proved here. Toward that step, `ByteGrind.lean` shows
+  that the programming signer may draw its grinding challenges first: whether a `chall_3` is
+  accepted depends on `chall_3` alone (the grinding check and the opening's node count), so
+  programmed grinding is fresh draws until one is accepted, independent of the commitment, and
+  swaps to the front in distribution (`signerOn_progSignImpl_evalDistEq`). `ByteOverlay.lean` reduces the simulator's
   game to byte-level EUF-NMA with Assay's overlay forger: a verification that asks a programmed
   `chall_3` point has a chain `pk ‖ msg → μ → chall_1 → chall_2` to it from the forged message,
   and the simulator's point has one from a signed message, so two distinct inputs among the
