@@ -83,6 +83,17 @@ theorem ParamSet.sameChall_of_mem_support_bavcRun (s : p.TreeSignerState)
   rw [p.sameChall_of_mem_support_progQuery ys.2 (q := .inl (.inr _)) rfl h hh q hq]
   exact p.sameChall_of_mem_support_mapM_progQuery _ _ _ ys hys q hq
 
+/-- The leaf hash's key keeps the challenge entries. -/
+theorem ParamSet.sameChall_of_mem_support_uhashBy (b : p.byteSpec.QueryCache) (iv : ByteArray) (z)
+    (hz : z ∈ support ((p.uhashBy p.progQuery iv).run b)) : p.SameChall b z.2 := by
+  unfold ParamSet.uhashBy at hz
+  split_ifs at hz
+  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
+    rw [hz]; exact fun _ _ => rfl
+  · simp only [StateT.run_map, support_map, Set.mem_image] at hz
+    obtain ⟨u, hu, rfl⟩ := hz
+    exact p.sameChall_of_mem_support_progQuery b (q := .inl (.inl _)) rfl u hu
+
 /-- The key-free start keeps the challenge entries, and passes on the cache it was given. -/
 theorem ParamSet.sameChall_of_mem_support_pkStart (owfIn owfOut msg : ByteArray)
     (c : p.cmaSpec.QueryCache) (a) (ha : a ∈ support (p.pkStart owfIn owfOut msg c)) :
@@ -91,7 +102,7 @@ theorem ParamSet.sameChall_of_mem_support_pkStart (owfIn owfOut msg : ByteArray)
   simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at ha
   obtain ⟨g, -, mu, hmu, ivPre, -, iv, hiv, u, hu, rfl⟩ := ha
   refine ⟨rfl, fun q hq => ?_⟩
-  rw [p.sameChall_of_mem_support_progQuery iv.2 (q := .inl (.inl _)) rfl u hu q hq,
+  rw [p.sameChall_of_mem_support_uhashBy iv.2 _ u hu q hq,
     p.sameChall_of_mem_support_progQuery mu.2 (q := .inr (.iv, _)) rfl iv hiv q hq,
     p.sameChall_of_mem_support_progQuery c.fst (q := .inr (.mu, _)) rfl mu hmu q hq]
 

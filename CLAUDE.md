@@ -94,7 +94,7 @@ FAEST/
   ByteGrind.lean         The programming signer draws its grinding challenges first, in distribution (proofs)
   GgmTree.lean           The GGM tree node by node: a recursion on the node index; hidden paths closed upwards (proofs)
   GgmOpening.lean        The opening reads only nodes off the hidden paths (proofs)
-  GgmView.lean           The GGM tree with its hidden seeds' expansions as Assay's keyed tree; the view the signer reads (proofs)
+  GgmView.lean           The GGM tree with its hidden seeds' expansions (EM: commitment and expansion) as Assay's keyed tree; the view (proofs)
   GgmSigner.lean         The signer from the tree's view; its paths and hidden seeds give way to uniform strings, PRG hybrid (proofs)
   CrtProduct.lean        The CRT tables compute the product u · Δ: gates, recombination, linearity in u (proofs)
   MaskCorrelation.lean   The masks' VOLE correlation q̄ = v̄ + ū · Δ for honest commitments (proofs)
@@ -118,7 +118,7 @@ FAEST/
   KeyRecovery.lean       An overlap in the key-free game reveals the key: the named overlapSolver (proofs)
   KeyFreeHonest.lean     The key-free signer with honest chall_1, chall_2 queries (proofs)
   KeyFreeSim.lean        The key-free signer is the programming signer of a simulator from the public key (proofs)
-  RomUnforgeable.lean    EUF-CMA with H5 a random oracle, no simulator assumption: key recovery + PRG + statistical terms (proofs)
+  RomUnforgeable.lean    EUF-CMA with H5 a random oracle, no simulator assumption: key recovery + PRG + statistical terms; FAEST-EM with E_x(k) ⊕ k key recovery and the PRG's almost-injectivity game (proofs)
   Witness.lean           The extended witness
   Prover.lean            The QuickSilver prover for the OWF, on polynomials in Δ
   Sign.lean              Signing (executable): challenges, grinding, encoding

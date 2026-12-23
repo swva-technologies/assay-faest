@@ -512,16 +512,16 @@ example (p : ParamSet) (t : Crt.Tables) (pk sk msg : ByteArray) (c : p.cmaSpec.Q
 
 -- The programming signer (grinding drawn first) samples the GGM tree's view.
 open OracleSpec OracleComp Assay.RandomOracle in
-example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = false)
+example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets)
     (pk sk msg : ByteArray) (c : p.cmaSpec.QueryCache) :
     p.grindFirstSigner hash5 t pk sk msg c =ᵈ
       samplingSigner (fun _ sk msg c => p.treeSignerStart sk msg c)
         (fun _ sk _ s V => p.treeSignerFinish hash5 t sk s V) p.treeView pk sk msg c :=
-  p.grindFirstSigner_evalDistEq hash5 t hp hem pk sk msg c
+  p.grindFirstSigner_evalDistEq hash5 t hp pk sk msg c
 
 -- The GGM paths to the hidden leaves and the hidden seeds are pseudorandom, for the signer.
 open OracleSpec OracleComp Assay.RandomOracle ENNReal in
-example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = false)
+example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets)
     {α : Type} (keygen : ProbComp (ByteArray × ByteArray))
     (main : ByteArray → OracleComp ((unifSpec + p.cmaSpec) + (ByteArray →ₒ ByteArray)) α)
     (judge : ByteArray → α → QueryLog (ByteArray →ₒ ByteArray) →
@@ -536,7 +536,7 @@ example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = 
             (fun z : ByteArray × Array ℕ × ByteArray => p.ggmTree z.1 z.2.1 z.2.2) idealBytes d))
             (signerReduction keygen (fun _ sk msg c => p.treeSignerStart sk msg c)
               (fun _ sk _ s V => p.treeSignerFinish hash5 t sk s V) main judge)) :=
-  p.signerGame_grindFirstSigner_le hash5 t hp hem keygen main judge D
+  p.signerGame_grindFirstSigner_le hash5 t hp keygen main judge D
 
 -- EUF-CMA with `H5` as a random oracle, reduced to two named key-recovery solvers (no simulator
 -- assumption).
@@ -577,6 +577,48 @@ example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = 
         (qS * qH + qS.choose 2 * 2) * (2 ^ (8 * ivBytes) : ℝ≥0∞)⁻¹ +
         qS * (2 * (2 ^ p.lambda : ℝ≥0∞)⁻¹) :=
   p.prEvent_h5CmaExperiment_le t hp hem htab hcrt hbasis hshape gen key0 hkey0 hgen hr hpk main hS hH
+    hD
+
+-- EUF-CMA of the FAEST-EM sets with `H5` as a random oracle, reduced to EM key recovery
+-- (`E_x(k) ⊕ k = y`) by two named solvers, and the PRG's almost-injectivity game.
+open OracleSpec OracleComp Assay.RandomOracle ENNReal in
+example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = true)
+    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
+    (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
+    (gen : ProbComp (ByteArray × ByteArray)) (key0 : ByteArray)
+    (hkey0 : key0.size = p.lambda / 8)
+    (hgen : ∀ keys ∈ support gen, keys.2.size = p.owfInputBytes + p.lambda / 8 ∧
+      keyAccepted (keys.2.extract p.owfInputBytes (p.owfInputBytes + p.lambda / 8)) = true ∧
+      (p.extendWitness (keys.2.extract p.owfInputBytes (p.owfInputBytes + p.lambda / 8))
+        (keys.2.extract 0 p.owfInputBytes)).size = p.ell / 8 ∧
+      (p.extendWitness key0 (keys.2.extract 0 p.owfInputBytes)).size = p.ell / 8 ∧
+      keys.1 = keys.2.extract 0 p.owfInputBytes ++ owf p (keys.2.extract p.owfInputBytes
+        (p.owfInputBytes + p.lambda / 8)) (keys.2.extract 0 p.owfInputBytes))
+    (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.emRelation)
+    (hpk : Prod.fst <$> hr.gen = Prod.fst <$> gen)
+    (main : ByteArray → OracleComp ((unifSpec + (p.cmaSpec + p.h5Spec)) + (ByteArray →ₒ ByteArray))
+      (ByteArray × ByteArray)) {qS qH : ℕ}
+    (hS : ∀ pk, (main pk).IsQueryBoundP
+      (IsWorldSignQuery p.cmaSpec ByteArray ByteArray p.H5In H5Out) qS)
+    (hH : ∀ pk, (main pk).IsQueryBoundP
+      (IsWorldHashQuery p.cmaSpec ByteArray ByteArray p.H5In H5Out) qH)
+    {D : ℕ} (hD : 4 * p.leaves ≤ 2 ^ D) :
+    Pr{let b ← p.h5CmaExperiment t gen main}[b = true] ≤
+      Pr{let b ← hardRelationExperiment hr (p.h5KfSolver t hp D key0 main)}[b = true] +
+        Pr{let b ← hardRelationExperiment hr (p.overlapSolver t D key0 main)}[b = true] +
+        ∑ d ∈ Finset.range D, chalAdvantage (keyedReal p.prgAt) (keyedIdeal idealBytes)
+          (simulateQ (chalRelay (KeyedTree.treeRelay
+            (fun z : ByteArray × Array ℕ × ByteArray => p.ggmTree z.1 z.2.1 z.2.2) idealBytes d))
+            (p.h5SignerReduction t gen main)) +
+        Pr{let z ← p.h5InjectivityAdversary t gen D key0 main}[p.InjectivityWin z] +
+        p.byteNmaErrorEm (qH + qS * (p.tau + 6)) +
+        ((qH + qS * 3 + 3 : ℕ) : ℝ≥0∞) ^ 2 * p.collisionCost +
+        2 * ((qS * qH + qS.choose 2 * (2 + grindFuel : ℕ)) * p.programCost) +
+        (qH * (2 * qS / 256 ^ (p.lambda / 8)) + qS.choose 2 / 256 ^ (p.lambda / 8)) +
+        (qS * qH + qS.choose 2 * 2) * (2 ^ (8 * ivBytes) : ℝ≥0∞)⁻¹ +
+        qS * (2 * (2 ^ p.lambda : ℝ≥0∞)⁻¹) :=
+  p.prEvent_h5CmaExperiment_le_em t hp hem htab hcrt hbasis hshape gen key0 hkey0 hgen hr hpk main hS hH
     hD
 
 end FAEST

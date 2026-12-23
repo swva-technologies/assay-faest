@@ -321,7 +321,7 @@ theorem ParamSet.treeViewHybrid_viewShift_evalDistEq (hp : p ∈ allParamSets) {
   unfold ParamSet.treeViewHybrid
   rw [map_bind]
   refine EvalDistEq.bind_right _ fun k => ?_
-  have h1 := p.hybridView_maskExps_evalDistEq z.1 z.2.1 z.2.2 (D := D) (p.hiddenMasks z.2.1 x)
+  have h1 := p.hybridView_maskExps_evalDistEq hp z.1 z.2.1 z.2.2 (D := D) (p.hiddenMasks z.2.1 x)
     (fun a ha => by
       obtain ⟨i, hi, rfl⟩ := List.mem_map.1 ha
       have hi := List.mem_range.1 hi
@@ -345,12 +345,11 @@ theorem ParamSet.viewNodes_viewShift (iv : ByteArray) (hidden : Array ℕ) (x : 
   rw [ParamSet.viewShift, p.viewNodes_mapAt_root, p.viewNodes_maskExps]
 
 /-- The view shift moves the root's high bits by `A`. -/
-theorem ParamSet.viewHi_viewShift {V : TreeView p.TreeKey ByteArray} {b : ByteArray}
+theorem ParamSet.viewHi_viewShift (hp : p ∈ allParamSets) {V : TreeView p.TreeKey ByteArray} {b : ByteArray}
     (hidden : Array ℕ) (x : ℕ → ℕ) (hb : (V 0).2 = [b]) (hbs : b.size = p.hiBytes) (A : ℕ) :
     p.viewHi (p.viewShift hidden x A V) = bytesOf (bitsOf (p.viewHi V) ^^^ A) p.hiBytes := by
-  have h0 : (p.maskExps (p.hiddenMasks hidden x) V 0) = V 0 :=
-    p.maskExps_of_forall_ne _ V (β := 0) fun a _ h => by omega
-  rw [ParamSet.viewShift, p.viewHi_mapAt_root (by rw [h0, hb]) hbs, p.viewHi_maskExps]
+  have h0 : (p.maskExps (p.hiddenMasks hidden x) V 0) = V 0 := p.maskExps_hiddenMasks_zero hp V
+  rw [ParamSet.viewShift, p.viewHi_mapAt_root (by rw [h0, hb]) hbs, p.viewHi_maskExps hp]
 
 /-- The batch vector commitment reads only the commitments and the nodes off the hidden paths,
 so the view shift leaves it. -/
@@ -486,7 +485,8 @@ theorem ParamSet.swapShifts_shiftR (hp : p ∈ allParamSets) [Fact (Irreducible 
 /-- **A view of the right shape**: each hidden leaf's expansion one string of `voleBytes`
 bytes, the root's high bits one string of `hiBytes` bytes. -/
 def ParamSet.ViewSized (hidden : Array ℕ) (V : TreeView p.TreeKey ByteArray) : Prop :=
-  (∀ i < p.tau, ∃ b, (V (2 * p.posInTree i hidden[i]! + 1)).2 = [b] ∧ b.size = p.voleBytes) ∧
+  (∀ i < p.tau, ∃ c b, (V (p.expNode (p.posInTree i hidden[i]!))).2 = p.expList c b ∧
+    b.size = p.voleBytes) ∧
     ∃ b, (V 0).2 = [b] ∧ b.size = p.hiBytes
 
 /-- Views of the hybrid tree have the right shape. -/
@@ -510,43 +510,42 @@ theorem ParamSet.nodup_hiddenMasks {hidden : Array ℕ} (hvalid : ∀ i < p.tau,
   exact (p.posInTree_inj ha (hvalid a ha) hb (hvalid b hb) h).1
 
 /-- The view shift keeps the shape. -/
-theorem ParamSet.viewSized_viewShift {hidden : Array ℕ}
+theorem ParamSet.viewSized_viewShift (hp : p ∈ allParamSets) {hidden : Array ℕ}
     (hvalid : ∀ i < p.tau, hidden[i]! < p.width i) {V : TreeView p.TreeKey ByteArray}
     (hV : p.ViewSized hidden V) (x : ℕ → ℕ) (A : ℕ) :
     p.ViewSized hidden (p.viewShift hidden x A V) := by
   obtain ⟨hexp, b0, hb0, hb0s⟩ := hV
   refine ⟨fun i hi => ?_, ?_⟩
-  · obtain ⟨b, hb, hbs⟩ := hexp i hi
+  · obtain ⟨c, b, hb, hbs⟩ := hexp i hi
     have hmem : (p.posInTree i hidden[i]!, x i) ∈ p.hiddenMasks hidden x :=
       List.mem_map.2 ⟨i, List.mem_range.2 hi, rfl⟩
     have h1 := p.maskExps_of_mem (p.nodup_hiddenMasks hvalid x) V hmem
     simp only at h1
-    refine ⟨bytesOf (x i ^^^ bitsOf b) b.size, ?_, by simp [bytesOf, Assay.size_toLE, hbs]⟩
-    simp only [ParamSet.viewShift, TreeView.mapAt, show 2 * p.posInTree i hidden[i]! + 1 ≠ 0 by
-      omega, ↓reduceIte, h1, hb, xorOuts, List.map_cons, List.map_nil]
-  · have h0 : (p.maskExps (p.hiddenMasks hidden x) V 0) = V 0 :=
-      p.maskExps_of_forall_ne _ V (β := 0) fun a _ h => by omega
+    refine ⟨c, bytesOf (x i ^^^ bitsOf b) b.size, ?_, by simp [bytesOf, Assay.size_toLE, hbs]⟩
+    simp only [ParamSet.viewShift, TreeView.mapAt,
+      p.expNode_ne_zero hp (p.posInTree_ge i hidden[i]!), ↓reduceIte, h1, hb, p.expMask_expList]
+  · have h0 : (p.maskExps (p.hiddenMasks hidden x) V 0) = V 0 := p.maskExps_hiddenMasks_zero hp V
     refine ⟨bytesOf (A ^^^ bitsOf b0) b0.size, ?_, by simp [bytesOf, Assay.size_toLE, hb0s]⟩
     simp [ParamSet.viewShift, TreeView.mapAt, h0, hb0, xorOuts]
 
 /-- The view shift moves tree `i`'s hidden leaf's expansion by `x i`, for a view of the right
 shape with valid hidden leaves and masks in range. -/
-theorem ParamSet.viewExps_viewShift {hidden : Array ℕ}
+theorem ParamSet.viewExps_viewShift (hp : p ∈ allParamSets) {hidden : Array ℕ}
     (hvalid : ∀ i < p.tau, hidden[i]! < p.width i) {V : TreeView p.TreeKey ByteArray}
     (hV : p.ViewSized hidden V) (x : ℕ → ℕ) (hx : ∀ i < p.tau, x i < 2 ^ (8 * p.voleBytes)) (A : ℕ)
     (iv : ByteArray) {i : ℕ} (hi : i < p.tau) :
     p.viewExps iv hidden (p.viewShift hidden x A V) i =
       (p.viewExps iv hidden V i).setIfInBounds hidden[i]!
         ((p.viewExps iv hidden V i)[hidden[i]!]! ^^^ x i) := by
-  rw [ParamSet.viewShift, p.viewExps_mapAt_root]
+  rw [ParamSet.viewShift, p.viewExps_mapAt_root hp]
   exact p.viewExps_maskExps iv hvalid x hV.1 hx hi
 
 /-- The view shift moves the root's high bits by `A`, for a view of the right shape. -/
-theorem ParamSet.viewHi_viewShift' {hidden : Array ℕ} {V : TreeView p.TreeKey ByteArray}
+theorem ParamSet.viewHi_viewShift' (hp : p ∈ allParamSets) {hidden : Array ℕ} {V : TreeView p.TreeKey ByteArray}
     (hV : p.ViewSized hidden V) (x : ℕ → ℕ) (A : ℕ) :
     p.viewHi (p.viewShift hidden x A V) = bytesOf (bitsOf (p.viewHi V) ^^^ A) p.hiBytes := by
   obtain ⟨-, b, hb, hbs⟩ := hV
-  exact p.viewHi_viewShift hidden x hb hbs A
+  exact p.viewHi_viewShift hp hidden x hb hbs A
 
 /-- The view's high bits have `hiBytes` bytes, for a view of the right shape. -/
 theorem ParamSet.size_viewHi {hidden : Array ℕ} {V : TreeView p.TreeKey ByteArray}
@@ -685,12 +684,12 @@ theorem ParamSet.gvPhase_eq_swapped (hp : p ∈ allParamSets) (htab : p.tables =
   have hLv : L < 2 ^ (8 * p.voleBytes) := lt_of_lt_of_le hL
     (Nat.pow_le_pow_right (by omega) (by unfold ParamSet.voleBytes ParamSet.ellHat; omega))
   -- The expansions after the two moves.
-  have hVL : p.ViewSized hidden VL := p.viewSized_viewShift hvalid hV _ _
+  have hVL : p.ViewSized hidden VL := p.viewSized_viewShift hp hvalid hV _ _
   have hrL : ∀ i < p.tau, p.viewExps iv hidden VL i = p.shiftR chall3 r (fun _ => L) i :=
-    fun i hi => p.viewExps_viewShift hvalid hV _ (fun _ _ => hLv) 0 iv hi
+    fun i hi => p.viewExps_viewShift hp hvalid hV _ (fun _ _ => hLv) 0 iv hi
   have hr' : ∀ i < p.tau, p.viewExps iv hidden V' i =
       p.shiftR chall3 r (fun i => p.maskShift ρ i ^^^ L) i := fun i hi => by
-    rw [p.viewExps_viewShift hvalid hVL _ (fun i _ => p.maskShift_lt ρ i) _ iv hi]
+    rw [p.viewExps_viewShift hp hvalid hVL _ (fun i _ => p.maskShift_lt ρ i) _ iv hi]
     change p.shiftR chall3 (p.viewExps iv hidden VL) (p.maskShift ρ) i = _
     have : p.shiftR chall3 (p.viewExps iv hidden VL) (p.maskShift ρ) i =
         p.shiftR chall3 (p.shiftR chall3 r fun _ => L) (p.maskShift ρ) i := by
@@ -764,7 +763,7 @@ theorem ParamSet.gvPhase_eq_swapped (hp : p ∈ allParamSets) (htab : p.tables =
       matMulTbl t.wCrt (ρ m) p.lambda ^^^ Crt.pmul (η m) t.mTree = δ m := fun m _ =>
     p.maskPreimage_spec hp htab hcrt hshape (hδlt m)
   have hviewHi : p.viewHi V' = p.hiShift (p.viewHi V) η := by
-    rw [p.viewHi_viewShift' hVL, p.viewHi_viewShift' hV, Nat.xor_zero]
+    rw [p.viewHi_viewShift' hp hVL, p.viewHi_viewShift' hp hV, Nat.xor_zero]
     simp only [bitsOf, bytesOf, ParamSet.hiShift]
     rw [← p.size_viewHi hV, Assay.toLE_ofLE]
   have hsw := p.a0Phase_swapped t hp htab hcrt hbasis hshape g w w0 owfIn owfOut mu ivPre

@@ -349,7 +349,11 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   `prEvent_h5CmaExperiment_le` chains these with the grinding-first and GGM-tree hybrids: two
   named key-recovery solvers, the PRG's multi-key challenge advantages of named reductions, and
   statistical terms (non-EM sets, given the tables' lift, basis-identity and shape checks, which
-  `lake exe crt_tables` tests).
+  `lake exe crt_tables` tests). For FAEST-EM a leaf's key is its seed (no `H0` split), so the
+  tree's view shows a hidden leaf's commitment and VOLE expansion together; the chain above runs
+  unchanged on all sets, and `prEvent_h5CmaExperiment_le_em` closes it with the EM no-message
+  bound: the solvers recover a key with `E_x(k) ⊕ k = y`, and the binding term adds the success
+  of the named adversary `h5InjectivityAdversary` in the PRG's almost-injectivity game.
 
 ## Verification
 

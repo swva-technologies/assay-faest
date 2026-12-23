@@ -56,7 +56,22 @@ def ParamSet.viewLeaves (iv : ByteArray) (hidden : Array ℕ) (V : TreeView p.Tr
   (List.range (p.width i)).map fun j =>
     if (p.hiddenPaths hidden).1[p.posInTree i j]! then
       (ByteArray.empty, (V (p.posInTree i j)).2.headD ByteArray.empty)
+    else if p.em then p.leafCommit (p.viewKey iv hidden V (p.posInTree i j)) iv uhash i
     else p.leafCommitOfExp (p.leafExpansion (p.viewKey iv hidden V (p.posInTree i j)) iv i) uhash
+
+/-- The node of the keyed tree that shows a hidden leaf `α`'s expansion for the small VOLEs: the
+leaf's left child for FAEST, the leaf itself for FAEST-EM. -/
+def ParamSet.expNode (α : ℕ) : ℕ := if p.em then α else 2 * α + 1
+
+/-- The expansion among what that node shows: its only output for FAEST, the second (after the
+commitment) for FAEST-EM. -/
+def ParamSet.expOf (l : List ByteArray) : ByteArray :=
+  if p.em then l.getD 1 ByteArray.empty else l.headD ByteArray.empty
+
+/-- A leaf's seed from its key in the small tree `i`: the first `λ` bits of its expansion for
+FAEST, the key itself for FAEST-EM. -/
+def ParamSet.seedOfKey (key iv : ByteArray) (i : ℕ) : ByteArray :=
+  if p.em then key else (p.leafExpansion key iv i).extract 0 (p.lambda / 8)
 
 /-- The leaves' expansions for the small VOLE of tree `i`, from a view: a hidden seed's as the
 view shows it; another leaf's from its key. -/
@@ -64,9 +79,9 @@ def ParamSet.viewExps (iv : ByteArray) (hidden : Array ℕ) (V : TreeView p.Tree
     (i : ℕ) : Array ℕ :=
   (Array.range (p.width i)).map fun j =>
     if (p.hiddenPaths hidden).1[p.posInTree i j]! then
-      bitsOf ((V (2 * p.posInTree i j + 1)).2.headD ByteArray.empty)
-    else bitsOf (p.prg ((p.leafExpansion (p.viewKey iv hidden V (p.posInTree i j)) iv i).extract 0
-      (p.lambda / 8)) iv (i ^^^ 2 ^ 31) p.voleBytes)
+      bitsOf (p.expOf (V (p.expNode (p.posInTree i j))).2)
+    else bitsOf (p.prg (p.seedOfKey (p.viewKey iv hidden V (p.posInTree i j)) iv i) iv
+      (i ^^^ 2 ^ 31) p.voleBytes)
 
 /-- The GGM tree's nodes from a view: blank on the hidden paths. -/
 def ParamSet.viewNodes (iv : ByteArray) (hidden : Array ℕ) (V : TreeView p.TreeKey ByteArray) :
@@ -81,8 +96,13 @@ section generic
 
 variable {m : Type → Type} [Monad m] (byteQ : (q : _) → m (p.byteSpec.Range q))
 
-/-- **The batch vector commitment from a view of the GGM tree**, with `uhash = H0(iv)` given and
-`H1` asked through `byteQ` as in `bavcCommitBy` (FAEST, not FAEST-EM): `H1` of each small tree's
+/-- The leaf hash's key as the signer gets it: `H0(iv)` asked through `byteQ` for FAEST, none
+(the empty string) for FAEST-EM, whose leaf commitments are not hashed. -/
+def ParamSet.uhashBy (iv : ByteArray) : m ByteArray :=
+  if p.em then pure ByteArray.empty else (fun u => u.1) <$> byteQ (.inl (.inl iv))
+
+/-- **The batch vector commitment from a view of the GGM tree**, with the leaf hash's key `uhash`
+given and `H1` asked through `byteQ` as in `bavcCommitBy`: `H1` of each small tree's
 commitments, `h = H1` of their concatenation; the nodes blank on the hidden paths, the hidden
 leaves without seeds. -/
 def ParamSet.bavcViewBy (iv : ByteArray) (hidden : Array ℕ) (uhash : ByteArray)
@@ -109,7 +129,7 @@ theorem ParamSet.getElem!_ggmNodes (hp : p ∈ allParamSets) (rootKey iv : ByteA
   simp only [show β < 2 * (p.leaves - 1) + 1 by omega, ↓reduceIte]
 
 /-- **The real view's commitments are the tree's**, on FAEST's parameter sets. -/
-theorem ParamSet.commitLeaves_snd_eq_viewLeaves (hp : p ∈ allParamSets) (hem : p.em = false)
+theorem ParamSet.commitLeaves_snd_eq_viewLeaves (hp : p ∈ allParamSets)
     (iv : ByteArray) {hidden : Array ℕ} (hpc : ParentClosed (p.hiddenPaths hidden).1)
     (k : p.TreeKey) (uhash : ByteArray) {i : ℕ} (hi : i < p.tau) :
     (p.commitLeaves (p.ggmNodes k.1 iv) iv uhash i).map Prod.snd =
@@ -121,11 +141,16 @@ theorem ParamSet.commitLeaves_snd_eq_viewLeaves (hp : p ∈ allParamSets) (hem :
   refine List.map_congr_left fun j hj => ?_
   have hj' : j < p.width i := List.mem_range.mp hj
   have hlt := p.posInTree_lt hi hj'
-  simp only [Function.comp_apply, p.getElem!_ggmNodes hp _ _ hlt, leafCommit_eq hem]
-  split_ifs with hm
-  · rw [p.realView_ggmTree_markedLeaf hp hem iv hpc k hi hj' hm]
-    rfl
+  simp only [Function.comp_apply, p.getElem!_ggmNodes hp _ _ hlt]
+  split_ifs with hm hem
+  · cases hem : p.em
+    · rw [leafCommit_eq hem, p.realView_ggmTree_markedLeaf hp hem iv hpc k hi hj' hm]
+      rfl
+    · rw [p.realView_ggmTree_markedLeaf_em hp hem iv hpc k hi hj' hm, leafCommit_em hem]
+      rfl
   · rw [p.viewKey_realView iv hidden k hpc _ hlt (by simpa using hm)]
+  · rw [p.viewKey_realView iv hidden k hpc _ hlt (by simpa using hm),
+      leafCommit_eq (by simpa using hem)]
     rfl
 
 /-- The concatenated commitments read only the commitments. -/
@@ -133,44 +158,56 @@ theorem concatComs_congr {l l' : List (ByteArray × ByteArray)}
     (h : l.map Prod.snd = l'.map Prod.snd) : concatComs l = concatComs l' := by
   unfold concatComs; rw [h]
 
-/-- **The batch vector commitment is the one from the real view**, after `H0(iv)`, with the
-tree's nodes and seeds, on FAEST's parameter sets. -/
+/-- The batch vector commitment asks the leaf hash's key first. -/
+theorem ParamSet.bavcCommitBy_eq_uhashBy {m : Type → Type} [Monad m] [LawfulMonad m]
+    (byteQ : (q : _) → m (p.byteSpec.Range q)) (rootKey iv : ByteArray) :
+    p.bavcCommitBy byteQ rootKey iv = (p.uhashBy byteQ iv >>= fun uhash => do
+      let trees := (List.range p.tau).map (p.commitLeaves (p.ggmNodes rootKey iv) iv uhash)
+      let ys ← trees.mapM fun l => byteQ (.inl (.inr (concatComs l)))
+      let h ← byteQ (.inl (.inr ((ys.map Subtype.val).foldl (· ++ ·) ByteArray.empty)))
+      return ⟨p.ggmNodes rootKey iv, (trees.flatMap fun l => l.map Prod.fst).toArray,
+        (trees.flatMap fun l => l.map Prod.snd).toArray, h.1⟩) := by
+  unfold ParamSet.bavcCommitBy ParamSet.uhashBy
+  cases p.em <;> simp
+
+/-- **The batch vector commitment is the one from the real view**, after the leaf hash's key,
+with the tree's nodes and seeds, on FAEST's parameter sets. -/
 theorem ParamSet.bavcCommitBy_eq_bavcViewBy {m : Type → Type} [Monad m] [LawfulMonad m]
-    (byteQ : (q : _) → m (p.byteSpec.Range q)) (hp : p ∈ allParamSets) (hem : p.em = false)
+    (byteQ : (q : _) → m (p.byteSpec.Range q)) (hp : p ∈ allParamSets)
     (iv : ByteArray) {hidden : Array ℕ} (hpc : ParentClosed (p.hiddenPaths hidden).1)
     (k : p.TreeKey) :
-    p.bavcCommitBy byteQ k.1 iv = (byteQ (.inl (.inl iv)) >>= fun u =>
+    p.bavcCommitBy byteQ k.1 iv = (p.uhashBy byteQ iv >>= fun u =>
       (fun b => Bavc.mk (p.ggmNodes k.1 iv)
-          (((List.range p.tau).map (p.commitLeaves (p.ggmNodes k.1 iv) iv u.1)).flatMap
+          (((List.range p.tau).map (p.commitLeaves (p.ggmNodes k.1 iv) iv u)).flatMap
             fun l => l.map Prod.fst).toArray b.coms b.h) <$>
-        p.bavcViewBy byteQ iv hidden u.1 ((p.ggmTree iv hidden u.1).realView 0 k)) := by
+        p.bavcViewBy byteQ iv hidden u ((p.ggmTree iv hidden u).realView 0 k)) := by
   -- Strategy: the `H1` queries read the commitments only, which agree tree by tree.
-  simp only [ParamSet.bavcCommitBy, ParamSet.bavcViewBy, hem, Bool.false_eq_true, ↓reduceIte,
-    map_bind, map_pure, bind_map_left]
+  rw [p.bavcCommitBy_eq_uhashBy]
+  simp only [ParamSet.bavcViewBy, map_bind, map_pure]
   refine bind_congr fun u => ?_
   have htrees : ∀ i ∈ List.range p.tau,
-      (p.commitLeaves (p.ggmNodes k.1 iv) iv u.1 i).map Prod.snd =
-        (p.viewLeaves iv hidden ((p.ggmTree iv hidden u.1).realView 0 k) u.1 i).map Prod.snd :=
-    fun i hi => p.commitLeaves_snd_eq_viewLeaves hp hem iv hpc k u.1 (List.mem_range.mp hi)
-  have hys : ((List.range p.tau).map (p.commitLeaves (p.ggmNodes k.1 iv) iv u.1)).mapM
+      (p.commitLeaves (p.ggmNodes k.1 iv) iv u i).map Prod.snd =
+        (p.viewLeaves iv hidden ((p.ggmTree iv hidden u).realView 0 k) u i).map Prod.snd :=
+    fun i hi => p.commitLeaves_snd_eq_viewLeaves hp iv hpc k u (List.mem_range.mp hi)
+  have hys : ((List.range p.tau).map (p.commitLeaves (p.ggmNodes k.1 iv) iv u)).mapM
       (fun l => byteQ (.inl (.inr (concatComs l)))) =
       ((List.range p.tau).map
-        (p.viewLeaves iv hidden ((p.ggmTree iv hidden u.1).realView 0 k) u.1)).mapM
+        (p.viewLeaves iv hidden ((p.ggmTree iv hidden u).realView 0 k) u)).mapM
       (fun l => byteQ (.inl (.inr (concatComs l)))) := by
     have key : ∀ L : List (List (ByteArray × ByteArray)),
         L.mapM (fun l => byteQ (.inl (.inr (concatComs l)))) =
           (L.map concatComs).mapM (fun x => byteQ (.inl (.inr x))) := fun L => by
       rw [List.mapM_map]; rfl
-    have hc : ((List.range p.tau).map (p.commitLeaves (p.ggmNodes k.1 iv) iv u.1)).map
+    have hc : ((List.range p.tau).map (p.commitLeaves (p.ggmNodes k.1 iv) iv u)).map
         concatComs = ((List.range p.tau).map
-          (p.viewLeaves iv hidden ((p.ggmTree iv hidden u.1).realView 0 k) u.1)).map concatComs := by
+          (p.viewLeaves iv hidden ((p.ggmTree iv hidden u).realView 0 k) u)).map concatComs := by
       simp only [List.map_map]
       exact List.map_congr_left fun i hi => concatComs_congr (htrees i hi)
     rw [key, key, hc]
-  have hcoms : ((List.range p.tau).map (p.commitLeaves (p.ggmNodes k.1 iv) iv u.1)).flatMap
+  have hcoms : ((List.range p.tau).map (p.commitLeaves (p.ggmNodes k.1 iv) iv u)).flatMap
       (fun l => l.map Prod.snd) =
       ((List.range p.tau).map
-        (p.viewLeaves iv hidden ((p.ggmTree iv hidden u.1).realView 0 k) u.1)).flatMap
+        (p.viewLeaves iv hidden ((p.ggmTree iv hidden u).realView 0 k) u)).flatMap
       (fun l => l.map Prod.snd) := by
     simp only [List.flatMap_map]
     exact List.flatMap_congr htrees
@@ -207,7 +244,7 @@ theorem ParamSet.smallVolesOf_congr {r r' : ℕ → Array ℕ} (h : ∀ i < p.ta
 
 /-- **The small VOLEs of the tree's seeds are the ones from the real view**: a hidden seed's
 expansion is the one the view shows, another's comes from its key, on FAEST's parameter sets. -/
-theorem ParamSet.smallVoles_eq_viewExps (hp : p ∈ allParamSets) (hem : p.em = false)
+theorem ParamSet.smallVoles_eq_viewExps (hp : p ∈ allParamSets)
     (iv : ByteArray) {hidden : Array ℕ} (hpc : ParentClosed (p.hiddenPaths hidden).1)
     (k : p.TreeKey) (uhash : ByteArray) :
     p.smallVoles iv (((List.range p.tau).map (p.commitLeaves (p.ggmNodes k.1 iv) iv uhash)).flatMap
@@ -234,15 +271,25 @@ theorem ParamSet.smallVoles_eq_viewExps (hp : p ∈ allParamSets) (hem : p.em = 
     have hj : j < p.width i := by simpa [hlen] using h1
     have hlt := p.posInTree_lt hi hj
     simp only [Array.getElem_map, Array.getElem_range, ParamSet.viewExps]
-    have hseed : (g i).toArray[j]! = (p.leafExpansion (p.nodeVal k.1 iv (p.posInTree i j)) iv
-        i).extract 0 (p.lambda / 8) := by
-      simp [g, ParamSet.commitLeaves, getElem!_def, hj, leafCommit_eq hem]
+    have hseed : (g i).toArray[j]! =
+        (p.leafCommit (p.nodeVal k.1 iv (p.posInTree i j)) iv uhash i).1 := by
+      simp [g, ParamSet.commitLeaves, getElem!_def, hj]
       rw [← getElem!_def, p.getElem!_ggmNodes hp _ _ hlt]
     rw [hseed]
-    split_ifs with hm
-    · rw [p.realView_ggmTree_seed hp hem iv hpc k hi hj hm]
-      rfl
-    · rw [p.viewKey_realView iv hidden k hpc _ hlt (by simpa using hm)]
+    cases hem : p.em
+    · rw [leafCommit_eq hem]
+      simp only [ParamSet.expNode, ParamSet.expOf, ParamSet.seedOfKey, hem, Bool.false_eq_true,
+        ↓reduceIte]
+      split_ifs with hm
+      · rw [p.realView_ggmTree_seed hp hem iv hpc k hi hj hm]
+        rfl
+      · rw [p.viewKey_realView iv hidden k hpc _ hlt (by simpa using hm)]
+    · rw [leafCommit_em hem]
+      simp only [ParamSet.expNode, ParamSet.expOf, ParamSet.seedOfKey, hem, ↓reduceIte]
+      split_ifs with hm
+      · rw [p.realView_ggmTree_markedLeaf_em hp hem iv hpc k hi hj hm]
+        rfl
+      · rw [p.viewKey_realView iv hidden k hpc _ hlt (by simpa using hm)]
 
 end real
 
@@ -369,13 +416,14 @@ theorem ParamSet.simulateQ_progSignImpl_signGrindBy (sk msg : ByteArray)
     p.simulateQ_progSignImpl_cmaQuery]
 
 /-- What the tree-sampling signer keeps between its start and its finish: the grinding draws,
-`μ`, `iv_pre`, the IV, `uhash = H0(iv)`, the signer's cache and the hash cache after `H0`. -/
+`μ`, `iv_pre`, the IV, the leaf hash's key `uhash` (`uhashBy`: `H0(iv)` for FAEST, empty for
+FAEST-EM), the signer's cache and the hash cache after it. -/
 abbrev ParamSet.TreeSignerState : Type :=
   (Option (ByteArray × ℕ) × List p.RawChallenge) × ByteArray × ByteArray × ByteArray ×
     ByteArray × p.cmaSpec.QueryCache × p.byteSpec.QueryCache
 
 /-- **The start of the tree-sampling signer**: the grinding draws, then `μ`, a fresh `iv_pre`, the
-IV and `uhash = H0(iv)` from the hash cache; the public input is the IV, the hidden leaves and
+IV and the leaf hash's key `uhash` (`uhashBy`) from the hash cache; the public input is the IV, the hidden leaves and
 `uhash`. -/
 noncomputable def ParamSet.treeSignerStart (sk msg : ByteArray) (c : p.cmaSpec.QueryCache) :
     ProbComp ((ByteArray × Array ℕ × ByteArray) × p.TreeSignerState) := do
@@ -387,8 +435,8 @@ noncomputable def ParamSet.treeSignerStart (sk msg : ByteArray) (c : p.cmaSpec.Q
   let mu ← (p.progQuery (.inr (.mu, owfIn ++ owfOut ++ msg))).run c.fst
   let ivPre ← $ᵗ {b : ByteArray // b.size = ivBytes}
   let iv ← (p.progQuery (.inr (.iv, ivPre.1 ++ mu.1.1))).run mu.2
-  let u ← (p.progQuery (.inl (.inl iv.1.1))).run iv.2
-  pure ((iv.1.1, p.grindHidden g.1, u.1.1), (g, mu.1.1, ivPre.1, iv.1.1, u.1.1, c, u.2))
+  let u ← (p.uhashBy p.progQuery iv.1.1).run iv.2
+  pure ((iv.1.1, p.grindHidden g.1, u.1), (g, mu.1.1, ivPre.1, iv.1.1, u.1, c, u.2))
 
 /-- **The GGM tree's real view** at an IV, hidden leaves and `uhash`, from a uniform root key. -/
 noncomputable def ParamSet.treeView (z : ByteArray × Array ℕ × ByteArray) :
@@ -419,44 +467,44 @@ noncomputable def ParamSet.treeSignerFinish (sk : ByteArray) (s : p.TreeSignerSt
 
 /-- **The pointwise step**: on the real view at a root key, after `H0(iv)`, the batch vector
 commitment and the challenge phase from the view are the real ones. -/
-theorem ParamSet.bavcCommitBy_bind_respondHiBy (hp : p ∈ allParamSets) (hem : p.em = false)
+theorem ParamSet.bavcCommitBy_bind_respondHiBy (hp : p ∈ allParamSets)
     (sk mu ivPre iv : ByteArray) (g : Option (ByteArray × ℕ)) (k : p.TreeKey) :
     (p.bavcCommitBy p.progQuery k.1 iv >>= fun bavc =>
         p.respondHiBy hash5 t p.progQuery sk mu ivPre (p.prg k.1 iv (2 ^ 31 - 1) p.hiBytes) iv bavc
             g) =
-      (p.progQuery (.inl (.inl iv)) >>= fun u =>
-        p.bavcViewBy p.progQuery iv (p.grindHidden g) u.1
-            ((p.ggmTree iv (p.grindHidden g) u.1).realView 0 k) >>= fun bavc =>
+      (p.uhashBy p.progQuery iv >>= fun u =>
+        p.bavcViewBy p.progQuery iv (p.grindHidden g) u
+            ((p.ggmTree iv (p.grindHidden g) u).realView 0 k) >>= fun bavc =>
           p.respondSvBy hash5 t p.progQuery sk mu ivPre
-            (p.viewHi ((p.ggmTree iv (p.grindHidden g) u.1).realView 0 k)) iv bavc
+            (p.viewHi ((p.ggmTree iv (p.grindHidden g) u).realView 0 k)) iv bavc
             (p.smallVolesOf (p.viewExps iv (p.grindHidden g)
-              ((p.ggmTree iv (p.grindHidden g) u.1).realView 0 k))) g) := by
+              ((p.ggmTree iv (p.grindHidden g) u).realView 0 k))) g) := by
   -- Strategy: the commitment is `H0`, then the one from the view with the tree's nodes and
   -- seeds; the challenge phase reads the nodes off the hidden paths only, and the seeds through
   -- the small VOLEs, which the view shows.
   have hv := p.grindHidden_valid g
   have hpc := p.parentClosed_hiddenPaths hv (leaves_lt_climbFuel p hp)
-  rw [p.bavcCommitBy_eq_bavcViewBy p.progQuery hp hem iv hpc k, bind_assoc]
+  rw [p.bavcCommitBy_eq_bavcViewBy p.progQuery hp iv hpc k, bind_assoc]
   refine bind_congr fun u => ?_
-  rw [bind_map_left, p.viewHi_realView hp iv hv hpc k u.1]
-  have hX : ∀ V, p.bavcViewBy p.progQuery iv (p.grindHidden g) u.1 V =
+  rw [bind_map_left, p.viewHi_realView hp iv hv hpc k u]
+  have hX : ∀ V, p.bavcViewBy p.progQuery iv (p.grindHidden g) u V =
       (fun b => { b with nodes := p.viewNodes iv (p.grindHidden g) V }) <$>
-        p.bavcViewBy p.progQuery iv (p.grindHidden g) u.1 V := by
+        p.bavcViewBy p.progQuery iv (p.grindHidden g) u V := by
     intro V
     simp only [ParamSet.bavcViewBy, map_bind, map_pure]
   conv_rhs => rw [hX, bind_map_left]
   refine bind_congr fun b => ?_
   simp only [ParamSet.respondHiBy]
-  rw [p.smallVoles_eq_viewExps hp hem iv hpc k u.1]
+  rw [p.smallVoles_eq_viewExps hp iv hpc k u]
   refine p.respondSvBy_congr hash5 t p.progQuery sk mu ivPre _ iv _ g rfl ?_
   refine p.grindOutput_congr_nodes g rfl fun c hc => ?_
-  exact (p.viewNodes_realView hp iv hpc k u.1 c hc).symm
+  exact (p.viewNodes_realView hp iv hpc k u c hc).symm
 
 /-- **Signing samples the GGM tree's view**: with the grinding outcome given, signing under the
-programming signer's oracles is, in distribution, `μ`, a fresh `iv_pre`, the IV, `uhash = H0(iv)`,
+programming signer's oracles is, in distribution, `μ`, a fresh `iv_pre`, the IV, `uhash` (`uhashBy`),
 the tree's real view from a fresh root key, then the batch vector commitment and the challenge
 phase from the view. -/
-theorem ParamSet.run_signGrindBy_evalDistEq (hp : p ∈ allParamSets) (hem : p.em = false)
+theorem ParamSet.run_signGrindBy_evalDistEq (hp : p ∈ allParamSets)
     (sk msg : ByteArray) (g : Option (ByteArray × ℕ)) (c0 : p.byteSpec.QueryCache) :
     (p.signGrindBy hash5 t p.progQuery p.uniformRand sk msg g).run c0 =ᵈ (do
       let mu ← (p.progQuery (.inr (.mu, sk.extract 0 p.owfInputBytes ++
@@ -464,10 +512,10 @@ theorem ParamSet.run_signGrindBy_evalDistEq (hp : p ∈ allParamSets) (hem : p.e
           (sk.extract 0 p.owfInputBytes) ++ msg))).run c0
       let ivPre ← $ᵗ {b : ByteArray // b.size = ivBytes}
       let iv ← (p.progQuery (.inr (.iv, ivPre.1 ++ mu.1.1))).run mu.2
-      let u ← (p.progQuery (.inl (.inl iv.1.1))).run iv.2
-      let V ← p.treeView (iv.1.1, p.grindHidden g, u.1.1)
+      let u ← (p.uhashBy p.progQuery iv.1.1).run iv.2
+      let V ← p.treeView (iv.1.1, p.grindHidden g, u.1)
       (do
-        let bavc ← p.bavcViewBy p.progQuery iv.1.1 (p.grindHidden g) u.1.1 V
+        let bavc ← p.bavcViewBy p.progQuery iv.1.1 (p.grindHidden g) u.1 V
         p.respondSvBy hash5 t p.progQuery sk mu.1.1 ivPre.1 (p.viewHi V) iv.1.1 bavc
           (p.smallVolesOf (p.viewExps iv.1.1 (p.grindHidden g) V)) g).run u.2) := by
   -- Strategy: `H3`'s output is a fresh root key and a fresh `iv_pre` (its two slices); draw
@@ -504,7 +552,7 @@ theorem ParamSet.run_signGrindBy_evalDistEq (hp : p ∈ allParamSets) (hem : p.e
       p.respondHiBy hash5 t p.progQuery sk mu.1.1 ivPre.1 (p.prg k.1 iv.1.1 (2 ^ 31 - 1) p.hiBytes)
         iv.1.1 bavc g).run iv.2) = _ := fun k =>
     congrArg (fun z => StateT.run z iv.2)
-      (p.bavcCommitBy_bind_respondHiBy hash5 t hp hem sk mu.1.1 ivPre.1 iv.1.1 g k)
+      (p.bavcCommitBy_bind_respondHiBy hash5 t hp sk mu.1.1 ivPre.1 iv.1.1 g k)
   simp only [StateT.run_bind] at hk
   simp only [hk, ParamSet.treeView, bind_assoc, pure_bind]
   refine (EvalDistEq.bind_bind_swap _ _ _).trans ?_
@@ -513,7 +561,7 @@ theorem ParamSet.run_signGrindBy_evalDistEq (hp : p ∈ allParamSets) (hem : p.e
 /-- **The programming signer samples the GGM tree's view**: with its grinding drawn first, it is
 in distribution the signer that starts with `treeSignerStart`, samples the real view at the IV,
 the hidden leaves and `uhash` (`treeView`), and finishes with `treeSignerFinish`. -/
-theorem ParamSet.grindFirstSigner_evalDistEq (hp : p ∈ allParamSets) (hem : p.em = false)
+theorem ParamSet.grindFirstSigner_evalDistEq (hp : p ∈ allParamSets)
     (pk sk msg : ByteArray) (c : p.cmaSpec.QueryCache) :
     p.grindFirstSigner hash5 t pk sk msg c =ᵈ
       samplingSigner (fun _ sk msg c => p.treeSignerStart sk msg c)
@@ -524,7 +572,7 @@ theorem ParamSet.grindFirstSigner_evalDistEq (hp : p ∈ allParamSets) (hem : p.
     ParamSet.treeSignerFinish ParamSet.treeSignerFinishGv
   simp only [p.simulateQ_progSignImpl_signGrindBy, map_bind, map_pure, bind_assoc, pure_bind]
   refine EvalDistEq.bind_right _ fun g => ?_
-  refine ((p.run_signGrindBy_evalDistEq hash5 t hp hem sk msg g.1 c.fst).bind_left _).trans ?_
+  refine ((p.run_signGrindBy_evalDistEq hash5 t hp sk msg g.1 c.fst).bind_left _).trans ?_
   simp only [bind_assoc]
   exact EvalDistEq.refl _
 
@@ -539,7 +587,7 @@ noncomputable def ParamSet.treeViewHybrid (D : ℕ) (z : ByteArray × Array ℕ 
 signer**: the signer-swap game with the programming signer (grinding drawn first) is won at most
 the sum, over the depths `d < D`, of the PRG's multi-key challenge advantages of named reductions
 more often than the game with the tree-sampling signer on the hybrid view at depth `D`. -/
-theorem ParamSet.signerGame_grindFirstSigner_le (hp : p ∈ allParamSets) (hem : p.em = false)
+theorem ParamSet.signerGame_grindFirstSigner_le (hp : p ∈ allParamSets)
     {α : Type} (keygen : ProbComp (ByteArray × ByteArray))
     (main : ByteArray → OracleComp ((unifSpec + p.cmaSpec) + (ByteArray →ₒ ByteArray)) α)
     (judge : ByteArray → α → QueryLog (ByteArray →ₒ ByteArray) →
@@ -558,14 +606,14 @@ theorem ParamSet.signerGame_grindFirstSigner_le (hp : p ∈ allParamSets) (hem :
   -- signer-swap game is the challenge game of `signerReduction`, where the real views give way to
   -- the hybrid at depth `D`, depth by depth (`prEvent_chalGame_hybridView_le`).
   have h1 := (signerGame_evalDistEq keygen
-    (fun pk sk msg c => p.grindFirstSigner_evalDistEq hash5 t hp hem pk sk msg c) main
+    (fun pk sk msg c => p.grindFirstSigner_evalDistEq hash5 t hp pk sk msg c) main
         judge).prEvent_eq
       (· = true)
   refine (le_of_eq h1).trans ?_
   rw [← chalGame_signerReduction, ← chalGame_signerReduction]
   exact KeyedTree.prEvent_chalGame_hybridView_le
     (fun z : ByteArray × Array ℕ × ByteArray => p.ggmTree z.1 z.2.1 z.2.2) p.prgAt
-    (fun _ => rfl) idealBytes (fun z α _ hα => p.ggmTree_split hp hem z.1 z.2.1 α hα) _ D
+    (fun _ => rfl) idealBytes (fun z α _ hα => p.ggmTree_split hp z.1 z.2.1 α hα) _ D
 
 end signer
 
