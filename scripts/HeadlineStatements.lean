@@ -453,6 +453,35 @@ example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParam
           ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹)) :=
   prEvent_byteNmaExperiment_le_owf hp hash5 t hem htab hcrt hr forger hq
 
+-- EUF-NMA of FAEST-EM: key recovery for E_x(k) ⊕ k, and the binding term with the named
+-- almost-injectivity adversary in place of the H0 term.
+open OracleSpec OracleComp RoundByRound Assay Assay.MultiRound Assay.RandomOracle ENNReal in
+example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
+    (t : Crt.Tables) (hem : p.em = true) (htab : p.tables = some t)
+    (hcrt : t.crtLiftHolds = true)
+    (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.emRelation)
+    (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray)) {q : ℕ}
+    (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) :
+    Pr{let b ← byteNmaExperiment p hash5 t hr.gen forger}[b = true] ≤
+      Pr{let b ← hardRelationExperiment hr
+          (nmaKeyRecovery (p.byteGames hp t) p.emRelation (fun pk (_ : ByteArray) => pk)
+            fun pk => (p.byteGames hp t).chainAdversary (p.chainForger hp hash5 t forger pk))}[
+              b = true] +
+        ((4 * (q + (p.tau + 7)) + 3 : ℕ) : ℝ≥0∞) * (⨆ round, responseError p.RawChallenge
+          p.Challenge p.ChallengeRest (p.voleHashExceptions (p.ell + 6))
+            (p.zkBatchExceptions p.byteCount) 7 round) +
+        (((4 * (q + (p.tau + 7)) + 3 : ℕ) : ℝ≥0∞) * (2 ^ p.lambda)⁻¹ +
+          ((4 * (q + (p.tau + 7)) + 3 : ℕ) : ℝ≥0∞) * ((4 * (q + (p.tau + 7)) + 3 : ℕ) : ℝ≥0∞) *
+            (2 * (2 ^ p.lambda)⁻¹)) +
+        (Pr{let z ← p.nmaInjectivityAdversary hash5 t hr.gen forger}[p.InjectivityWin z] +
+          (p.tau + 1) * ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹) :=
+  prEvent_byteNmaExperiment_le_em_owf hp hash5 t hem htab hcrt hr forger hq
+
+-- In FAEST-EM the one-way function's relation is E_x(k) ⊕ k = y.
+example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hem : p.em = true) :
+    p.owfRelation = p.emRelation :=
+  owfRelation_eq_emRelation hem
+
 /-! ## EUF-CMA of the byte-level signatures, under the signing simulator assumption -/
 
 open OracleSpec OracleComp Assay.RandomOracle ENNReal in

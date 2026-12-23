@@ -94,8 +94,9 @@ def ParamSet.voleFromBavc (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : 
     response.2⟩
 
 /-- **The reconstruction reads `H0` at `iv` and `H1` at the trees' commitments and at their
-hashes' concatenation**, outside the Even–Mansour sets. -/
-theorem voleReconstructWith_eq_voleFromBavc {p : ParamSet} (hem : p.em = false)
+hashes' concatenation** (in FAEST-EM the leaf commitments do not read `H0`, so any `H0(iv)`
+gives them). -/
+theorem voleReconstructWith_eq_voleFromBavc {p : ParamSet}
     (hash0 hash1 hash5 : ByteArray → ByteArray) (t : Crt.Tables)
     (iv chall3 decom c cMult : ByteArray) :
     p.voleReconstructWith hash0 hash1 hash5 t iv chall3 decom c cMult =
@@ -105,10 +106,10 @@ theorem voleReconstructWith_eq_voleFromBavc {p : ParamSet} (hem : p.em = false)
             hash1 (p.treeComs decom (p.decodeChallenge chall3) keys iv (hash0 iv) i)).foldl
               (· ++ ·) ByteArray.empty))
           (p.treeSeeds (p.decodeChallenge chall3) keys iv (hash0 iv)) := by
-  -- `bavcReconstructWith_eq`, with `uhash = H0(iv)`.
+  -- `bavcReconstructWith_eq_hash0`.
   unfold ParamSet.voleReconstructWith
-  rw [p.bavcReconstructWith_eq]
-  simp only [hem, Bool.false_eq_true, ↓reduceIte, Option.map_map]
+  rw [p.bavcReconstructWith_eq_hash0]
+  simp only [Option.map_map]
   rfl
 
 variable (p : ParamSet) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
@@ -290,7 +291,7 @@ def ParamSet.VerifierCached (p : ParamSet) (hash5 : ByteArray → ByteArray) (t 
 
 /-- **An accepting run of `verifyQ` against a caching handler** is an accepting run of `verifyWith`
 on the hash functions read from the end cache, which caches every query of the verifier. -/
-theorem verifyWith_of_mem_support_verifyQ (hem : p.em = false) {σ : Type}
+theorem verifyWith_of_mem_support_verifyQ {σ : Type}
     {impl : QueryImpl (unifSpec + p.byteSpec) (StateT σ ProbComp)}
     {cacheOf : σ → p.byteSpec.QueryCache} (himpl : Caches impl cacheOf) (pk msg sig : ByteArray)
     (s₀ : σ) {z : Bool × σ} (hz : z ∈ support ((simulateQ impl (p.verifyQ hash5 t pk msg sig)).run
@@ -359,7 +360,7 @@ theorem verifyWith_of_mem_support_verifyQ (hem : p.em = false) {σ : Type}
       iv.1 (p.sigFields sig).chall3 (p.sigFields sig).decom (p.sigFields sig).c
       (p.sigFields sig).cMult = some vr := by
     have e5 : p.cacheHashes hash5 (cacheOf s₈) 5 = hash5 := rfl
-    rw [voleReconstructWith_eq_voleFromBavc hem, hk, e0, e5]
+    rw [voleReconstructWith_eq_voleFromBavc, hk, e0, e5]
     simp only [Option.map_some, ← hysv, e1, hvrdef]
   have e9 : p.verifierChall1 (p.cacheHashes hash5 (cacheOf s₈)) mu.1 vr.h (p.sigFields sig) = ch1.1
       := by
@@ -382,8 +383,8 @@ theorem verifyWith_of_mem_support_verifyQ (hem : p.em = false) {σ : Type}
   refine ⟨by simp [m₁ _ _ hmu], by rw [e8]; simp [m₂ _ _ hiv], by rw [e8, e4]; simp [m₃ _ _ huh],
     fun qs hqs x hx => ?_, fun vr' hvr' => ?_⟩
   · rw [e8, e4] at hqs
-    simp only [ParamSet.bavcQueries, hk, hem, Bool.false_eq_true, ↓reduceIte, e0,
-      Option.map_some, Option.some.injEq] at hqs
+    simp only [ParamSet.bavcQueries_eq_hash0, hk, e0, Option.map_some,
+      Option.some.injEq] at hqs
     subst hqs
     rcases List.mem_cons.1 hx with rfl | hx
     · rw [← hysv]

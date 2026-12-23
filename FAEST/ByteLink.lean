@@ -103,13 +103,13 @@ theorem size_sigFields {p : ParamSet} (hp : p ∈ allParamSets) {sig : ByteArray
   omega
 
 /-- The commitment of a reconstruction from a cache has `h1Bytes` bytes. -/
-theorem size_h_of_voleReconstructWith {p : ParamSet} (hem : p.em = false)
+theorem size_h_of_voleReconstructWith {p : ParamSet}
     {c : p.bavcSpec.QueryCache} {hash5 : ByteArray → ByteArray} {t : Crt.Tables} {iv chall3 decom
         cc cMult : ByteArray}
     {r : VoleReconstruction}
     (hr : p.voleReconstructWith (p.cacheHash0 c) (p.cacheHash1 c) hash5 t iv chall3 decom cc cMult =
       some r) : r.h.size = p.h1Bytes := by
-  rw [voleReconstructWith_eq_voleFromBavc hem] at hr
+  rw [voleReconstructWith_eq_voleFromBavc] at hr
   obtain ⟨keys, -, rfl⟩ := Option.map_eq_some_iff.1 hr
   exact p.size_cacheHash1 _ _
 
@@ -214,6 +214,72 @@ theorem ParamSet.mem_bavcTrace (p : ParamSet)
 mirror be taken after the extra queries of the `H9` input `μ ‖ h ‖ c ‖ c_mult ‖ iv_pre`, and the
 mirror `M` later. If the verifier reconstructs the VOLE from `M`'s hashes, with commitment `h` and
 every query of the reconstruction cached, and `M` has no binding break (no graph flag of the
+commitments) and no leaf commitment among its `H1` inputs is ambiguous at `iv`, then the
+extracted response at `m` is the verifier's, in every parameter set. -/
+theorem ParamSet.snapshotResponse_eq_of_not_leafAmbiguous (p : ParamSet) [Fact (Irreducible p.field.modulus)]
+    (hp : p ∈ allParamSets) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
+        {m M : p.ByteMirror}
+    (htrm : ∀ q (y : p.byteSpec.Range q),
+      (⟨q, y⟩ : (q : (ByteArray ⊕ ByteArray) ⊕ (HashTag × ByteArray)) × p.byteSpec.Range q) ∈
+        m.2 ↔ m.1 q = some y)
+    (htrM : ∀ q (y : p.byteSpec.Range q),
+      (⟨q, y⟩ : (q : (ByteArray ⊕ ByteArray) ⊕ (HashTag × ByteArray)) × p.byteSpec.Range q) ∈
+        M.2 ↔ M.1 q = some y)
+    (hl : ∃ l, M.2 = l ++ m.2) (hle : ∀ q (y : p.byteSpec.Range q), m.1 q = some y → M.1 q = some y)
+    {mu h c cMult ivPre : ByteArray} (hext : p.ExtrasCached m (mu ++ h ++ c ++ cMult ++ ivPre))
+    (hmu : mu.size = 2 * (p.lambda / 8)) (hh : h.size = p.h1Bytes) (hc : c.size = p.offCMult)
+    (hm : cMult.size = p.offUTilde - p.offCMult) (hi : ivPre.size = p.offCtr - p.offIvPre)
+    {chall3 decom : ByteArray} (hs : chall3.size = p.lambda / 8) {vr : VoleReconstruction}
+    (hvr : p.voleReconstructWith (p.cacheHash0 (p.bavcCache M.1)) (p.cacheHash1 (p.bavcCache M.1))
+      hash5 t (p.cacheTagged M.1 .iv (ivPre ++ mu)) chall3 decom c cMult = some vr) (hvh : vr.h = h)
+    (hdecom : p.tau * p.comBytes ≤ decom.size)
+    (hcov : ∀ qs, p.bavcQueries (p.cacheHash0 (p.bavcCache M.1)) (p.cacheHash1 (p.bavcCache M.1))
+      decom (p.decodeChallenge chall3) (p.cacheTagged M.1 .iv (ivPre ++ mu)) = some qs →
+        ∀ x ∈ qs, (M.1 (.inl (.inr x))).isSome)
+    (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut (p.bavcTrace M.2))
+    (hamb : ∀ u, (p.bavcCache M.1) (.inl (p.cacheTagged M.1 .iv (ivPre ++ mu))) = some u →
+      ¬ p.LeafAmbiguous (p.knownInputs (p.bavcTrace M.2)) (p.cacheTagged M.1 .iv (ivPre ++ mu))
+        u.1) :
+    p.snapshotResponse hash5 t m (mu ++ h ++ c ++ cMult ++ ivPre) ⟨chall3, hs⟩ =
+      some (p.keyVector vr.qRows vr.qBar) := by
+  -- `not_bindingBreak_of_states_of_not_leafAmbiguous` at the snapshot and the end, on their `H0` and `H1` parts.
+  classical
+  have hf := p.chall1Fields_append hmu hh hc hm hi
+  unfold ParamSet.ExtrasCached at hext
+  rw [hf] at hext
+  obtain ⟨hivm, hum, hhm⟩ := hext
+  obtain ⟨ivy, hivy⟩ := Option.isSome_iff_exists.1 hivm
+  have hiv : p.cacheTagged m.1 .iv (ivPre ++ mu) = p.cacheTagged M.1 .iv (ivPre ++ mu) := by
+    rw [p.cacheTagged_of_eq hivy, p.cacheTagged_of_eq (hle _ _ hivy)]
+  rw [hiv] at hum
+  obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 hum
+  obtain ⟨yh, hyh⟩ := Option.isSome_iff_exists.1 hhm
+  obtain ⟨l, hl⟩ := hl
+  have hnot := not_bindingBreak_of_states_of_not_leafAmbiguous hp hash5 t (h := h)
+    (iv := p.cacheTagged M.1 .iv (ivPre ++ mu)) (chall3, decom, c, cMult)
+    (s₁ := (p.bavcCache m.1, p.bavcTrace m.2)) (s₂ := (p.bavcCache M.1, p.bavcTrace M.2))
+    (fun t y => p.mem_bavcTrace.trans (htrm _ _)) hu hyh
+    (l := p.bavcTrace l) (by simp [ParamSet.bavcTrace, hl, List.filterMap_append])
+    (fun t y h => hle _ _ h) (fun t y => p.mem_bavcTrace.trans (htrM _ _)) hcov hflag
+    fun hla => hamb u (hle _ _ hu) (p.leafAmbiguous_mono (known := p.knownInputs (p.bavcTrace m.2))
+      (fun x hx => by
+        obtain ⟨y, hy⟩ := hx
+        refine ⟨y, ?_⟩
+        rw [hl]
+        simp only [ParamSet.bavcTrace, List.filterMap_append] at hy ⊢
+        exact List.mem_append_right _ hy) hla)
+  simp only [ParamSet.BindingBreak, not_exists, not_and, not_not] at hnot
+  have hext := hnot vr hvr hvh hdecom
+  unfold ParamSet.snapshotResponse
+  rw [hf]
+  dsimp only
+  rw [hiv, hext]
+  rfl
+
+/-- **The extracted response at a snapshot is the verifier's.** Let the snapshot `m` of the
+mirror be taken after the extra queries of the `H9` input `μ ‖ h ‖ c ‖ c_mult ‖ iv_pre`, and the
+mirror `M` later. If the verifier reconstructs the VOLE from `M`'s hashes, with commitment `h` and
+every query of the reconstruction cached, and `M` has no binding break (no graph flag of the
 commitments, no bad `H0` answer), then the extracted response at `m` is the verifier's. -/
 theorem ParamSet.snapshotResponse_eq (p : ParamSet) [Fact (Irreducible p.field.modulus)]
     (hp : p ∈ allParamSets) (hash5 : ByteArray → ByteArray) (t : Crt.Tables)
@@ -238,33 +304,11 @@ theorem ParamSet.snapshotResponse_eq (p : ParamSet) [Fact (Irreducible p.field.m
     (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut (p.bavcTrace M.2))
     (hbad : ¬ (p.bavcCache M.1).HasBadAnswer p.uhashBad) :
     p.snapshotResponse hash5 t m (mu ++ h ++ c ++ cMult ++ ivPre) ⟨chall3, hs⟩ =
-      some (p.keyVector vr.qRows vr.qBar) := by
-  -- `not_bindingBreak_of_states` at the snapshot and the end, on their `H0` and `H1` parts.
-  classical
-  have hf := p.chall1Fields_append hmu hh hc hm hi
-  unfold ParamSet.ExtrasCached at hext
-  rw [hf] at hext
-  obtain ⟨hivm, hum, hhm⟩ := hext
-  obtain ⟨ivy, hivy⟩ := Option.isSome_iff_exists.1 hivm
-  have hiv : p.cacheTagged m.1 .iv (ivPre ++ mu) = p.cacheTagged M.1 .iv (ivPre ++ mu) := by
-    rw [p.cacheTagged_of_eq hivy, p.cacheTagged_of_eq (hle _ _ hivy)]
-  rw [hiv] at hum
-  obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 hum
-  obtain ⟨yh, hyh⟩ := Option.isSome_iff_exists.1 hhm
-  obtain ⟨l, hl⟩ := hl
-  have hnot := not_bindingBreak_of_states hp hash5 t (h := h)
-    (iv := p.cacheTagged M.1 .iv (ivPre ++ mu)) (chall3, decom, c, cMult)
-    (s₁ := (p.bavcCache m.1, p.bavcTrace m.2)) (s₂ := (p.bavcCache M.1, p.bavcTrace M.2))
-    (fun t y => p.mem_bavcTrace.trans (htrm _ _)) hu hyh
-    (l := p.bavcTrace l) (by simp [ParamSet.bavcTrace, hl, List.filterMap_append])
-    (fun t y h => hle _ _ h) (fun t y => p.mem_bavcTrace.trans (htrM _ _)) hcov hflag hbad
-  simp only [ParamSet.BindingBreak, not_exists, not_and, not_not] at hnot
-  have hext := hnot vr hvr hvh hdecom
-  unfold ParamSet.snapshotResponse
-  rw [hf]
-  dsimp only
-  rw [hiv, hext]
-  rfl
+      some (p.keyVector vr.qRows vr.qBar) :=
+  -- An ambiguous commitment makes the cached `H0(iv)` bad.
+  p.snapshotResponse_eq_of_not_leafAmbiguous hp hash5 t htrm htrM hl hle hext hmu hh hc hm hi hs
+    hvr hvh hdecom hcov hflag fun u hu ⟨i, hi', _, _, _, _, r, r', hr, hr', hc', hc'', hne⟩ =>
+      hbad ⟨_, u, hu, i, hi', ⟨r, hr⟩, ⟨r', hr'⟩, hne, hc'.trans hc''.symm⟩
 
 /-! ## The chained verifier on the forged proof -/
 
@@ -319,12 +363,22 @@ theorem ParamSet.cache_point3 (p : ParamSet) [Fact (Irreducible p.field.modulus)
 
 attribute [local instance] KnowledgeExtractionFamily.chainSpec.sampleable
 
+/-- **An ambiguous leaf commitment for a forgery** `(msg, sig)` under `pk`, on a mirror: `H0` is
+cached at the IV that the verifier reads, `H4(iv_pre ‖ H8(pk ‖ msg))`, and some leaf commitment
+among the mirror's `H1` inputs is ambiguous at that IV. -/
+def ParamSet.LeafBad (p : ParamSet) (M : p.ByteMirror) (pk msg sig : ByteArray) : Prop :=
+  ∃ u, (p.bavcCache M.1) (.inl (p.cacheTagged M.1 .iv ((p.sigFields sig).ivPre ++
+      p.cacheTagged M.1 .mu (p.pkIn pk ++ p.pkOut pk ++ msg)))) = some u ∧
+    p.LeafAmbiguous (p.knownInputs (p.bavcTrace M.2)) (p.cacheTagged M.1 .iv
+      ((p.sigFields sig).ivPre ++ p.cacheTagged M.1 .mu (p.pkIn pk ++ p.pkOut pk ++ msg))) u.1
+
 /-- **An accepted forgery is an accepted chained proof.** At a state of the router with its
 invariant, if the verifier accepts `sig` on `msg` with the hashes of the mirror, every query of
-the verifier is cached in the mirror, and the mirror has no binding break, then the chained
-verifier on the forged proof finds its three queries in the chain's cache and accepts. -/
-theorem chainVerify_forgedProof {p : ParamSet} [Fact (Irreducible p.field.modulus)]
-    (hp : p ∈ allParamSets) (hem : p.em = false) {hash5 : ByteArray → ByteArray} {t : Crt.Tables}
+the verifier is cached in the mirror, the mirror's `H1` queries do not win the graph game and no
+leaf commitment among them is ambiguous at the forgery's IV, then the chained verifier on the
+forged proof finds its three queries in the chain's cache and accepts, in every parameter set. -/
+theorem chainVerify_forgedProof_of_not_leafBad {p : ParamSet} [Fact (Irreducible p.field.modulus)]
+    (hp : p ∈ allParamSets) {hash5 : ByteArray → ByteArray} {t : Crt.Tables}
         (htab : p.tables = some t)
     (hcrt : t.crtLiftHolds = true) {pk msg sig : ByteArray}
     {M : p.ByteMirror} {τ : p.Snapshots} {C : (p.byteGames hp t).chainSpec.QueryCache}
@@ -332,7 +386,7 @@ theorem chainVerify_forgedProof {p : ParamSet} [Fact (Irreducible p.field.modulu
     (hacc : p.verifyWith t (p.cacheHashes hash5 M.1) pk msg sig = true)
     (hcached : p.VerifierCached hash5 t M.1 pk msg sig)
     (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut (p.bavcTrace M.2))
-    (hbad : ¬ (p.bavcCache M.1).HasBadAnswer p.uhashBad) :
+    (hamb : ¬ p.LeafBad M pk msg sig) :
     ∃ ws, (simulateQ (p.byteGames hp t).chainSpec.romImpl
       ((p.byteGames hp t).fsChainVerifyTrace pk (p.forgedProof hp hash5 t (M, τ) pk msg sig))).run
           C =
@@ -420,9 +474,10 @@ theorem chainVerify_forgedProof {p : ParamSet} [Fact (Irreducible p.field.modulu
   intro hrej
   refine hrej ?_
   have e3 : (⟨(p.sigFields sig).chall3, hs⟩ : p.RawChallenge) = y3 := Subtype.ext ech3.symm
-  have hR := p.snapshotResponse_eq hp hash5 t (hsnap _ _ hτ).2.2 htr (hsnap _ _ hτ).1
-    (hsnap _ _ hτ).2.1 (hextra _ _ hτ) (p.size_cacheTagged _ _ _)
-    (size_h_of_voleReconstructWith hem hvr) hcs hms hivs hs hvr rfl hdecs hcov hflag hbad
+  have hR := p.snapshotResponse_eq_of_not_leafAmbiguous hp hash5 t (hsnap _ _ hτ).2.2 htr
+    (hsnap _ _ hτ).1 (hsnap _ _ hτ).2.1 (hextra _ _ hτ) (p.size_cacheTagged _ _ _)
+    (size_h_of_voleReconstructWith hvr) hcs hms hivs hs hvr rfl hdecs hcov hflag
+    fun u hu hla => hamb ⟨u, hu, hla⟩
   rw [e3] at hR hresp
   obtain ⟨q, hq, hhash, hcheck⟩ := hresp
   obtain rfl : p.keyVector vr.qRows vr.qBar = q := Option.some.inj hq
@@ -433,5 +488,28 @@ theorem chainVerify_forgedProof {p : ParamSet} [Fact (Irreducible p.field.modulu
   simp only at ech1 ech2
   subst ech1 ech2
   exact ⟨p.keyVector vr.qRows vr.qBar, hR, hhash, hcheck⟩
+
+/-- **An accepted forgery is an accepted chained proof.** At a state of the router with its
+invariant, if the verifier accepts `sig` on `msg` with the hashes of the mirror, every query of
+the verifier is cached in the mirror, and the mirror has no binding break, then the chained
+verifier on the forged proof finds its three queries in the chain's cache and accepts. -/
+theorem chainVerify_forgedProof {p : ParamSet} [Fact (Irreducible p.field.modulus)]
+    (hp : p ∈ allParamSets) {hash5 : ByteArray → ByteArray} {t : Crt.Tables}
+        (htab : p.tables = some t)
+    (hcrt : t.crtLiftHolds = true) {pk msg sig : ByteArray}
+    {M : p.ByteMirror} {τ : p.Snapshots} {C : (p.byteGames hp t).chainSpec.QueryCache}
+    (hinv : p.RouterInvExtra hp hash5 t pk ((M, τ), C))
+    (hacc : p.verifyWith t (p.cacheHashes hash5 M.1) pk msg sig = true)
+    (hcached : p.VerifierCached hash5 t M.1 pk msg sig)
+    (hflag : ¬ GraphFlag bavcGraph p.bavcNodeIn p.bavcNodeOut (p.bavcTrace M.2))
+    (hbad : ¬ (p.bavcCache M.1).HasBadAnswer p.uhashBad) :
+    ∃ ws, (simulateQ (p.byteGames hp t).chainSpec.romImpl
+      ((p.byteGames hp t).fsChainVerifyTrace pk (p.forgedProof hp hash5 t (M, τ) pk msg sig))).run
+          C =
+        pure ((true, ws), C) :=
+  -- An ambiguous commitment at the forgery's IV makes the cached `H0` answer there bad.
+  chainVerify_forgedProof_of_not_leafBad hp htab hcrt hinv hacc hcached hflag
+    fun ⟨u, hu, i, hi, _, _, _, _, r, r', hr, hr', hc, hc', hne⟩ =>
+      hbad ⟨_, u, hu, i, hi, ⟨r, hr⟩, ⟨r', hr'⟩, hne, hc.trans hc'.symm⟩
 
 end FAEST

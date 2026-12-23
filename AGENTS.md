@@ -83,7 +83,7 @@ FAEST/
   ByteReduction.lean     The router: a byte-level forger as a forger against the chained random oracle (chainForger)
   RouterInvariant.lean   The router's mirror, snapshots and chained cache stay consistent (proofs)
   ByteLink.lean          A verifying forgery at the end of a routed run is an accepted chained proof, unless binding breaks (proofs)
-  ByteNma.lean           EUF-NMA of the byte-level signatures: named key-recovery solver plus round and collision terms (proofs)
+  ByteNma.lean           EUF-NMA of the byte-level signatures: named key-recovery solver plus round and collision terms; FAEST-EM with E_x(k) ⊕ k key recovery and the PRG's almost-injectivity game (proofs)
   ByteSign.lean          Signing with the hashes as random oracles (signBy, signQ); the byte-level scheme byteSigAlg
   ByteSalt.lean          Fresh randomness hides H3: a private H3 per signature (proofs)
   ByteProgram.lean       The challenge hashes sampled and written over the cache; per-signature distance (proofs)
