@@ -272,7 +272,7 @@ theorem ParamSet.prEvent_treeSignerStart_iv_mem_le (sk msg : ByteArray) (c : p.c
       simpa [ParamSet.ivEntries] using hb
   have hstep : ∀ x : {b : ByteArray // b.size = ivBytes},
       (wp ((p.progQuery (.inr (.iv, x.1 ++ mu.1.1))).run mu.2) fun x1 =>
-        wp ((p.progQuery (.inl (.inl x1.1.1))).run x1.2) fun _ =>
+        wp ((p.uhashBy p.progQuery x1.1.1).run x1.2) fun _ =>
           if x1.1.1 ∈ ivPrefixes p d then (1 : ℝ≥0∞) else 0) ≤
       (if (mu.2 (.inr (.iv, x.1 ++ mu.1.1))).isSome then 1 else 0) +
         (ivPrefixes p d).encard * (2 ^ (8 * ivBytes) : ℝ≥0∞)⁻¹ := fun x => by
@@ -362,6 +362,17 @@ theorem ParamSet.ivSet_of_mem_support_mapM_progQuery {α : Type} (f : α → Byt
     exact (ParamSet.ivSet_of_mem_support_mapM_progQuery f l y.2 w hw).trans
       (p.ivSet_of_mem_support_progQuery b (q := .inl (.inr (f a))) (fun x => by simp) y hy)
 
+/-- The leaf hash's key keeps the IV hashes. -/
+theorem ParamSet.ivSet_of_mem_support_uhashBy (b : p.byteSpec.QueryCache) (iv : ByteArray) (z)
+    (hz : z ∈ support ((p.uhashBy p.progQuery iv).run b)) : p.ivSet z.2 = p.ivSet b := by
+  unfold ParamSet.uhashBy at hz
+  split_ifs at hz
+  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
+    rw [hz]
+  · simp only [StateT.run_map, support_map, Set.mem_image] at hz
+    obtain ⟨u, hu, rfl⟩ := hz
+    exact p.ivSet_of_mem_support_progQuery b (q := .inl (.inl _)) (fun x => by simp) u hu
+
 /-- The cache of the game's IV hashes is that of its verifier part. -/
 theorem ParamSet.ivEntries_eq (c : p.cmaSpec.QueryCache) : p.ivEntries c = p.ivSet c.fst := by
   ext x; simp [ParamSet.ivEntries, ParamSet.ivSet]
@@ -374,7 +385,7 @@ theorem ParamSet.ivSet_of_mem_support_treeSignerStart (sk msg : ByteArray)
   simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at ha
   obtain ⟨g, -, mu, hmu, ivPre, -, iv, hiv, u, hu, rfl⟩ := ha
   refine ⟨rfl, ivPre.1 ++ mu.1.1, ?_⟩
-  rw [p.ivSet_of_mem_support_progQuery iv.2 (q := .inl (.inl _)) (fun x => by simp) u hu]
+  rw [p.ivSet_of_mem_support_uhashBy iv.2 _ u hu]
   refine (p.ivSet_of_mem_support_progQuery_iv mu.2 _ iv hiv).trans ?_
   rw [p.ivSet_of_mem_support_progQuery c.fst (q := .inr (.mu, _)) (fun x => by simp) mu hmu]
 

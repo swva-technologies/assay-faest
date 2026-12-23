@@ -127,10 +127,10 @@ theorem ParamSet.smallVolesOf_swapView (hp : p ∈ allParamSets) [Fact (Irreduci
     decodeChallenge_lt p _ i hi
   have hLv : witnessDiff w w0 < 2 ^ (8 * p.voleBytes) := lt_of_lt_of_le hL
     (Nat.pow_le_pow_right (by omega) (by unfold ParamSet.voleBytes ParamSet.ellHat; omega))
-  have hVL := p.viewSized_viewShift hvalid hV (fun _ => witnessDiff w w0) 0
+  have hVL := p.viewSized_viewShift hp hvalid hV (fun _ => witnessDiff w w0) 0
   refine p.smallVolesOf_congr fun i hi => ?_
   unfold ParamSet.swapView
-  rw [p.viewExps_viewShift hvalid hVL _ (fun i _ => p.maskShift_lt _ i) _ iv hi]
+  rw [p.viewExps_viewShift hp hvalid hVL _ (fun i _ => p.maskShift_lt _ i) _ iv hi]
   have : p.shiftR ((gr.map Prod.fst).getD ByteArray.empty)
       (p.viewExps iv (p.grindHidden gr) (p.viewShift (p.grindHidden gr) (fun _ => witnessDiff w w0)
         0 V))
@@ -141,7 +141,7 @@ theorem ParamSet.smallVolesOf_swapView (hp : p ∈ allParamSets) [Fact (Irreduci
           fun _ => witnessDiff w w0) (p.maskShift fun m =>
         (p.maskPreimage t (p.viewDelta t hp w w0 owfIn owfOut iv gr c1 c2 V m)).1) i := by
     unfold ParamSet.shiftR
-    rw [p.viewExps_viewShift hvalid hV _ (fun _ _ => hLv) 0 iv hi]; rfl
+    rw [p.viewExps_viewShift hp hvalid hV _ (fun _ _ => hLv) 0 iv hi]; rfl
   change p.shiftR ((gr.map Prod.fst).getD ByteArray.empty)
       (p.viewExps iv (p.grindHidden gr) (p.viewShift (p.grindHidden gr) (fun _ => witnessDiff w w0)
         0 V))
@@ -305,7 +305,7 @@ theorem ParamSet.swapData_dataShift (hp : p ∈ allParamSets) [Fact (Irreducible
       ByteArray.empty) (p.viewExps iv (p.grindHidden gr) W) fun i => p.clampHigh (d.1.getD i 0))
       fun i hi => by
         unfold ParamSet.dataShift
-        rw [p.viewExps_viewShift hvalid hW _ (fun i _ => p.clampHigh_lt _) _ iv hi]; rfl]
+        rw [p.viewExps_viewShift hp hvalid hW _ (fun i _ => p.clampHigh_lt _) _ iv hi]; rfl]
     exact p.swapShifts_shiftR t hp _ _ _ _ _ _ _ _ hr _ fun i x hx => p.testBit_clampHigh_low _ hx
   unfold ParamSet.swapData
   rw [hs]
@@ -438,7 +438,7 @@ theorem ParamSet.uLam_viewShift (hp : p ∈ allParamSets) (gr : Option (ByteArra
         (p.decodeChallenge ((gr.map Prod.fst).getD ByteArray.empty))[i]!
         ((p.viewExps iv (p.grindHidden gr) V i)[(p.decodeChallenge
           ((gr.map Prod.fst).getD ByteArray.empty))[i]!]! ^^^ x)) :=
-    p.smallVolesOf_congr fun i hi => p.viewExps_viewShift hvalid hV _ (fun _ _ => hx) 0 iv hi
+    p.smallVolesOf_congr fun i hi => p.viewExps_viewShift hp hvalid hV _ (fun _ _ => hx) 0 iv hi
   unfold ParamSet.uLam
   rw [hcongr, hu' 0 htau]
   apply Nat.eq_of_testBit_eq

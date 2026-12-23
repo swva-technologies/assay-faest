@@ -128,30 +128,36 @@ theorem ParamSet.prEvent_ideal_le_dummy (hp : p ∈ allParamSets)
       obtain ⟨h1, h2⟩ := p.treeSignerStart_support sk msg c ha
       exact ⟨h1, h2, fun i hi => by rw [h2]; exact p.log_posInTree_lt _ hD hi⟩) _ st
 
-/-- The extended witness of a key starts with the key, for FAEST-λ. -/
-theorem ParamSet.extract_extendWitness (hp : p ∈ allParamSets) (hem : p.em = false)
+/-- The extended witness of a key starts with the key. -/
+theorem ParamSet.extract_extendWitness (hp : p ∈ allParamSets)
     {key : ByteArray} (hkey : key.size = p.lambda / 8) (x : ByteArray) :
     (p.extendWitness key x).extract 0 (p.lambda / 8) = key := by
-  obtain ⟨hl, hinc, hsh, hnk, -, -, -, h4, -, hcnk, hcnb, hcr⟩ := keyShape p hp hem
-  have hEs : (expandKey p.cipher key).size = 16 * (p.rounds + 1) := by
-    rw [expandKey_size _ (by rw [hcnk]; rcases hsh with h | h | h <;> omega)
-      (by rw [hcnk, hcnb, hcr]; omega), hcnb, hcr]
-  have hks : key.data.size = p.lambda / 8 := hkey
-  apply ByteArray.ext
-  simp only [ByteArray.data_extract]
-  rw [extendWitness_aes hp hem, concatBlocks_extract _ (by rw [hEs]; omega), ← hl,
-    extract_expandKey hp hem hkey, Array.append_assoc]
-  apply Array.ext (by simp [hks])
-  intro i h1 h2
-  simp only [Array.getElem_extract, Nat.zero_add]
-  rw [Array.getElem_append_left (by omega)]
+  cases hem : p.em
+  swap
+  · have h1 : key.extract 0 (p.lambda / 8) = key := by
+      rw [← hkey, ByteArray.extract_zero_size]
+    simp only [ParamSet.extendWitness, hem, ↓reduceIte, h1]
+    exact Assay.Kat.Bytes.extract_prefix_of_size _ _ hkey
+  · obtain ⟨hl, hinc, hsh, hnk, -, -, -, h4, -, hcnk, hcnb, hcr⟩ := keyShape p hp hem
+    have hEs : (expandKey p.cipher key).size = 16 * (p.rounds + 1) := by
+      rw [expandKey_size _ (by rw [hcnk]; rcases hsh with h | h | h <;> omega)
+        (by rw [hcnk, hcnb, hcr]; omega), hcnb, hcr]
+    have hks : key.data.size = p.lambda / 8 := hkey
+    apply ByteArray.ext
+    simp only [ByteArray.data_extract]
+    rw [extendWitness_aes hp hem, concatBlocks_extract _ (by rw [hEs]; omega), ← hl,
+      extract_expandKey hp hem hkey, Array.append_assoc]
+    apply Array.ext (by simp [hks])
+    intro i h1 h2
+    simp only [Array.getElem_extract, Nat.zero_add]
+    rw [Array.getElem_append_left (by omega)]
 
-/-- **The extended witness's first `λ` bits are the key**, for FAEST-λ. -/
-theorem ParamSet.bitsOf_extendWitness_mod (hp : p ∈ allParamSets) (hem : p.em = false)
+/-- **The extended witness's first `λ` bits are the key.** -/
+theorem ParamSet.bitsOf_extendWitness_mod (hp : p ∈ allParamSets)
     {key : ByteArray} (hkey : key.size = p.lambda / 8) (x : ByteArray) :
     bitsOf (p.extendWitness key x) % 2 ^ p.lambda = bitsOf key := by
   unfold bitsOf
-  rw [← eight_mul_lambda_div hp, ofLE_mod_two_pow, p.extract_extendWitness hp hem hkey]
+  rw [← eight_mul_lambda_div hp, ofLE_mod_two_pow, p.extract_extendWitness hp hkey]
 
 /-- The tree-sampling signer's start from the public key's parts: the one-way function's input
 and output. -/
@@ -161,8 +167,8 @@ noncomputable def ParamSet.pkStart (owfIn owfOut msg : ByteArray) (c : p.cmaSpec
   let mu ← (p.progQuery (.inr (.mu, owfIn ++ owfOut ++ msg))).run c.fst
   let ivPre ← $ᵗ {b : ByteArray // b.size = ivBytes}
   let iv ← (p.progQuery (.inr (.iv, ivPre.1 ++ mu.1.1))).run mu.2
-  let u ← (p.progQuery (.inl (.inl iv.1.1))).run iv.2
-  pure ((iv.1.1, p.grindHidden g.1, u.1.1), (g, mu.1.1, ivPre.1, iv.1.1, u.1.1, c, u.2))
+  let u ← (p.uhashBy p.progQuery iv.1.1).run iv.2
+  pure ((iv.1.1, p.grindHidden g.1, u.1), (g, mu.1.1, ivPre.1, iv.1.1, u.1, c, u.2))
 
 /-- The tree-sampling signer's start reads the secret key only through the public key. -/
 theorem ParamSet.treeSignerStart_eq_pkStart (sk msg : ByteArray) (c : p.cmaSpec.QueryCache) :
@@ -182,7 +188,7 @@ noncomputable def ParamSet.keyFreeWorldSigner (D : ℕ) (key0 pk msg : ByteArray
 
 /-- **The dummy-witness signer is key-free**: with the dummy witness of a key `key0`, its
 derivation mask is `key0`, so it reads the secret key only through the public key. -/
-theorem ParamSet.dummyWorldSigner_eq_keyFree (hp : p ∈ allParamSets) (hem : p.em = false)
+theorem ParamSet.dummyWorldSigner_eq_keyFree (hp : p ∈ allParamSets)
     (D : ℕ) (key0 sk msg : ByteArray) (c : p.cmaSpec.QueryCache)
     (hkey0 : key0.size = p.lambda / 8) (hsk : sk.size = p.owfInputBytes + p.lambda / 8) :
     let owfIn := sk.extract 0 p.owfInputBytes
@@ -204,8 +210,8 @@ theorem ParamSet.dummyWorldSigner_eq_keyFree (hp : p ∈ allParamSets) (hem : p.
       (p.owfInputBytes + p.lambda / 8)) owfIn) (p.extendWitness key0 owfIn) % 2 ^ p.lambda =
       bitsOf key0 := by
     unfold witnessDiff ParamSet.skKey
-    rw [Nat.xor_mod_two_pow, p.bitsOf_extendWitness_mod hp hem hkey,
-      p.bitsOf_extendWitness_mod hp hem hkey0, ← Nat.xor_assoc, Nat.xor_self, Nat.zero_xor]
+    rw [Nat.xor_mod_two_pow, p.bitsOf_extendWitness_mod hp hkey,
+      p.bitsOf_extendWitness_mod hp hkey0, ← Nat.xor_assoc, Nat.xor_self, Nat.zero_xor]
   unfold ParamSet.dummyWorldSigner ParamSet.keyFreeWorldSigner
   simp only [h1, h2]
   rw [hmask, p.treeSignerStart_eq_pkStart]
@@ -215,7 +221,7 @@ tree-sampling signer against a uniform `H5` table is won at most as often as, in
 with the key-free signer of a dummy key `key0`, the judge accepts or some derived input lies at
 its encoding under the real key in the public cache, plus a repeated derivation in the ideal
 game, plus `2 · 2^-λ` per signing query. -/
-theorem ParamSet.prEvent_treeSigner_table_le_keyFree (hp : p ∈ allParamSets) (hem : p.em = false)
+theorem ParamSet.prEvent_treeSigner_table_le_keyFree (hp : p ∈ allParamSets)
     (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
@@ -267,7 +273,7 @@ theorem ParamSet.prEvent_treeSigner_table_le_keyFree (hp : p ∈ allParamSets) (
         fun msg c => p.keyFreeWorldSigner t D key0 keys.1 msg c := by
       funext msg c
       rw [hpk]
-      exact p.dummyWorldSigner_eq_keyFree t hp hem D key0 keys.2 msg c hkey0 hsk
+      exact p.dummyWorldSigner_eq_keyFree t hp D key0 keys.2 msg c hkey0 hsk
     rw [hfun] at h
     exact h
   refine (MeasureTheory.lintegral_mono_ae ((evalDist.ae_of_forall_mem_support gen

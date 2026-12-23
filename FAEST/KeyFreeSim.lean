@@ -52,15 +52,15 @@ noncomputable def ParamSet.kfCoreWith (ivD : ProbComp {b : ByteArray // b.size =
   let mu ← p.byteQuery (.inr (.mu, owfIn ++ owfOut ++ msg))
   let ivPre ← (liftM ivD : OracleComp (unifSpec + p.byteSpec) _)
   let iv ← p.byteQuery (.inr (.iv, ivPre.1 ++ mu.1))
-  let u ← p.byteQuery (.inl (.inl iv.1))
-  let V ← (liftM (p.treeViewHybrid D (iv.1, p.grindHidden g.1, u.1)) :
+  let u ← p.uhashBy p.byteQuery iv.1
+  let V ← (liftM (p.treeViewHybrid D (iv.1, p.grindHidden g.1, u)) :
     OracleComp (unifSpec + p.byteSpec) _)
   let gv ← (liftM (p.freshGates hash5 t iv.1 ((g.1.map Prod.fst).getD ByteArray.empty)
     (p.smallVolesOf (p.viewExps iv.1 (p.grindHidden g.1) V))) :
     OracleComp (unifSpec + p.byteSpec) _)
-  let bavc ← p.bavcViewBy p.byteQuery iv.1 (p.grindHidden g.1) u.1 V
+  let bavc ← p.bavcViewBy p.byteQuery iv.1 (p.grindHidden g.1) u V
   let X := p.keyFreePieces t (p.extendWitness key0 owfIn) owfIn owfOut
-    (g, mu.1, ivPre.1, iv.1, u.1, ∅, ∅) V gv bavc
+    (g, mu.1, ivPre.1, iv.1, u, ∅, ∅) V gv bavc
   let ch1 ← p.byteQuery (.inr (.chall1, X.1))
   let ch2 ← p.byteQuery (.inr (.chall2, X.2.1 ch1))
   return (X.2.2.2 ch1 ch2, some (X.2.2.1 ch1 ch2, g.2))
@@ -120,6 +120,23 @@ theorem ParamSet.bavcViewBy_congr {m : Type → Type} [Monad m]
   have hl : ∀ x, byteQ (.inl x) = byteQ' (.inl x) := fun x => h _ rfl
   unfold ParamSet.bavcViewBy
   simp only [hl]
+
+/-- Simulating the queries of the leaf hash's key. -/
+theorem simulateQ_uhashBy {ι' : Type} {spec : OracleSpec ι'} {m : Type → Type} [Monad m]
+    [LawfulMonad m] (impl : QueryImpl spec m)
+    (byteQ : (q : (ByteArray ⊕ ByteArray) ⊕ (HashTag × ByteArray)) →
+      OracleComp spec (p.byteSpec.Range q)) (iv : ByteArray) :
+    simulateQ impl (p.uhashBy byteQ iv) = p.uhashBy (fun q => simulateQ impl (byteQ q)) iv := by
+  unfold ParamSet.uhashBy
+  split_ifs <;> simp
+
+/-- The leaf hash's key asks no challenge hash. -/
+theorem ParamSet.uhashBy_congr {m : Type → Type} [Monad m]
+    {byteQ byteQ' : (q : _) → m (p.byteSpec.Range q)}
+    (h : ∀ q, isChallQuery q = false → byteQ q = byteQ' q) (iv : ByteArray) :
+    p.uhashBy byteQ iv = p.uhashBy byteQ' iv := by
+  unfold ParamSet.uhashBy
+  rw [h _ rfl]
 
 /-- Programming the grinding draws writes them over the verifier part of the cache. -/
 theorem ParamSet.run_simulateQ_progImpl_programGrind (pre3 : ByteArray) :
@@ -189,15 +206,17 @@ theorem ParamSet.progSigner_kfSim (D : ℕ) (key0 pk msg : ByteArray) (c : p.cma
   unfold ParamSet.kfCoreWith ParamSet.keyFreeSignerWith ParamSet.pkStart ParamSet.bavcRun
     ParamSet.twoChall
   simp only [simulateQ_bind, StateT.run_bind, simulateQ_romImpl_liftM_run, bind_map_left,
-    simulateQ_bavcViewBy, bind_assoc, pure_bind, simulateQ_pure, StateT.run_pure,
+    simulateQ_bavcViewBy, simulateQ_uhashBy, bind_assoc, pure_bind, simulateQ_pure,
+    StateT.run_pure,
     p.simulateQ_romImpl_byteQuery, p.run_simulateQ_progImpl_programGrind, p.withByte_withByte,
     p.fst_withByte]
   have hv : ∀ iv hidden uhash V, p.bavcViewBy (fun q => p.byteSpec.randomOracle q) iv hidden uhash V
       = p.bavcViewBy p.progQuery iv hidden uhash V :=
     fun _ _ _ _ => p.bavcViewBy_congr (fun q hq => (p.progQuery_of_not_chall hq).symm) _ _ _ _
-  simp only [hv, p.progQuery_of_not_chall (show isChallQuery (.inr (.mu, _)) = false from rfl),
-    p.progQuery_of_not_chall (show isChallQuery (.inr (.iv, _)) = false from rfl),
-    p.progQuery_of_not_chall (show isChallQuery (.inl (.inl _)) = false from rfl)]
+  have hu : ∀ iv, p.uhashBy (fun q => p.byteSpec.randomOracle q) iv = p.uhashBy p.progQuery iv :=
+    fun _ => p.uhashBy_congr (fun q hq => (p.progQuery_of_not_chall hq).symm) _
+  simp only [hv, hu, p.progQuery_of_not_chall (show isChallQuery (.inr (.mu, _)) = false from rfl),
+    p.progQuery_of_not_chall (show isChallQuery (.inr (.iv, _)) = false from rfl)]
   rfl
 
 /-- The pieces' `chall_1`, `chall_2` and `chall_3` inputs begin with `μ`, `chall_1` and
@@ -248,7 +267,7 @@ theorem ParamSet.coreChains_kfCore (D : ℕ) (key0 pk msg : ByteArray) :
   have L₂ : s₂.2 ≤ s₁₀.2 := l₃.trans <| l₄.trans <| l₅.trans <| l₆.trans <| l₇.trans <|
     l₈.trans <| l₉.trans l₁₀
   obtain ⟨⟨r1, e1⟩, h2, h3⟩ := p.keyFreePieces_prefixes t (p.extendWitness key0 (p.pkIn pk))
-    (p.pkIn pk) (p.pkOut pk) (g, mu.1, ivPre.1, iv.1, u.1, ∅, ∅) V gv bavc
+    (p.pkIn pk) (p.pkOut pk) (g, mu.1, ivPre.1, iv.1, u, ∅, ∅) V gv bavc
   obtain ⟨r2, e2⟩ := h2 ch1
   obtain ⟨r3, e3⟩ := h3 ch1 ch2
   exact ⟨mu, ch1, ch2, _, _, r1, r2, r3, L₂ hR₁, l₁₀ hR₉, e1, hR₁₀, e2, e3⟩
@@ -284,6 +303,33 @@ theorem isQueryBoundP_all_bavcViewBy_bind {α : Type} (iv : ByteArray) (hidden :
     (by simp only [ite_true]; omega)
   simpa using h _
 
+/-- The leaf hash's key asks nothing selected by `g`, if `g` selects no `H0` or `H1` query. -/
+theorem isQueryBoundP_graph_uhashBy_bind
+    (g : (ByteArray ⊕ ByteArray) ⊕ (HashTag × ByteArray) → Bool) (hg : ∀ x, g (.inl x) = false)
+    {α : Type} (iv : ByteArray) (k : ByteArray → OracleComp (unifSpec + p.byteSpec) α) {m : ℕ}
+    (h : ∀ u, IsQueryBoundP (k u) (fun t => Sum.elim (fun _ => false) g t = true) m) :
+    IsQueryBoundP (p.uhashBy p.byteQuery iv >>= k)
+      (fun t => Sum.elim (fun _ => false) g t = true) m := by
+  unfold ParamSet.uhashBy
+  split_ifs
+  · simpa using h _
+  · rw [bind_map_left]
+    refine (isQueryBoundP_graph_byteQuery_bind g (m := m) _ _ fun y => h _).mono (by simp [hg])
+
+/-- The leaf hash's key asks at most one hash query. -/
+theorem isQueryBoundP_all_uhashBy_bind {α : Type} (iv : ByteArray)
+    (k : ByteArray → OracleComp (unifSpec + p.byteSpec) α) {m : ℕ}
+    (h : ∀ u, IsQueryBoundP (k u) (fun t => Sum.elim (fun _ => false) (fun _ => true) t = true)
+      m) :
+    IsQueryBoundP (p.uhashBy p.byteQuery iv >>= k)
+      (fun t => Sum.elim (fun _ => false) (fun _ => true) t = true) (m + 1) := by
+  unfold ParamSet.uhashBy
+  split_ifs
+  · simpa using (h _).mono (by omega)
+  · rw [bind_map_left]
+    exact (isQueryBoundP_graph_byteQuery_bind (fun _ => true) (m := m) _ _ fun y => h _).mono
+      (by simp)
+
 set_option maxRecDepth 4000 in
 /-- **The key-free core asks at most three chain queries**: `μ`, `chall_1` and `chall_2`. -/
 theorem isQueryBoundP_chainGraph_kfCore (D : ℕ) (key0 pk msg : ByteArray) :
@@ -299,8 +345,7 @@ theorem isQueryBoundP_chainGraph_kfCore (D : ℕ) (key0 pk msg : ByteArray) :
   refine isQueryBoundP_graph_liftM_bind p.chainGraph _ _ fun ivPre => ?_
   refine (isQueryBoundP_graph_byteQuery_bind p.chainGraph (m := 2) _ _ fun iv => ?_).mono
     (by simp [ParamSet.chainGraph])
-  refine (isQueryBoundP_graph_byteQuery_bind p.chainGraph (m := 2) _ _ fun u => ?_).mono
-    (by simp [ParamSet.chainGraph])
+  refine isQueryBoundP_graph_uhashBy_bind p p.chainGraph hg _ _ fun u => ?_
   refine isQueryBoundP_graph_liftM_bind p.chainGraph _ _ fun V => ?_
   refine isQueryBoundP_graph_liftM_bind p.chainGraph _ _ fun gv => ?_
   refine isQueryBoundP_graph_bavcViewBy_bind p p.chainGraph hg _ _ _ _ _ fun bavc => ?_
@@ -326,7 +371,7 @@ theorem isQueryBoundP_all_kfCore (D : ℕ) (key0 pk msg : ByteArray) :
   refine (hstep (m := p.tau + 5) _ _ fun mu => ?_).mono (by omega)
   refine isQueryBoundP_graph_liftM_bind _ _ _ fun ivPre => ?_
   refine (hstep (m := p.tau + 4) _ _ fun iv => ?_).mono (by omega)
-  refine (hstep (m := p.tau + 3) _ _ fun u => ?_).mono (by omega)
+  refine (isQueryBoundP_all_uhashBy_bind p (m := p.tau + 3) _ _ fun u => ?_).mono (by omega)
   refine isQueryBoundP_graph_liftM_bind _ _ _ fun V => ?_
   refine isQueryBoundP_graph_liftM_bind _ _ _ fun gv => ?_
   refine (isQueryBoundP_all_bavcViewBy_bind p (m := 2) _ _ _ _ _ fun bavc => ?_).mono (by omega)

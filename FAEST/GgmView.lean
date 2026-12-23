@@ -86,8 +86,23 @@ def ParamSet.treePoints (iv : ByteArray) (α : ℕ) : List PrgPoint :=
   if α = 0 then [(iv, 0, 2 * (p.lambda / 8)), (iv, 2 ^ 31 - 1, p.hiBytes)]
   else if α < p.leaves - 1 then [(iv, α, 2 * (p.lambda / 8))]
   else if α < 2 * p.leaves - 1 then
-    [(iv, p.leafTree α + p.leaves - 1, p.leafBytes), (iv, spareTweak, p.lambda / 8)]
+    if p.em then
+      [(iv, p.leafTree α + p.leaves - 1, p.leafBytes), (iv, p.leafTree α ^^^ 2 ^ 31, p.voleBytes)]
+    else [(iv, p.leafTree α + p.leaves - 1, p.leafBytes), (iv, spareTweak, p.lambda / 8)]
   else [(iv, p.leafTree ((α - 1) / 2) ^^^ 2 ^ 31, p.voleBytes)]
+
+/-- The internal nodes of the keyed tree: for FAEST the GGM tree's nodes, the leaves included,
+since each leaf's seed is expanded below it; for FAEST-EM the inner nodes only, since a leaf's key
+is its seed and the leaf itself expands it. -/
+def ParamSet.treeInner : ℕ := if p.em then p.leaves - 1 else 2 * p.leaves - 1
+
+/-- The GGM tree's inner nodes are internal nodes of the keyed tree. -/
+theorem ParamSet.le_treeInner : p.leaves - 1 ≤ p.treeInner := by
+  unfold ParamSet.treeInner; split_ifs <;> omega
+
+/-- For FAEST the leaves are internal nodes of the keyed tree. -/
+theorem ParamSet.treeInner_of_em_false (hem : p.em = false) : p.treeInner = 2 * p.leaves - 1 := by
+  simp [ParamSet.treeInner, hem]
 
 /-- The marks of the extended tree: the hidden paths, and the left child of each hidden leaf. -/
 def ParamSet.treeMarks (hidden : Array ℕ) (β : ℕ) : Bool :=
@@ -100,7 +115,7 @@ hidden paths and the hidden seeds are marked; the view shows the root's high bit
 commitment, a hidden seed's expansion, and nothing else of a marked node. -/
 def ParamSet.ggmTree (iv : ByteArray) (hidden : Array ℕ) (uhash : ByteArray) :
     KeyedTree p.TreeKey PrgPoint ByteArray where
-  inner := 2 * p.leaves - 1
+  inner := p.treeInner
   gen := p.prgAt
   points := p.treePoints iv
   childKeys α outs :=
@@ -113,7 +128,8 @@ def ParamSet.ggmTree (iv : ByteArray) (hidden : Array ℕ) (uhash : ByteArray) :
   reveal α outs :=
     if α = 0 then outs.drop 1
     else if α < p.leaves - 1 then []
-    else if α < 2 * p.leaves - 1 then [(p.leafCommitOfExp (outs.headD ByteArray.empty) uhash).2]
+    else if α < 2 * p.leaves - 1 then
+      if p.em then outs else [(p.leafCommitOfExp (outs.headD ByteArray.empty) uhash).2]
     else outs
   marked := p.treeMarks hidden
 
@@ -244,7 +260,7 @@ theorem ParamSet.keyFrom_ggmTree_isSome (iv : ByteArray) (hidden : Array ℕ) (k
     have hc : (p.ggmTree iv hidden uhash).marked ((β - 1) / 2) = true ∧
         (β - 1) / 2 < (p.ggmTree iv hidden uhash).inner :=
       ⟨by simp only [ParamSet.ggmTree]; rw [p.treeMarks_of_lt hidden (by omega)]; exact hm,
-        by simp only [ParamSet.ggmTree]; omega⟩
+        by simp only [ParamSet.ggmTree]; have := p.le_treeInner; omega⟩
     simp [KeyedTree.stepKey, hc]
 
 /-- **The nodes off the hidden paths, from a view**: blank on the hidden paths; a node's key if
@@ -445,7 +461,7 @@ theorem ParamSet.realView_ggmTree_seed (hp : p ∈ allParamSets) (hem : p.em = f
     simp only [show ¬2 * (p.posInTree i j) + 1 < 2 * p.leaves - 1 by omega, ↓reduceIte]
     simp
   have hinner : (p.posInTree i j) < (p.ggmTree iv hidden uhash).inner := by
-    simp only [ParamSet.ggmTree]; exact hlt
+    simp only [ParamSet.ggmTree, p.treeInner_of_em_false hem]; exact hlt
   have hkey : (p.ggmTree iv hidden uhash).keyFrom 0 k (2 * (p.posInTree i j) + 1) =
       some (p.treeKeyOf ((p.leafExpansion (p.nodeVal k.1 iv (p.posInTree i j)) iv i).extract 0 (p.lambda / 8))) := by
     rw [KeyedTree.keyFrom_of_lt _ _ (by omega), hpar, hkb]
@@ -466,6 +482,32 @@ theorem ParamSet.realView_ggmTree_seed (hp : p ∈ allParamSets) (hem : p.em = f
   simp only [ParamSet.ggmTree, ParamSet.treePoints, h0, hleaf, hleaf', ↓reduceIte, hpar,
     ParamSet.prgAt, List.map_cons, List.map_nil, ParamSet.treeKeyOf, p.normKey_of_size hsz,
     p.leafTree_posInTree hi hj]
+
+/-- **For FAEST-EM the real view shows each marked leaf's commitment and expansion**: the leaf's
+key is its seed, so the leaf shows the PRG's outputs at the leaf tweak (the commitment) and at
+`i ⊕ 2^31` (the bytes of the small VOLE). -/
+theorem ParamSet.realView_ggmTree_markedLeaf_em (hp : p ∈ allParamSets) (hem : p.em = true)
+    (iv : ByteArray) {hidden : Array ℕ} (hpc : ParentClosed (p.hiddenPaths hidden).1)
+    (k : p.TreeKey) {i j : ℕ} (hi : i < p.tau) (hj : j < p.width i)
+    (hm : (p.hiddenPaths hidden).1[p.posInTree i j]! = true) :
+    (p.ggmTree iv hidden uhash).realView 0 k (p.posInTree i j) =
+      (none, [p.prg (p.nodeVal k.1 iv (p.posInTree i j)) iv (i + p.leaves - 1)
+          (2 * (p.lambda / 8)),
+        p.prg (p.nodeVal k.1 iv (p.posInTree i j)) iv (i ^^^ 2 ^ 31) p.voleBytes]) := by
+  -- Strategy: as for FAEST, the view reaches the leaf's key, the node of the tree; the leaf is
+  -- marked and shows both of its outputs.
+  obtain ⟨kb, hkb, hval⟩ := p.keyFrom_ggmTree_markedLeaf hp iv hpc k hi hj hm
+  have hL := tau_pos_two_le_leaves p hp
+  have hge : p.leaves - 1 ≤ p.posInTree i j := p.posInTree_ge _ _
+  have hlt := p.posInTree_lt hi hj
+  have hmk : (p.ggmTree iv hidden uhash).marked (p.posInTree i j) = true := by
+    simp only [ParamSet.ggmTree]; rw [p.treeMarks_of_lt hidden hlt]; exact hm
+  rw [KeyedTree.realView_apply, hkb]
+  simp only [hmk, ↓reduceIte]
+  have h0 : p.posInTree i j ≠ 0 := by omega
+  have hleaf : ¬p.posInTree i j < p.leaves - 1 := by omega
+  simp only [ParamSet.ggmTree, ParamSet.treePoints, h0, hleaf, hlt, ↓reduceIte, ParamSet.prgAt,
+    List.map_cons, List.map_nil, ParamSet.leafBytes, hem, hval, p.leafTree_posInTree hi hj]
 
 /-! ## The ideal outputs split into fresh keys -/
 
@@ -570,7 +612,7 @@ theorem ParamSet.leafCommit_split (hp : p ∈ allParamSets) (iv uhash : ByteArra
 /-- **A marked inner node's ideal outputs give its children fresh keys**, independent of what the
 view shows, on FAEST's parameter sets: at the root and the inner nodes the two halves of the
 children's string; at a leaf the seed, which the commitment hides, and the spare key. -/
-theorem ParamSet.ggmTree_split (hp : p ∈ allParamSets) (hem : p.em = false) (iv : ByteArray)
+theorem ParamSet.ggmTree_split (hp : p ∈ allParamSets) (iv : ByteArray)
     (hidden : Array ℕ) (α : ℕ) (hi : α < (p.ggmTree iv hidden uhash).inner) :
     (fun o => ((p.ggmTree iv hidden uhash).childKeys α o,
         (p.ggmTree iv hidden uhash).reveal α o)) <$>
@@ -582,7 +624,6 @@ theorem ParamSet.ggmTree_split (hp : p ∈ allParamSets) (hem : p.em = false) (i
           ((p.ggmTree iv hidden uhash).points α).mapM idealBytes
         pure ((kl, kr), r)) := by
   have hL := tau_pos_two_le_leaves p hp
-  have hlt : α < 2 * p.leaves - 1 := hi
   by_cases h0 : α = 0
   · subst h0
     have hsplit0 := p.halves_evalDistEq iv 0
@@ -606,7 +647,13 @@ theorem ParamSet.ggmTree_split (hp : p ∈ allParamSets) (hem : p.em = false) (i
     simp only [map_bind, map_pure]
     exact EvalDistEq.bind_right _ fun kl => EvalDistEq.bind_right _ fun kr =>
       (EvalDistEq.map_const _ _).symm
-  · -- A leaf: its expansion's seed and commitment, and the spare key.
+  · -- A leaf: its expansion's seed and commitment, and the spare key (FAEST only: for
+    -- FAEST-EM the leaves are not internal).
+    cases hem : p.em
+    swap
+    · exfalso; simp only [ParamSet.ggmTree, ParamSet.treeInner, hem, ↓reduceIte] at hi; omega
+    have hlt : α < 2 * p.leaves - 1 := by
+      have := hi; simp only [ParamSet.ggmTree, p.treeInner_of_em_false hem] at this; exact this
     simp only [ParamSet.ggmTree, ParamSet.treePoints, h0, hi', hlt, ↓reduceIte,
       ParamSet.leafBytes, hem, Bool.false_eq_true, List.mapM_cons, List.mapM_nil,
       bind_pure_comp, map_bind, map_pure, Functor.map_map, List.headD_cons]
