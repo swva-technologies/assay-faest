@@ -157,8 +157,12 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   preimage of `h` (`bavcQueries_subset_of_late`); the random-oracle graph game bounds that. The PRG reads only the
   first `λ/8` key bytes (`prg_congr_key`), so searching keys of that size covers every key. That
   these conditions fail only with small probability is the random-oracle half (graph game for
-  `H1`, `card_ambiguousUhash_le` for `H0`). FAEST only: FAEST-EM's seed is the key itself, and
-  the spec bounds its ambiguity by the PRG's injectivity.
+  `H1`, `card_ambiguousUhash_le` for `H0`). In FAEST-EM the seed is the key itself, so no `H0`
+  answer helps: there the extraction needs only that no commitment among the known inputs is
+  ambiguous (`LeafAmbiguous`, `extractedSeed_normKey`, `extractedResponse_eq_of_not_leafAmbiguous`,
+  for every set). An opened key shorter than `λ/8` bytes acts as its normalization, which the
+  verifier's response cannot tell apart (`voleResponse_congr_normKey`), so the extracted seeds
+  are the opened ones up to normalization.
 * `VoleBinding.lean`: Lemma 10.19 with `H0` and `H1` as random oracles (VCVio's traced lazy
   oracle, `tracedOracleImpl`). The adversary commits to `(h, iv)` and then opens; the
   experiment queries `H0(iv)` and `H1(h)` at the commitment, so `uhash` and the node `h` are
@@ -170,7 +174,14 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   extracted response (`not_bindingBreak_of_mem_support`). The bound counts all hash queries
   `Q` for both events: `(τ + 1) Q² / 2^(2λ)` for the graph game and `Q τ / 2^λ` for `H0`,
   slightly looser than the spec's. The accepted opening must have a full-size `decom`, which
-  the signature's fixed length ensures. FAEST only, as for the extractor.
+  the signature's fixed length ensures. For FAEST-EM the `H0` term is replaced, as in the spec,
+  by the almost-injectivity game of the PRG (Definition 10.13, `InjectivityWin`): the named
+  adversary `injectivityAdversary` runs the commitment stage and names the committed IV with
+  the tweak and block of every leaf commitment that an `H1` input known then could hold. An
+  ambiguity the extractor meets is among them (`injectivityWin_leafTuples`), so the bound is
+  `(τ + 1) Q² / 2^(2λ)` plus that adversary's success (`prEvent_bindingBreak_le_em`). The spec
+  calls the game's hardness a non-standard strengthening of collision resistance; it is not
+  assumed here, only named.
 * `VoleHashChallenge.lean`: the challenge bytes are in bijection with `(sd, s_0)` in the field and
   the last bytes (`challengeKeyEquiv`, from Assay's `byteStringEquivFin` and `elem_bijective`),
   the key the hash reads is that decomposition (`voleHashKey_eq`), and so the bound holds over
