@@ -93,8 +93,7 @@ answered with its XOR moved by `S e`) give the same challenge-phase pieces at `c
 `chall_2`, when the mask shifts `δ = W_CRT · ρ ⊕ η · M_tree` solve the triangular system
 (`maskDelta`) and fix the VOLE hash, and `S e` carries bit `e` of `F · δ_m`. -/
 theorem ParamSet.a0Phase_swapped (hp : p ∈ allParamSets) (htab : p.tables = some t)
-    (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
-    (hshape : p.tableShapeHolds t = true) (g : p.H5In → H5Out)
+    (hgates : t.f.size = p.nMult) (g : p.H5In → H5Out)
     (w w0 owfIn owfOut mu ivPre hi iv : ByteArray) (hiv : iv.size = ivBytes)
     (hhi : hi.size = p.hiBytes) (hw : w.size = p.ell / 8) (hw0 : w0.size = p.ell / 8)
     (bavc : Bavc) (r : ℕ → Array ℕ) (hr : ∀ i < p.tau, (r i).size = 2 ^ p.depth i)
@@ -240,7 +239,7 @@ theorem ParamSet.a0Phase_swapped (hp : p ∈ allParamSets) (htab : p.tables = so
   -- The masks' tags move by `δ_m · Δ`.
   have hvBar : ∀ m < nMaskCount, vc'.vBar[m]! = vc.vBar[m]! ^^^ p.field.mul (δ m) D :=
     fun m hm => by
-      rw [vBar_of_same_response p hp htab hbasis hshape (p.hash5Of g) (p.hash5Of g') hi hi'
+      rw [vBar_of_same_response p hp htab hgates (p.hash5Of g) (p.hash5Of g') hi hi'
         bavc bavc iv Q sv sv' chall3 vc.c hQ hQ' hcons hcons' hcm hkey hm, huBar m hm,
         ← Nat.xor_assoc, Nat.xor_self, Nat.zero_xor]
   have ha : (p.proveOwf w0 vc'.vRows vc'.uBar vc'.vBar owfIn owfOut c2.1).extract 1 7 =
@@ -257,7 +256,7 @@ theorem ParamSet.a0Phase_swapped (hp : p ∈ allParamSets) (htab : p.tables = so
       (fun m hm => by rw [huBar m (by unfold nMaskCount; omega), hδa m hm])
       (fun m hm => by rw [hvBar m (by unfold nMaskCount; omega), hδa m hm])
       (d := 1 + j) (by omega) (by omega)
-  exact p.a0Phase_swap t hp htab hbasis hshape (p.hash5Of g) (p.hash5Of g') w w0 owfIn owfOut
+  exact p.a0Phase_swap t hp htab hgates (p.hash5Of g) (p.hash5Of g') w w0 owfIn owfOut
     mu ivPre hi hi' iv bavc sv sv' gr c1 c2 hs0 hQ' hc hcm hd hu ha hkey
 
 /-- **Fixing the VOLE hash from the differences alone**: for a difference `e` of the first `N`
@@ -328,14 +327,13 @@ noncomputable def ParamSet.maskPreimage (t : Crt.Tables) (x : ℕ) : ℕ × ℕ 
 
 /-- `maskPreimage` is a preimage, for every `x < 2^λ`. -/
 theorem ParamSet.maskPreimage_spec (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t)
-    (hshape : p.tableShapeHolds t = true) {x : ℕ} (hx : x < 2 ^ p.lambda) :
+    (htab : p.tables = some t) {x : ℕ} (hx : x < 2 ^ p.lambda) :
     (p.maskPreimage t x).1 < 2 ^ (p.lambda - p.wGrind) ∧ (p.maskPreimage t x).2 < 2 ^ p.wGrind ∧
       matMulTbl t.wCrt (p.maskPreimage t x).1 p.lambda ^^^
         Crt.pmul (p.maskPreimage t x).2 t.mTree = x := by
   have h : ∃ q : ℕ × ℕ, q.1 < 2 ^ (p.lambda - p.wGrind) ∧ q.2 < 2 ^ p.wGrind ∧
       matMulTbl t.wCrt q.1 p.lambda ^^^ Crt.pmul q.2 t.mTree = x := by
-    obtain ⟨ρ, hρ, η, hη, he⟩ := exists_uBar_preimage p hp htab hshape hx
+    obtain ⟨ρ, hρ, η, hη, he⟩ := exists_uBar_preimage p hp htab hx
     exact ⟨(ρ, η), hρ, hη, he⟩
   unfold ParamSet.maskPreimage
   simp only [h, ↓reduceDIte]

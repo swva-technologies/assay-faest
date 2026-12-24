@@ -6,7 +6,7 @@
 
 module
 
-public import FAEST.CrtProduct
+public import FAEST.CrtBasis
 public import Assay.Kat.Bytes
 
 /-!
@@ -25,9 +25,9 @@ mask is the output of the CRT tables on tree residues and gate bits:
 * together, `q̄_m ⊕ v̄_m` is `Tables.mul ū_m Δ'` (`qBar_xor_vBar`), the field product by
   `elem_tables_mul`, as `ū_m < 2^λ` (`uBar_lt`, the tree product having degree `λ - w_grind`).
 
-The table shape (`ParamSet.tableShapeHolds`) and the basis identity are checks
-`lake exe crt_tables` runs on every parameter set; the lift check is proved
-(`ParamSet.crtLiftHolds_tables`).
+The lift check (`ParamSet.crtLiftHolds_tables`), the basis identity (`elem_tables_mul`) and the
+tree moduli's degrees (`tables_moduli_shape`) are proved for the derived tables; the gate count
+`t.f.size = nMult` is a hypothesis, which `lake exe crt_tables` checks on every parameter set.
 
 ## Main results
 
@@ -51,17 +51,6 @@ theorem slice_bitBlocks {w F : ℕ → ℕ} {n : ℕ} (hF : ∀ t < n, F t < 2 ^
     rw [Nat.testBit_mod_two_pow, Nat.testBit_lt_two_pow (lt_of_lt_of_le (hF k hk)
       (Nat.pow_le_pow_right (by omega) (by omega)))]
     simp [hd]
-
-/-- A polynomial of degree below the modulus's is its own residue. -/
-theorem pmod_eq_self_of_lt {a m : ℕ} (hm : m ≠ 0) (ha : a < 2 ^ Crt.pdeg m) : Crt.pmod a m = a := by
-  apply toPoly_injective
-  rw [Crt.toPoly_pmod hm, Polynomial.modByMonic_eq_self_iff (monic_toPoly hm)]
-  have hd := degree_toPoly_lt ha
-  have hm' : ((Crt.pdeg m : ℕ) : WithBot ℕ) ≤ (toPoly m).degree := by
-    by_contra h
-    have := (lt_two_pow_iff_degree_lt m (Crt.pdeg m)).2 (not_le.1 h)
-    exact absurd (Nat.log2_self_le hm) (by unfold Crt.pdeg at this; omega)
-  exact lt_of_lt_of_le hd hm'
 
 /-- `treeVec` is the concatenation of the residue products. -/
 theorem treeVec_bitBlocks {moduli : Array ℕ} (hms : ∀ m ∈ moduli, m ≠ 0) (a b : ℕ) :
@@ -269,17 +258,20 @@ def ParamSet.rtBlock (p : ParamSet) (t : Crt.Tables) (cols : Array ℕ) (m k off
   Crt.pmod ((List.range (p.depth k)).foldl (fun acc d =>
     acc ^^^ (slice cols[p.ell + m * p.depth 0 + d]! off (p.depth k) <<< d)) 0) t.moduli[k]!
 
+/-- The derived tables' tree moduli: `τ` of them, nonzero, of the trees' depths. -/
+theorem moduli_facts {p : ParamSet} (hp : p ∈ allParamSets) {t : Crt.Tables}
+    (htab : p.tables = some t) :
+    t.moduli.size = p.tau ∧ ∀ k < p.tau, Crt.pdeg t.moduli[k]! = p.depth k ∧ t.moduli[k]! ≠ 0 := by
+  obtain ⟨hsize, hdeg⟩ := tables_moduli_shape hp htab
+  refine ⟨hsize, fun k hk => ⟨hdeg k hk, tables_moduli_ne_zero htab _ ?_⟩⟩
+  rw [getElem!_pos t.moduli k (by omega)]; exact Array.getElem_mem _
+
 /-- The verifier's tree residues of mask `m`, block by block. -/
-theorem treeResidues_eq (p : ParamSet) {t : Crt.Tables} (hshape : p.tableShapeHolds t = true)
-    (hms : ∀ m ∈ t.moduli, m ≠ 0) (cols : Array ℕ) {m : ℕ} (hm : m < nMaskCount) :
+theorem treeResidues_eq (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
+    (htab : p.tables = some t) (cols : Array ℕ) {m : ℕ} (hm : m < nMaskCount) :
     (p.treeResidues t cols)[m]! =
       bitBlocks p.depth (fun k => p.rtBlock t cols m k (bitBlockOff p.depth k)) p.tau := by
-  have hdeg : ∀ k < p.tau, Crt.pdeg t.moduli[k]! = p.depth k ∧ t.moduli[k]! ≠ 0 := by
-    intro k hk
-    simp only [ParamSet.tableShapeHolds, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
-      List.mem_range] at hshape
-    refine ⟨hshape.2 k hk, hms _ ?_⟩
-    rw [getElem!_pos t.moduli k (by omega)]; exact Array.getElem_mem _
+  have hdeg := (moduli_facts hp htab).2
   unfold ParamSet.treeResidues
   rw [getElem!_pos _ m (by simpa using hm)]
   simp only [Array.getElem_map, Array.getElem_range, Id.run, Std.Legacy.Range.forIn_eq_forIn_range',
@@ -350,7 +342,7 @@ theorem bitBlockOff_add_le (p : ParamSet) {k : ℕ} (hk : k < p.tau) :
 /-- The residue products of `ū = W_CRT u_low + u_hi · M_tree` and `Δ = W_CRT Δ'` are, block by
 block, the products of the blocks of `u_low` and of `Δ'` modulo the tree moduli. -/
 theorem treeVec_uBar (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t) (hshape : p.tableShapeHolds t = true)
+    (htab : p.tables = some t)
     (U : ℕ → ℕ) (hU : ∀ k < p.tau, U k < 2 ^ p.depth k) (uHi D : ℕ)
     (hD : D < 2 ^ (p.lambda - p.wGrind)) :
     Crt.treeVec t.moduli (matMulTbl t.wCrt (bitBlocks p.depth U p.tau) t.lam ^^^
@@ -360,9 +352,7 @@ theorem treeVec_uBar (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
   have hcrt := ParamSet.crtLiftHolds_tables htab
   have hms := tables_moduli_ne_zero htab
   obtain ⟨hlam, hnd⟩ := tables_dims htab
-  simp only [ParamSet.tableShapeHolds, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
-    List.mem_range] at hshape
-  obtain ⟨⟨-, hsize⟩, hdeg⟩ := hshape
+  obtain ⟨hsize, hdeg⟩ := tables_moduli_shape hp htab
   have hne : ∀ k < p.tau, t.moduli[k]! ≠ 0 := fun k hk => hms _ (by
     rw [getElem!_pos t.moduli k (by omega)]; exact Array.getElem_mem _)
   have hoff : ∀ k ≤ p.tau, bitBlockOff (fun k => Crt.pdeg t.moduli[k]!) k = bitBlockOff p.depth k :=
@@ -381,16 +371,6 @@ theorem treeVec_uBar (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
     residues_matMulTbl_wCrt hcrt hUlt, residues_matMulTbl_wCrt hcrt (by rw [hnd]; exact hD),
     slice_bitBlocks hU hk]
 
-
-/-- What `tableShapeHolds` gives: the gate count, the tree count and the moduli's degrees. -/
-theorem shape_facts {p : ParamSet} {t : Crt.Tables} (hshape : p.tableShapeHolds t = true)
-    (hms : ∀ m ∈ t.moduli, m ≠ 0) :
-    t.f.size = p.nMult ∧ t.moduli.size = p.tau ∧
-      ∀ k < p.tau, Crt.pdeg t.moduli[k]! = p.depth k ∧ t.moduli[k]! ≠ 0 := by
-  simp only [ParamSet.tableShapeHolds, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
-    List.mem_range] at hshape
-  refine ⟨hshape.1.1, hshape.1.2, fun k hk => ⟨hshape.2 k hk, hms _ ?_⟩⟩
-  rw [getElem!_pos t.moduli k (by omega)]; exact Array.getElem_mem _
 
 /-- `maskLow` concatenates the trees' slices of the mask. -/
 theorem maskLow_eq (p : ParamSet) (us : Array ℕ) (m : ℕ) :
@@ -607,7 +587,7 @@ theorem gates_xor_eq_gateMask (p : ParamSet) (t : Crt.Tables) (hf : t.f.size = p
 /-- **The masks' VOLE relation**: for an honest commitment and consistent corrections, the
 verifier's mask `q̄_m` is the prover's `v̄_m` plus the table product of `ū_m` and `Δ'`. -/
 theorem qBar_xor_vBar (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t) (hshape : p.tableShapeHolds t = true)
+    (htab : p.tables = some t) (hgates : t.f.size = p.nMult)
     (hash5 : ByteArray → ByteArray) (hi : ByteArray) (bavc : Bavc) (iv : ByteArray)
     (Q : Array ℕ) (sv : Array ℕ × Array ℕ) (chall3 c : ByteArray)
     (hQ : p.RowsCorrelated chall3 c Q sv)
@@ -620,9 +600,7 @@ theorem qBar_xor_vBar (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
     (p.voleResponseG t chall3 Q com.cMult (p.keyValues hash5 t iv Q)).2[m]! ^^^ com.vBar[m]! =
       t.mul com.uBar[m]! (slice (bitsOf chall3) 0 (p.lambda - p.wGrind)) := by
   intro com
-  have hms := tables_moduli_ne_zero htab
   obtain ⟨hlam, hnd⟩ := tables_dims htab
-  obtain ⟨hf, -, -⟩ := shape_facts hshape hms
   have hD : slice (bitsOf chall3) 0 (p.lambda - p.wGrind) < 2 ^ (p.lambda - p.wGrind) := by
     unfold slice; exact Nat.mod_lt _ (by positivity)
   have hrec : ∀ v g, matMulTbl t.wTree v p.lambda ^^^ matMulTbl t.wGate g p.lambda =
@@ -632,9 +610,9 @@ theorem qBar_xor_vBar (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
     hrec, hrec, ← Crt.Tables.recombine_xor]
   congr 1
   · -- The trees: block by block, the verifier's residues minus the prover's are `u_k · Δ'_k`.
-    rw [treeResidues_eq p hshape hms _ hm, treeResidues_eq p hshape hms _ hm, ← bitBlocks_xor,
+    rw [treeResidues_eq p hp htab _ hm, treeResidues_eq p hp htab _ hm, ← bitBlocks_xor,
       voleCommitG_uBar p t hi bavc sv _ hm, maskLow_eq]
-    have htv := treeVec_uBar p hp htab hshape
+    have htv := treeVec_uBar p hp htab
       (fun k => slice sv.1[k]! (p.ell + m * p.depth 0) (p.depth k))
       (fun k _ => by unfold slice; exact Nat.mod_lt _ (by positivity))
       (slice (bitsOf hi) (m * p.wGrind) p.wGrind) _ hD
@@ -644,15 +622,14 @@ theorem qBar_xor_vBar (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
     rw [slice_slice_of_le _ _ _ _ (sum_depth_tau p hp ▸ bitBlockOff_add_le p hk)]
     exact rtBlock_verifierRows p t Q sv chall3 c hk hQ hm
   · -- The gates: the verifier's keys are the prover's left points plus `γ_e · u'`.
-    exact gates_xor_eq_gateMask p t hf hash5 iv sv Q _ _ _ m (fun _ => rfl)
+    exact gates_xor_eq_gateMask p t hgates hash5 iv sv Q _ _ _ m (fun _ => rfl)
       (gateLeft_verifierRows p hp t Q sv chall3 c hQ hcons)
 
 /-- The tree product has degree `λ - w_grind`, at most. -/
 theorem natDegree_mTree_le (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t) (hshape : p.tableShapeHolds t = true) :
+    (htab : p.tables = some t) :
     (toPoly t.mTree).natDegree ≤ p.lambda - p.wGrind := by
-  have hms := tables_moduli_ne_zero htab
-  obtain ⟨-, hsize, hdeg⟩ := shape_facts hshape hms
+  obtain ⟨hsize, hdeg⟩ := moduli_facts hp htab
   rw [tables_mTree htab, Crt.mTree, ← Array.foldl_toList, toPoly_foldl_pmul, toPoly_one, one_mul,
     toList_eq_map_range, hsize, List.map_map, ← sum_depth_tau p hp]
   exact natDegree_prod_range_le _ _ (fun k => by
@@ -663,7 +640,7 @@ theorem natDegree_mTree_le (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tab
 
 /-- The prover's masks `ū_m` are below `2^λ`. -/
 theorem uBar_lt (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t) (hshape : p.tableShapeHolds t = true) (a uHi : ℕ)
+    (htab : p.tables = some t) (a uHi : ℕ)
     (huHi : uHi < 2 ^ p.wGrind) :
     matMulTbl t.wCrt a p.lambda ^^^ Crt.pmul uHi t.mTree < 2 ^ p.lambda := by
   refine Nat.xor_lt_two_pow (matMulTbl_lt _ _ _) ?_
@@ -676,7 +653,7 @@ theorem uBar_lt (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
   have hu : (toPoly uHi).natDegree < p.wGrind := by
     rw [natDegree_toPoly hpos.ne']
     exact (Nat.log2_lt hpos.ne').2 huHi
-  have hm := natDegree_mTree_le p hp htab hshape
+  have hm := natDegree_mTree_le p hp htab
   have hmul := Polynomial.natDegree_mul_le (p := toPoly uHi) (q := toPoly t.mTree)
   refine lt_of_le_of_lt Polynomial.degree_le_natDegree ?_
   exact_mod_cast (show (toPoly uHi * toPoly t.mTree).natDegree < p.lambda by omega)
@@ -685,9 +662,7 @@ theorem uBar_lt (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
 `Δ = W_CRT · Δ'`, for an honest commitment, consistent corrections and tables passing their
 checks. -/
 theorem elem_qBar (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t)
-    (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
-    (hshape : p.tableShapeHolds t = true)
+    (htab : p.tables = some t) (hgates : t.f.size = p.nMult)
     (hash5 : ByteArray → ByteArray) (hi : ByteArray) (bavc : Bavc) (iv : ByteArray)
     (Q : Array ℕ) (sv : Array ℕ × Array ℕ) (chall3 c : ByteArray)
     (hQ : p.RowsCorrelated chall3 c Q sv)
@@ -703,15 +678,15 @@ theorem elem_qBar (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
   intro com
   have h : (p.voleResponseG t chall3 Q com.cMult (p.keyValues hash5 t iv Q)).2[m]! ^^^
       com.vBar[m]! = t.mul com.uBar[m]! (slice (bitsOf chall3) 0 (p.lambda - p.wGrind)) :=
-    qBar_xor_vBar p hp htab hshape hash5 hi bavc iv Q sv chall3 c hQ hcons hm
+    qBar_xor_vBar p hp htab hgates hash5 hi bavc iv Q sv chall3 c hQ hcons hm
   have hq : (p.voleResponseG t chall3 Q com.cMult (p.keyValues hash5 t iv Q)).2[m]! =
       com.vBar[m]! ^^^ t.mul com.uBar[m]! (slice (bitsOf chall3) 0 (p.lambda - p.wGrind)) := by
     rw [← h, Nat.xor_comm com.vBar[m]!, Nat.xor_assoc, Nat.xor_self, Nat.xor_zero]
   have hu : com.uBar[m]! < 2 ^ p.lambda := by
     show (p.voleCommitG t hi bavc sv _).uBar[m]! < _
     rw [voleCommitG_uBar p t hi bavc sv _ hm]
-    exact uBar_lt p hp htab hshape _ _ (by unfold slice; exact Nat.mod_lt _ (by positivity))
-  rw [hq, Assay.BinaryField.elem_xor, elem_tables_mul hp htab hbasis hu
+    exact uBar_lt p hp htab _ _ (by unfold slice; exact Nat.mod_lt _ (by positivity))
+  rw [hq, Assay.BinaryField.elem_xor, elem_tables_mul hp htab hu
     (by unfold slice; exact Nat.mod_lt _ (by positivity))]
 
 /-- The CRT lift of `Δ'` has degree below `λ - w_grind`: the columns of `W_CRT` do, by the

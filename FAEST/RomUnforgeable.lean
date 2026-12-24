@@ -373,8 +373,7 @@ trees at depths below `D`, the no-message error terms, collisions, programming t
 (twice), a salt collision, a repeated derivation and the gate swap. -/
 theorem ParamSet.prEvent_h5CmaExperiment_le (hp : p ∈ allParamSets) (hem : p.em = false)
     (htab : p.tables = some t)
-    (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
-    (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
+    (hgates : t.f.size = p.nMult) [Fact (Irreducible p.field.modulus)]
     (gen : ProbComp (ByteArray × ByteArray)) (key0 : ByteArray)
     (hkey0 : key0.size = p.lambda / 8)
     (hgen : ∀ keys ∈ support gen, keys.2.size = p.owfInputBytes + p.lambda / 8 ∧
@@ -439,7 +438,7 @@ theorem ParamSet.prEvent_h5CmaExperiment_le (hp : p ∈ allParamSets) (hem : p.e
     exact prEvent_bind_le_add_const _ _ _ _ _ fun g =>
       p.prEvent_cmaExperiment_le_grindFirstSigner (p.hash5Of g) t gen _ (hSg g) (hHg g)
   have h2 := p.prEvent_grindFirstSigner_table_le t hp gen main D
-  have h3 := p.prEvent_treeSigner_table_le_keyFree t hp htab hbasis hshape gen key0 hkey0
+  have h3 := p.prEvent_treeSigner_table_le_keyFree t hp htab hgates gen key0 hkey0
     hgen main hS hD
   have h4 := prEvent_bind_bind_or_le gen (fun keys => p.keyFreeGame t D key0 main keys.1)
     (fun _ z => z.1 = true)
@@ -510,8 +509,7 @@ GGM trees, the success of the named adversary `h5InjectivityAdversary` in the PR
 almost-injectivity game, the EM no-message error terms and the same statistical terms. -/
 theorem ParamSet.prEvent_h5CmaExperiment_le_em (hp : p ∈ allParamSets) (hem : p.em = true)
     (htab : p.tables = some t)
-    (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
-    (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
+    (hgates : t.f.size = p.nMult) [Fact (Irreducible p.field.modulus)]
     (gen : ProbComp (ByteArray × ByteArray)) (key0 : ByteArray)
     (hkey0 : key0.size = p.lambda / 8)
     (hgen : ∀ keys ∈ support gen, keys.2.size = p.owfInputBytes + p.lambda / 8 ∧
@@ -585,7 +583,7 @@ theorem ParamSet.prEvent_h5CmaExperiment_le_em (hp : p ∈ allParamSets) (hem : 
     exact prEvent_bind_le_add_const _ _ _ _ _ fun g =>
       p.prEvent_cmaExperiment_le_grindFirstSigner (p.hash5Of g) t gen _ (hSg g) (hHg g)
   have h2 := p.prEvent_grindFirstSigner_table_le t hp gen main D
-  have h3 := p.prEvent_treeSigner_table_le_keyFree t hp htab hbasis hshape gen key0 hkey0
+  have h3 := p.prEvent_treeSigner_table_le_keyFree t hp htab hgates gen key0 hkey0
     hgen main hS hD
   have h4 := prEvent_bind_bind_or_le gen (fun keys => p.keyFreeGame t D key0 main keys.1)
     (fun _ z => z.1 = true)

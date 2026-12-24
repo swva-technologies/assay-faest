@@ -100,11 +100,10 @@ def formBits (l : Array Nat) (trow : Array Nat) : Nat × Nat := Id.run do
         r := r ^^^ (pj ^^^ rj)
   return (p, r)
 
-/-- The product modulo an irreducible `q` of degree 6 or 8, from an `na`- and an
-`nb`-coefficient input, through the isomorphism `F₂[y]/(q) ≅ F₄[x]/(Q)` given by the first root
-of `q`: each `F₄` multiplication costs three gates (Karatsuba). Also returns the rows of the
-residue map on the `(na + nb - 1)`-coefficient product. -/
-def towerPlaceAlg (q na nb : Nat) : Alg × Array Nat := Id.run do
+/-- The product modulo an irreducible `q` of degree `d = 6` or `8`, on `d`-coefficient inputs,
+through the isomorphism `F₂[y]/(q) ≅ F₄[x]/(Q)` given by the first root of `q`: each `F₄`
+multiplication costs three gates (Karatsuba). -/
+def towerCoreAlg (q : Nat) : Alg := Id.run do
   let d := pdeg q
   let m := d / 2
   let bigQ := (f4Irreducibles m).head!
@@ -136,13 +135,11 @@ def towerPlaceAlg (q na nb : Nat) : Alg × Array Nat := Id.run do
   let mrows := (Array.range d).map fun r =>
     (List.range d).foldl (fun acc i => if cols[i]!.testBit r then acc ||| (1 <<< i) else acc) 0
   let minv := leftInverse mrows d
-  let trowA := (Array.range d).map fun r => combine mrows[r]! (reductionRows q na)
-  let trowB := (Array.range d).map fun r => combine mrows[r]! (reductionRows q nb)
   let mut gates : Array (Nat × Nat) := #[]
   let mut comp : Array (Nat × Nat) := #[]
   for l in gates4 do
-    let (pa, ra) := formBits l trowA
-    let (pb, rb) := formBits l trowB
+    let (pa, ra) := formBits l mrows
+    let (pb, rb) := formBits l mrows
     let b := gates.size
     gates := gates ++ #[(pa, pb), (ra, rb), (pa ^^^ ra, pb ^^^ rb)]
     comp := comp.push ((1 <<< b) ||| (1 <<< (b + 1)), (1 <<< b) ||| (1 <<< (b + 2)))
@@ -162,7 +159,14 @@ def towerPlaceAlg (q na nb : Nat) : Alg × Array Nat := Id.run do
           o1 := o1 ^^^ (g0 ^^^ g1)
     towout := (towout.set! (2 * k) o0).set! (2 * k + 1) o1
   let outputs := (Array.range d).map fun r => combine minv[r]! towout
-  return (⟨na, nb, gates, outputs⟩, reductionRows q (na + nb - 1))
+  return ⟨d, d, gates, outputs⟩
+
+/-- The product modulo an irreducible `q` of degree 6 or 8, from an `na`- and an
+`nb`-coefficient input: the tower algorithm `towerCoreAlg q` on the inputs' residues modulo `q`.
+Also returns the rows of the residue map on the `(na + nb - 1)`-coefficient product. -/
+def towerPlaceAlg (q na nb : Nat) : Alg × Array Nat :=
+  (precompose (towerCoreAlg q) (reductionRows q na) (reductionRows q nb) na nb,
+    reductionRows q (na + nb - 1))
 
 /-! ## Full, short and place algorithms -/
 

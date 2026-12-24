@@ -26,10 +26,9 @@ namespace FAEST
 
 /-- The tree moduli's product is a nonzero polynomial of degree `λ - w_grind`. -/
 theorem toPoly_mTree (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t) (hshape : p.tableShapeHolds t = true) :
+    (htab : p.tables = some t) :
     toPoly t.mTree ≠ 0 ∧ (toPoly t.mTree).natDegree = p.lambda - p.wGrind := by
-  have hms := tables_moduli_ne_zero htab
-  obtain ⟨-, hsize, hdeg⟩ := shape_facts hshape hms
+  obtain ⟨hsize, hdeg⟩ := moduli_facts hp htab
   rw [tables_mTree htab, Crt.mTree, ← Array.foldl_toList, toPoly_foldl_pmul, toPoly_one, one_mul,
     toList_eq_map_range, hsize, List.map_map, ← sum_depth_tau p hp]
   have key : ∀ n ≤ p.tau, ((List.range n).map (toPoly ∘ fun x => t.moduli[x]!)).prod ≠ 0 ∧
@@ -53,8 +52,7 @@ theorem toPoly_mTree (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
 /-- **The masks' CRT is onto**: every `x < 2^λ` is `W_CRT · ρ + η · M_tree` for some
 `ρ < 2^(λ - w_grind)` and `η < 2^w_grind`. -/
 theorem exists_uBar_preimage (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t)
-    (hshape : p.tableShapeHolds t = true) {x : ℕ} (hx : x < 2 ^ p.lambda) :
+    (htab : p.tables = some t) {x : ℕ} (hx : x < 2 ^ p.lambda) :
     ∃ ρ < 2 ^ (p.lambda - p.wGrind), ∃ η < 2 ^ p.wGrind,
       matMulTbl t.wCrt ρ p.lambda ^^^ Crt.pmul η t.mTree = x := by
   have hcrt := ParamSet.crtLiftHolds_tables htab
@@ -66,7 +64,7 @@ theorem exists_uBar_preimage (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.T
   let S := range (2 ^ (p.lambda - p.wGrind)) ×ˢ range (2 ^ p.wGrind)
   have hmaps : ∀ z ∈ S, F z ∈ range (2 ^ p.lambda) := fun z hz => by
     simp only [S, mem_product, mem_range] at hz
-    exact mem_range.2 (uBar_lt p hp htab hshape _ _ hz.2)
+    exact mem_range.2 (uBar_lt p hp htab _ _ hz.2)
   have hinj : Set.InjOn F S := by
     rintro ⟨a, b⟩ hab ⟨a', b'⟩ hab' heq
     simp only [S, coe_product, coe_range, Set.mem_prod, Set.mem_Iio] at hab hab'
@@ -88,7 +86,7 @@ theorem exists_uBar_preimage (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.T
       have hne' : b ^^^ b' ≠ 0 := fun h => hne (Nat.eq_of_xor_eq_zero h)
       rw [hx1, lt_two_pow_iff_degree_lt, Crt.toPoly_pmul] at hlt
       have hbp : toPoly (b ^^^ b') ≠ 0 := fun h => hne' (toPoly_injective (by rw [h, toPoly_zero]))
-      obtain ⟨hm0, hmd⟩ := toPoly_mTree p hp htab hshape
+      obtain ⟨hm0, hmd⟩ := toPoly_mTree p hp htab
       rw [Polynomial.degree_mul, Polynomial.degree_eq_natDegree hbp,
         Polynomial.degree_eq_natDegree hm0, hmd] at hlt
       have h2 : (toPoly (b ^^^ b')).natDegree + (p.lambda - p.wGrind) < p.lambda - p.wGrind := by

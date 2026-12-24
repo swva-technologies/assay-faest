@@ -131,8 +131,7 @@ the same verifier rows, with the same `c_mult` and the same verifier gate hashes
 differing by `(ū_m ⊕ ū'_m) · Δ`. -/
 theorem vBar_of_same_response (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
     (htab : p.tables = some t)
-    (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
-    (hshape : p.tableShapeHolds t = true)
+    (hgates : t.f.size = p.nMult)
     (hash5 hash5' : ByteArray → ByteArray) (hi hi' : ByteArray) (bavc bavc' : Bavc)
     (iv : ByteArray) (Q : Array ℕ) (sv sv' : Array ℕ × Array ℕ) (chall3 c : ByteArray)
     (hQ : p.RowsCorrelated chall3 c Q sv) (hQ' : p.RowsCorrelated chall3 c Q sv')
@@ -155,14 +154,14 @@ theorem vBar_of_same_response (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.
   -- Both tags plus their masks times `Δ` are the same verifier response; read in the field.
   have hF := field_wellFormed hp
   have hb := field_bits p
-  have h1 := elem_qBar p hp htab hbasis hshape hash5 hi bavc iv Q sv chall3 c hQ hcons hm
-  have h2 := elem_qBar p hp htab hbasis hshape hash5' hi' bavc' iv Q sv' chall3 c hQ' hcons' hm
+  have h1 := elem_qBar p hp htab hgates hash5 hi bavc iv Q sv chall3 c hQ hcons hm
+  have h2 := elem_qBar p hp htab hgates hash5' hi' bavc' iv Q sv' chall3 c hQ' hcons' hm
   simp only at h1 h2
   rw [hcMult, hkey, h1] at h2
   have hu : ∀ (hi : ByteArray) (bavc : Bavc) (sv : Array ℕ × Array ℕ) (gv : Array (ℕ × ℕ)),
       (p.voleCommitG t hi bavc sv gv).uBar[m]! < 2 ^ p.lambda := fun hi bavc sv gv => by
     rw [voleCommitG_uBar p t hi bavc sv gv hm]
-    exact uBar_lt p hp htab hshape _ _ (by unfold slice; exact Nat.mod_lt _ (by positivity))
+    exact uBar_lt p hp htab _ _ (by unfold slice; exact Nat.mod_lt _ (by positivity))
   have hl : p.field.mul ((p.voleCommitG t hi bavc sv (p.gateValues hash5 t iv sv)).uBar[m]! ^^^
       (p.voleCommitG t hi' bavc' sv' (p.gateValues hash5' t iv sv')).uBar[m]!)
       (matMulTbl t.wCrt (slice (bitsOf chall3) 0 (p.lambda - p.wGrind)) p.lambda) <
