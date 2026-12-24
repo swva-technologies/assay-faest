@@ -129,40 +129,6 @@ theorem foldl_xor_two_pow_bits (x : ℕ) : (bits x).foldl (fun acc b => acc ^^^ 
   · exact decide_eq_true ((mem_bits x j).2 h)
 
 
-/-- `pmul` as a fold over the bits of its second argument. -/
-theorem pmul_eq_foldl (a b : ℕ) : pmul a b =
-    (List.range' 0 (b.log2 + 1)).foldl (fun r i => if b >>> i % 2 = 1 then r ^^^ a <<< i else r)
-      0 := by
-  unfold pmul
-  simp only [Id.run, Std.Legacy.Range.forIn_eq_forIn_range', Assay.ite_pure_yield,
-    List.forIn_pure_yield_eq_foldl, Std.Legacy.Range.size, Nat.sub_zero, Nat.add_sub_cancel,
-    Nat.div_one, bind_pure, ← Assay.shiftRight_mod_two_eq_one_iff]
-  rfl
-
-/-- `pmul` is the product in `F₂[x]`. -/
-theorem toPoly_pmul (a b : ℕ) : toPoly (pmul a b) = toPoly a * toPoly b := by
-  rw [pmul_eq_foldl, toPoly_foldl_partial, Nat.mod_eq_of_lt Nat.lt_log2_self]
-
-/-- `pmul` is XOR-linear in its first argument. -/
-theorem pmul_xor_left (a a' b : ℕ) : pmul (a ^^^ a') b = pmul a b ^^^ pmul a' b := by
-  apply toPoly_injective
-  rw [toPoly_xor, toPoly_pmul, toPoly_pmul, toPoly_pmul, toPoly_xor, add_mul]
-
-/-- `pmul` is XOR-linear in its second argument. -/
-theorem pmul_xor_right (a b b' : ℕ) : pmul a (b ^^^ b') = pmul a b ^^^ pmul a b' := by
-  apply toPoly_injective
-  rw [toPoly_xor, toPoly_pmul, toPoly_pmul, toPoly_pmul, toPoly_xor, mul_add]
-
-/-- `pmulmod` is XOR-linear in its first argument. -/
-theorem pmulmod_xor_left (a a' b m : ℕ) :
-    pmulmod (a ^^^ a') b m = pmulmod a b m ^^^ pmulmod a' b m := by
-  simp only [pmulmod, pmul_xor_left, pmod_xor]
-
-/-- `pmulmod` is XOR-linear in its second argument. -/
-theorem pmulmod_xor_right (a b b' m : ℕ) :
-    pmulmod a (b ^^^ b') m = pmulmod a b m ^^^ pmulmod a b' m := by
-  simp only [pmulmod, pmul_xor_right, pmod_xor]
-
 /-- `transposeRows` is `columnsOf`. -/
 theorem transposeRows_eq_columnsOf (rows : Array ℕ) (w : ℕ) :
     transposeRows rows w = columnsOf rows w := by
@@ -234,9 +200,6 @@ theorem basisOut_eq_iterate {t : Tables} {p : ℕ} (h : t.basisIdentityHolds p =
 def treeProd : List ℕ → ℕ → ℕ → ℕ → ℕ
   | [], _, _, _ => 0
   | m :: ms, off, a, b => (pmulmod (pmod a m) (pmod b m) m <<< off) ^^^ treeProd ms (off + pdeg m) a b
-
-/-- `pmulmod a b m` has degree below that of a nonzero `m`. -/
-theorem pmulmod_lt {a b m : ℕ} (hm : m ≠ 0) : pmulmod a b m < 2 ^ pdeg m := pmod_lt hm
 
 /-- `treeVec`'s fold, from `(vec, off)` with `vec < 2^off`: an exclusive or with `treeProd`, below `2` to the offset plus the degrees. -/
 theorem treeVec_fold (a b : ℕ) (ms : List ℕ) (hms : ∀ m ∈ ms, m ≠ 0) (vec off : ℕ)
@@ -513,7 +476,8 @@ theorem elem_stepMod (F : BinaryField) (c : ℕ) :
   · exact h1
 
 /-- `2^i` is `x^i` in the field. -/
-theorem elem_two_pow (F : BinaryField) (i : ℕ) : F.elem (2 ^ i) = AdjoinRoot.mk F.modulus (X ^ i) := by
+theorem elem_two_pow (F : BinaryField) (i : ℕ) : F.elem (2 ^ i) = AdjoinRoot.mk F.modulus
+    (X ^ i) := by
   rw [← Nat.one_shiftLeft, BinaryField.elem, toPoly_shiftLeft, toPoly_one, mul_one]
 
 /-- In the field, `i` steps multiply by `x^i`. -/
@@ -589,35 +553,6 @@ theorem Tables.combine_crtCols (t : Tables) {d : ℕ} (hd : d < 2 ^ t.nDelta) :
   · simp only [hr, decide_false, Bool.false_and]
     exact List.foldl_fixed' (fun _ => Bool.xor_false _) _
 
-/-- An irreducible polynomial is nonzero. -/
-theorem isIrreducible_ne_zero {m : ℕ} (h : isIrreducible m = true) : m ≠ 0 := by
-  rintro rfl; simp [isIrreducible] at h
-
-/-- The tree moduli are irreducible. -/
-theorem isIrreducible_of_mem_treeModuli {spec : List (ℕ × ℕ)} {m : ℕ}
-    (h : m ∈ treeModuli spec) : isIrreducible m = true := by
-  unfold treeModuli at h
-  suffices hs : ∀ acc : Array ℕ, (∀ m ∈ acc, isIrreducible m = true) →
-      ∀ m ∈ spec.foldl (fun acc (d, c) => acc ++ (irreduciblesOfDegree d).extract 0 c) acc,
-        isIrreducible m = true from hs #[] (by simp) m h
-  clear h m
-  induction spec with
-  | nil => exact fun acc hacc => hacc
-  | cons dc spec ih =>
-    intro acc hacc
-    rw [List.foldl_cons]
-    apply ih
-    intro m hm
-    rcases dc with ⟨d, c⟩
-    rcases Array.mem_append.1 hm with hm | hm
-    · exact hacc m hm
-    · have : m ∈ irreduciblesOfDegree d := by
-        rw [← Array.mem_toList_iff, Array.toList_extract] at hm
-        rw [← Array.mem_toList_iff]
-        exact List.mem_of_mem_drop (List.mem_of_mem_take hm)
-      unfold irreduciblesOfDegree at this
-      exact (Array.mem_filter.1 this).2
-
 
 end FAEST.Crt
 
@@ -646,12 +581,14 @@ theorem field_modulusNat : ∀ p ∈ allParamSets,
 
 /-- The CRT tables of a parameter set compute the product of `F_{2^λ}`: for `u` below `2^λ`
 and `Δ'` below `2^(λ - w_grind)`, `Tables.mul u Δ'` is `u · Δ` with `Δ = W_CRT · Δ'`, given
-the two table checks `lake exe crt_tables` runs on every table set. -/
+the basis identity, which `lake exe crt_tables` checks on every table set (the lift check is
+proved, `ParamSet.crtLiftHolds_tables`). -/
 theorem elem_tables_mul {p : ParamSet} (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (htab : p.tables = some t)
     (hbasis : t.basisIdentityHolds (fieldModulus t.lam) = true) {u d : ℕ}
     (hu : u < 2 ^ p.lambda) (hd : d < 2 ^ (p.lambda - p.wGrind)) :
     p.field.elem (t.mul u d) = p.field.elem u * p.field.elem (matMulTbl t.wCrt d p.lambda) := by
+  have hcrt := ParamSet.crtLiftHolds_tables htab
   obtain ⟨hlam, hnd⟩ := tables_dims htab
   obtain ⟨hmod, hbits, hp1, hp2⟩ := field_modulusNat p hp
   have hsum : t.moduli.foldl (fun o m => o + pdeg m) 0 = t.nDelta := by

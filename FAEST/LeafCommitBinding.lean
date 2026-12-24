@@ -74,7 +74,8 @@ theorem wideField_cases {p : ParamSet} (hp : p ∈ allParamSets) :
   rcases lambda_cases p hp with h | h | h <;> simp [ParamSet.wideField, h, field384, field576, field768]
 
 /-- `F_{2^{3λ}}` has `3λ` bits. -/
-theorem wideField_bits {p : ParamSet} (hp : p ∈ allParamSets) : p.wideField.bits = 3 * p.lambda := by
+theorem wideField_bits {p : ParamSet}
+    (hp : p ∈ allParamSets) : p.wideField.bits = 3 * p.lambda := by
   rcases lambda_cases p hp with h | h | h <;> simp [ParamSet.wideField, h]
 
 /-- `F_{2^{3λ}}` is well formed. -/

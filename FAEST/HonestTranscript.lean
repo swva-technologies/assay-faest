@@ -55,7 +55,7 @@ theorem size_liftColumns (p : ParamSet) (t : Crt.Tables) (rows : Array ℕ) :
 /-- **The rows' VOLE correlation in `F_{2^λ}`**: lifted row `x < ℓ` of the verifier is the
 prover's plus `u_x · Δ`. -/
 theorem elem_liftColumns_rowsCorrelated (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (htab : p.tables = some t)
     (Q : Array ℕ) (sv : Array ℕ × Array ℕ) (chall3 c : ByteArray)
     (hQ : p.RowsCorrelated chall3 c Q sv)
     (hcons : ∀ i < p.tau, ∀ x < p.ell,
@@ -71,7 +71,7 @@ theorem elem_liftColumns_rowsCorrelated (p : ParamSet) (hp : p ∈ allParamSets)
   have hD : slice (bitsOf chall3) 0 (p.lambda - p.wGrind) < 2 ^ (p.lambda - p.wGrind) := by
     unfold slice; exact Nat.mod_lt _ (by positivity)
   rw [liftColumns_rowsCorrelated p hp t Q sv chall3 c hQ hcons x hx,
-    matMulTbl_wCrt_lambda htab hcrt hD, BinaryField.elem_xor, bit_eq_testBit,
+    matMulTbl_wCrt_lambda htab hD, BinaryField.elem_xor, bit_eq_testBit,
     testBit_slice _ _ _ _ hx, zero_add]
   split_ifs <;> simp [BinaryField.elem_one, BinaryField.elem_zero]
 
@@ -324,7 +324,7 @@ theorem key_of_masked {p : ParamSet} (q v w u : ℕ) (Δ : AdjoinRoot p.field.mo
 corrections, the verifier's wire `i` (tag `q_i`, value `d_i`) has the key `v_i + w_i Δ` of the
 prover's wire (tag `v_i`, value `w_i`). -/
 theorem honest_wireKeys (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (htab : p.tables = some t)
     (Q : Array ℕ) (sv : Array ℕ × Array ℕ) (chall3 c witness : ByteArray)
     (hwit : witness.size = p.ell / 8)
     (hQ : p.RowsCorrelated chall3 c Q sv)
@@ -355,7 +355,7 @@ theorem honest_wireKeys (hp : p ∈ allParamSets) {t : Crt.Tables}
     rcases Nat.mod_two_eq_zero_or_one (slice sv.1[0]! 0 p.ell >>> i.1) with h | h <;> simp [h]
   rw [hu]
   exact key_of_masked _ _ _ _ Δ
-    (elem_liftColumns_rowsCorrelated p hp htab hcrt Q sv chall3 c hQ hcons i.2)
+    (elem_liftColumns_rowsCorrelated p hp htab Q sv chall3 c hQ hcons i.2)
 
 omit [Fact (Irreducible p.field.modulus)] in
 /-- The commitment's corrections: `u ⊕ u_i` for the trees `1 ≤ i < τ`, as `ℓ/8` bytes each. -/
@@ -496,7 +496,7 @@ theorem size_voleCommitG_vRows (t : Crt.Tables) (hi : ByteArray) (bavc : Bavc)
 
 /-- **The verifier's `d` hash of an honest commitment is the prover's `ṽ`.** -/
 theorem honest_dHash (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (htab : p.tables = some t)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true)
     (hash5 : ByteArray → ByteArray) (hi : ByteArray) (bavc : Bavc) (iv : ByteArray)
@@ -556,9 +556,9 @@ theorem honest_dHash (hp : p ∈ allParamSets) {t : Crt.Tables}
       size_voleResponseG_fst, size_voleCommitG_vRows, hus]
     split_ifs with h1
     · simp only [uBits, Assay.getElem!_map_range _ h1]
-      exact elem_liftColumns_rowsCorrelated p hp htab hcrt Q sv chall3 vc.c hQ
+      exact elem_liftColumns_rowsCorrelated p hp htab Q sv chall3 vc.c hQ
         hcons h1
-    · exact elem_qBar p hp htab hcrt hbasis hshape hash5 hi bavc iv Q sv chall3 vc.c hQ
+    · exact elem_qBar p hp htab hbasis hshape hash5 hi bavc iv Q sv chall3 vc.c hQ
         hcons (m := i - p.ell) (by unfold nMaskCount; omega)
 
 omit [Fact (Irreducible p.field.modulus)] in
@@ -616,7 +616,7 @@ theorem verifyOwf_lt (hp : p ∈ allParamSets) (d : ByteArray) (qRows qBar : Arr
 /-- **The verifier's `ã_0` of an honest signature is the prover's `a_0`**: for the extended
 witness of an accepted key and an honest commitment, at every `chall_2`. -/
 theorem honest_a0 (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (htab : p.tables = some t)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true)
     (hash5 : ByteArray → ByteArray) (hi : ByteArray) (bavc : Bavc) (iv : ByteArray)
@@ -672,14 +672,14 @@ theorem honest_a0 (hp : p ∈ allParamSets) {t : Crt.Tables}
   refine elem_verifyOwf_eq_proveOwf hp c2 d witness resp.1 vc.vRows resp.2 vc.uBar vc.vBar _ owfIn
     (owf p key owfIn) _ hvv hvt hvb hpv hpt hpb ?_ ?_ ?_ ?_
   · intro i
-    have := honest_wireKeys hp htab hcrt Q sv chall3 vc.c witness hwit hQ hcons i
+    have := honest_wireKeys hp htab Q sv chall3 vc.c witness hwit hQ hcons i
     have hu0 : vc.u = slice sv.1[0]! 0 p.ell := voleCommitG_u t hi bavc sv _
     have hd : d = bytesOf (bitsOf witness ^^^ slice sv.1[0]! 0 p.ell) (p.ell / 8) := by
       show bytesOf (bitsOf witness ^^^ vc.u) (p.ell / 8) = _; rw [hu0]
     rw [hd]
     exact this
   · intro i hi6
-    exact elem_qBar p hp htab hcrt hbasis hshape hash5 hi bavc iv Q sv chall3 vc.c hQ
+    exact elem_qBar p hp htab hbasis hshape hash5 hi bavc iv Q sv chall3 vc.c hQ
       hcons (m := i) (by unfold nMaskCount; omega)
   · exact satisfies_signatureConstraints hp hkey hx hacc vc.vRows
   · intro i hi6

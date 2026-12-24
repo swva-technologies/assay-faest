@@ -164,7 +164,7 @@ function, under the signing simulator assumption** (non-EM parameter sets).
 forger, which asks at most `q = qH + N (2τ + 8)` hash queries, for a relation generator `hr`
 drawing the scheme's public keys. -/
 theorem ParamSet.unforgeableAdvantage_le_owf (hem : p.em = false) (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true) (gen : ProbComp (ByteArray × ByteArray))
+    (gen : ProbComp (ByteArray × ByteArray))
     (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.owfRelation)
     (hpk : Prod.fst <$> hr.gen = Prod.fst <$> gen)
     (adv : SignatureAlg.UnforgeableAdversary (p.byteSigAlg hash5 t gen)) {N qH qH3 : ℕ} {ε : ℝ≥0∞}
@@ -203,7 +203,7 @@ theorem ParamSet.unforgeableAdvantage_le_owf (hem : p.em = false) (htab : p.tabl
       · simp [cmaSignQuery] at h
       · rfl
   have hcma := p.unforgeableAdvantage_le_byteNma hash5 t gen adv hN hH3 hH hsim
-  have hnma := prEvent_byteNmaExperiment_le_owf hp hash5 t hem htab hcrt hr
+  have hnma := prEvent_byteNmaExperiment_le_owf hp hash5 t hem htab hr
     (fun pk => (·.1) <$> overlayForger (p.simSign hash5 t pk) (adv.main pk))
     (fun pk => isQueryBoundP_overlayForger_isRight p hash5 t (adv.main pk) pk (hH pk) (hS pk))
   rw [byteNmaExperiment_eq_of_map_fst p hash5 t hpk] at hnma

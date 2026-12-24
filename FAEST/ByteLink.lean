@@ -379,8 +379,7 @@ leaf commitment among them is ambiguous at the forgery's IV, then the chained ve
 forged proof finds its three queries in the chain's cache and accepts, in every parameter set. -/
 theorem chainVerify_forgedProof_of_not_leafBad {p : ParamSet} [Fact (Irreducible p.field.modulus)]
     (hp : p ∈ allParamSets) {hash5 : ByteArray → ByteArray} {t : Crt.Tables}
-        (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true) {pk msg sig : ByteArray}
+        (htab : p.tables = some t) {pk msg sig : ByteArray}
     {M : p.ByteMirror} {τ : p.Snapshots} {C : (p.byteGames hp t).chainSpec.QueryCache}
     (hinv : p.RouterInvExtra hp hash5 t pk ((M, τ), C))
     (hacc : p.verifyWith t (p.cacheHashes hash5 M.1) pk msg sig = true)
@@ -399,7 +398,7 @@ theorem chainVerify_forgedProof_of_not_leafBad {p : ParamSet} [Fact (Irreducible
   simp only at htr h1 h2 h3 hsnap hextra
   obtain ⟨-, hsig, -, -, -, -⟩ := (verifyWith_eq_true_iff p t _ pk msg sig).1 hacc
   obtain ⟨hs, vr, -, hvr, hchain, hresp⟩ :=
-    verifyWith_accepts hp htab hcrt (p.size_cacheHashes_ten hash5 M.1) hacc
+    verifyWith_accepts hp htab (p.size_cacheHashes_ten hash5 M.1) hacc
   obtain ⟨-, -, -, hcov, hch⟩ := hcached
   obtain ⟨c1, c2, c3⟩ := hch vr hvr
   obtain ⟨y1, hy1⟩ := Option.isSome_iff_exists.1 c1
@@ -495,8 +494,7 @@ the verifier is cached in the mirror, and the mirror has no binding break, then 
 verifier on the forged proof finds its three queries in the chain's cache and accepts. -/
 theorem chainVerify_forgedProof {p : ParamSet} [Fact (Irreducible p.field.modulus)]
     (hp : p ∈ allParamSets) {hash5 : ByteArray → ByteArray} {t : Crt.Tables}
-        (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true) {pk msg sig : ByteArray}
+        (htab : p.tables = some t) {pk msg sig : ByteArray}
     {M : p.ByteMirror} {τ : p.Snapshots} {C : (p.byteGames hp t).chainSpec.QueryCache}
     (hinv : p.RouterInvExtra hp hash5 t pk ((M, τ), C))
     (hacc : p.verifyWith t (p.cacheHashes hash5 M.1) pk msg sig = true)
@@ -508,7 +506,7 @@ theorem chainVerify_forgedProof {p : ParamSet} [Fact (Irreducible p.field.modulu
           C =
         pure ((true, ws), C) :=
   -- An ambiguous commitment at the forgery's IV makes the cached `H0` answer there bad.
-  chainVerify_forgedProof_of_not_leafBad hp htab hcrt hinv hacc hcached hflag
+  chainVerify_forgedProof_of_not_leafBad hp htab hinv hacc hcached hflag
     fun ⟨u, hu, i, hi, _, _, _, _, r, r', hr, hr', hc, hc', hne⟩ =>
       hbad ⟨_, u, hu, i, hi, ⟨r, hr⟩, ⟨r', hr'⟩, hne, hc.trans hc'.symm⟩
 

@@ -653,7 +653,7 @@ witness's bit constraints and the AES circuit of `pk`), the VOLE hash keyed by
 `chall_1 = H9(…)`, the ZK hash's batching keyed by `chall_2 = H10(…)`, QuickSilver's six masks,
 `d` as the correction and the signature's `ũ`, `ã_1, …, ã_6` with the recomputed `ṽ`, `ã_0`. -/
 theorem verifyWith_accepts (hp : p ∈ allParamSets) {t : Crt.Tables} (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true) {hash : ℕ → ByteArray → ByteArray}
+    {hash : ℕ → ByteArray → ByteArray}
     (hsize : ∀ x, (hash 10 x).size = 3 * (p.lambda / 8) + 8) {pk msg sig : ByteArray}
     (h : p.verifyWith t hash pk msg sig = true) :
     ∃ (hs : (p.sigFields sig).chall3.size = p.lambda / 8) (vr : VoleReconstruction),
@@ -685,7 +685,7 @@ theorem verifyWith_accepts (hp : p ∈ allParamSets) {t : Crt.Tables} (htab : p.
       (p.sigFields sig)) vr (p.sigFields sig), hsize _⟩ (size_sigFields_d hp hsig)
   have hk : p.rawKey hp t ⟨(p.sigFields sig).chall3, hs⟩ =
       p.challengeKeyOf t (p.sigFields sig).chall3 := by
-    rw [rawKey_eq_deltaKey hp htab hcrt ⟨(p.sigFields sig).chall3, hs⟩ hgrind]
+    rw [rawKey_eq_deltaKey hp htab ⟨(p.sigFields sig).chall3, hs⟩ hgrind]
     rfl
   obtain ⟨q, hq, h1, h2⟩ := hacc
   exact ⟨q, hq, by rw [hk]; exact h1, by rw [hk]; exact h2⟩

@@ -177,7 +177,8 @@ theorem encBlock_sound (hp : p ∈ allParamSets) {z : Prop} {input output k w : 
 end ParamSet
 
 /-- Adding the constant `1` to wires carrying the bits of `A` flips the low bit of its first byte. -/
-theorem val_addConst_one {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A) (hA : 0 < A.size) :
+theorem val_addConst_one {a : Wires} {A : Array UInt8} (ha : a.val = bytesBits A)
+    (hA : 0 < A.size) :
     (a.addConst #[1]).val = bytesBits (A.set! 0 (A[0]! ^^^ 1)) := by
   -- Bit `0` flips; every other bit stays.
   apply getElem!_eq_of_ext (by simp [Wires.addConst, ha, size_bytesBits])
