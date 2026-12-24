@@ -191,19 +191,6 @@ theorem parity_and_foldl_ite (R : ℕ) (B : ℕ → Bool) (v : ℕ → ℕ) : �
     · simp [Nat.and_xor_distrib_left, parity_xor]
     · simp
 
-/-- A conditional XOR fold of values below `2^n` stays below `2^n`. -/
-theorem foldl_ite_xor_lt {n : ℕ} (B : ℕ → Bool) (v : ℕ → ℕ) : ∀ (L : List ℕ),
-    (∀ i ∈ L, B i = false → v i < 2 ^ n) → ∀ a, a < 2 ^ n →
-      L.foldl (fun nr i => if B i then nr else nr ^^^ v i) a < 2 ^ n
-  | [], _, _, ha => ha
-  | i :: L, h, a, ha => by
-    rw [List.foldl_cons]
-    apply foldl_ite_xor_lt B v L (fun j hj => h j (by simp [hj]))
-    cases hB : B i
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact Nat.xor_lt_two_pow ha (h i (by simp) hB)
-    · simpa using ha
-
 /-- The parity of a masked XOR fold, term by term. -/
 theorem parity_and_foldl_xor (R : ℕ) (v : ℕ → ℕ) : ∀ (L : List ℕ) (a : ℕ),
     parity (R &&& L.foldl (fun acc i => acc ^^^ v i) a) =
