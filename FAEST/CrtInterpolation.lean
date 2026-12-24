@@ -7,7 +7,13 @@
 module
 
 public import FAEST.CrtPlaceAlgs
-public import FAEST.CrtTowers
+public import FAEST.CrtTowers.Six
+public import FAEST.CrtTowers.Eight0
+public import FAEST.CrtTowers.Eight5
+public import FAEST.CrtTowers.Eight10
+public import FAEST.CrtTowers.Eight15
+public import FAEST.CrtTowers.Eight20
+public import FAEST.CrtTowers.Eight25
 import all Init.Data.Range.Basic
 import all Init.Data.Array.Basic
 
@@ -41,49 +47,53 @@ def TowerCoreOk (q : ℕ) : Prop :=
     ∀ i < pdeg q, ∀ j < pdeg q,
       (towerCoreAlg q).eval (2 ^ i) (2 ^ j) = pmulmod (2 ^ i) (2 ^ j) q
 
-/-- The tower check passes exactly when every listed core is correct. -/
-theorem towerCheck_iff (l : List ℕ) : towerCheck l = true ↔ ∀ q ∈ l, TowerCoreOk q := by
-  unfold towerCheck TowerCoreOk
-  simp only [List.all_eq_true, List.mem_range, beq_iff_eq, Bool.and_eq_true,
-    Array.all_eq_true_iff_forall_mem, decide_eq_true_eq]
-  refine forall₂_congr fun q _ => ?_
-  constructor
-  · rintro ⟨⟨h1, h2⟩, h3⟩; exact ⟨h1, h2, h3⟩
-  · rintro ⟨h1, h2, h3⟩; exact ⟨⟨h1, h2⟩, h3⟩
-
-/-- There are 9 irreducibles of degree 6. -/
-theorem size_irreduciblesOfDegree_six : (irreduciblesOfDegree 6).size = 9 := by decide +kernel
-
-/-- There are 30 irreducibles of degree 8. -/
-theorem size_irreduciblesOfDegree_eight : (irreduciblesOfDegree 8).size = 30 := by
-  decide +kernel
+/-- A tower core passes `TowerCoreOk` once the check passes for it on the literal `b` that its
+degree's fixed part `towerBase (pdeg q / 2)` equals. -/
+theorem towerCoreOk_of_check {b : TowerBase} {q : ℕ} (hb : towerBase (pdeg q / 2) = b)
+    (h : towerCheck b [q] = true) : TowerCoreOk q := by
+  unfold towerCheck at h
+  unfold TowerCoreOk towerCoreAlg
+  rw [hb]
+  simp only [List.all_cons, List.all_nil, Bool.and_true, List.all_eq_true, List.mem_range,
+    beq_iff_eq, Bool.and_eq_true, Array.all_eq_true_iff_forall_mem, decide_eq_true_eq] at h
+  obtain ⟨⟨h1, h2⟩, h3⟩ := h
+  exact ⟨h1, h2, h3⟩
 
 /-- Every tower core of degree 6 or 8 passes its check (`CrtTowers`). -/
 theorem towerCoreOk_of_mem (q : ℕ) (hd : pdeg q = 6 ∨ pdeg q = 8)
     (hmem : q ∈ irreduciblesOfDegree (pdeg q)) : TowerCoreOk q := by
-  rw [← Array.mem_toList_iff] at hmem
+  rw [← irreduciblesOfDegreeK_eq] at hmem
   rcases hd with h | h <;> rw [h] at hmem
-  · refine forall_mem_of_chunks (P := TowerCoreOk) _ (by norm_num : 0 < 3) 3 ?_
-      (by rw [Array.length_toList, size_irreduciblesOfDegree_six]) q hmem
-    intro k hk
-    interval_cases k
-    · exact (towerCheck_iff _).1 towerCheck_deg6_0
-    · exact (towerCheck_iff _).1 towerCheck_deg6_3
-    · exact (towerCheck_iff _).1 towerCheck_deg6_6
-  · refine forall_mem_of_chunks (P := TowerCoreOk) _ (by norm_num : 0 < 3) 10 ?_
-      (by rw [Array.length_toList, size_irreduciblesOfDegree_eight]) q hmem
-    intro k hk
-    interval_cases k
-    · exact (towerCheck_iff _).1 towerCheck_deg8_0
-    · exact (towerCheck_iff _).1 towerCheck_deg8_3
-    · exact (towerCheck_iff _).1 towerCheck_deg8_6
-    · exact (towerCheck_iff _).1 towerCheck_deg8_9
-    · exact (towerCheck_iff _).1 towerCheck_deg8_12
-    · exact (towerCheck_iff _).1 towerCheck_deg8_15
-    · exact (towerCheck_iff _).1 towerCheck_deg8_18
-    · exact (towerCheck_iff _).1 towerCheck_deg8_21
-    · exact (towerCheck_iff _).1 towerCheck_deg8_24
-    · exact (towerCheck_iff _).1 towerCheck_deg8_27
+  · have hb : towerBase (pdeg q / 2) = towerBaseThree := by rw [h]; exact towerBase_three
+    rw [irreduciblesOfDegreeK_six] at hmem
+    simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    exacts [towerCoreOk_of_check hb towerCheck_67, towerCoreOk_of_check hb towerCheck_73,
+      towerCoreOk_of_check hb towerCheck_87, towerCoreOk_of_check hb towerCheck_91,
+      towerCoreOk_of_check hb towerCheck_97, towerCoreOk_of_check hb towerCheck_103,
+      towerCoreOk_of_check hb towerCheck_109, towerCoreOk_of_check hb towerCheck_115,
+      towerCoreOk_of_check hb towerCheck_117]
+  · have hb : towerBase (pdeg q / 2) = towerBaseFour := by rw [h]; exact towerBase_four
+    rw [irreduciblesOfDegreeK_eight] at hmem
+    simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl
+    exacts [towerCoreOk_of_check hb towerCheck_283, towerCoreOk_of_check hb towerCheck_285,
+      towerCoreOk_of_check hb towerCheck_299, towerCoreOk_of_check hb towerCheck_301,
+      towerCoreOk_of_check hb towerCheck_313, towerCoreOk_of_check hb towerCheck_319,
+      towerCoreOk_of_check hb towerCheck_333, towerCoreOk_of_check hb towerCheck_351,
+      towerCoreOk_of_check hb towerCheck_355, towerCoreOk_of_check hb towerCheck_357,
+      towerCoreOk_of_check hb towerCheck_361, towerCoreOk_of_check hb towerCheck_369,
+      towerCoreOk_of_check hb towerCheck_375, towerCoreOk_of_check hb towerCheck_379,
+      towerCoreOk_of_check hb towerCheck_391, towerCoreOk_of_check hb towerCheck_395,
+      towerCoreOk_of_check hb towerCheck_397, towerCoreOk_of_check hb towerCheck_415,
+      towerCoreOk_of_check hb towerCheck_419, towerCoreOk_of_check hb towerCheck_425,
+      towerCoreOk_of_check hb towerCheck_433, towerCoreOk_of_check hb towerCheck_445,
+      towerCoreOk_of_check hb towerCheck_451, towerCoreOk_of_check hb towerCheck_463,
+      towerCoreOk_of_check hb towerCheck_471, towerCoreOk_of_check hb towerCheck_477,
+      towerCoreOk_of_check hb towerCheck_487, towerCoreOk_of_check hb towerCheck_499,
+      towerCoreOk_of_check hb towerCheck_501, towerCoreOk_of_check hb towerCheck_505]
 
 /-- A tower core multiplies basis elements modulo its irreducible. -/
 theorem towerCore_correct (q : ℕ) (hd : pdeg q = 6 ∨ pdeg q = 8)

@@ -78,6 +78,14 @@ theorem xPow2kK_eq : xPow2kK = xPow2k := by
 theorem isIrreducibleK_eq : isIrreducibleK = isIrreducible := by
   funext f; rw [isIrreducibleK, isIrreducible, xPow2kK_eq, pmodK_eq, pgcdK_eq]
 
+/-- `irreduciblesOfDegree` on the mirror test `isIrreducibleK`. -/
+def irreduciblesOfDegreeK (d : ℕ) : Array ℕ :=
+  ((List.range (2 ^ d)).map (· + 2 ^ d)).toArray.filter isIrreducibleK
+
+/-- `irreduciblesOfDegreeK` is `irreduciblesOfDegree`. -/
+theorem irreduciblesOfDegreeK_eq : irreduciblesOfDegreeK = irreduciblesOfDegree := by
+  funext d; rw [irreduciblesOfDegreeK, irreduciblesOfDegree, isIrreducibleK_eq]
+
 /-! ## The tree moduli from the first candidates -/
 
 /-- The first candidates of degree `d`: `2^d + i` for `i < min (2^d) 192`. -/

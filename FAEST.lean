@@ -48,6 +48,13 @@ public import FAEST.CrtBilinear
 public import FAEST.CrtPlaces
 public import FAEST.CrtSmallAlgs
 public import FAEST.CrtTowers
+public import FAEST.CrtTowers.Six
+public import FAEST.CrtTowers.Eight0
+public import FAEST.CrtTowers.Eight5
+public import FAEST.CrtTowers.Eight10
+public import FAEST.CrtTowers.Eight15
+public import FAEST.CrtTowers.Eight20
+public import FAEST.CrtTowers.Eight25
 public import FAEST.CrtPlaceAlgs
 public import FAEST.CrtInterpolation
 public import FAEST.CrtSearch

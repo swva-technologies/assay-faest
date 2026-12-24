@@ -255,8 +255,8 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   in `F_{2^λ}` `elem_tables_mul`). Deciding `basisIdentityHolds` in the kernel would take hours
   per set, so the derivation is proved correct instead. The bilinear algorithms are read as
   XOR-bilinear maps fixed by their values on basis pairs (`CrtBilinear.lean`); the small
-  algorithms (`CrtSmallAlgs.lean`) and the 39 tower cores of degree 6 and 8 (`CrtTowers.lean`,
-  three per theorem, about ten minutes) are kernel computations on basis pairs; every place
+  algorithms (`CrtSmallAlgs.lean`) and the 39 tower cores of degree 6 and 8 (`CrtTowers.lean`
+  and `CrtTowers/`, one per theorem) are kernel computations on basis pairs; every place
   algorithm then computes the residue of the product at its place (`eval_placeAlg`). The
   knapsack picks good places with distinct keys covering the degree (`crtSearch_spec`), so the
   residues at the tree moduli and the places determine a product of degree below their total

@@ -84,8 +84,9 @@ FAEST/
   CrtGauss.lean          Gauss-Jordan elimination over F_2 returns a left inverse of injective rows (proofs)
   CrtBilinear.lean       Bilinear algorithms as XOR-bilinear maps, fixed by their values on basis pairs (proofs)
   CrtPlaces.lean         The reduction rows of a place compute the residue modulo its modulus (proofs)
-  CrtSmallAlgs.lean      The small full and short product algorithms on basis pairs (kernel computation)
-  CrtTowers.lean         The 39 tower cores of degree 6 and 8 on basis pairs (kernel computation)
+  CrtSmallAlgs.lean      The cost tables step by step; the small product algorithms on basis pairs (kernel computation)
+  CrtTowers.lean         The tower check, the irreducibles of degree 6 and 8, the towers' fixed parts as literals
+  CrtTowers/             The 39 tower cores of degree 6 and 8 on basis pairs, one per theorem (kernel computation)
   CrtPlaceAlgs.lean      Every place algorithm computes the residue of the product at its place (proofs)
   CrtInterpolation.lean  Residues at the tree moduli and the places determine a product: CRT injectivity (proofs)
   CrtSearch.lean         The knapsack search picks good places with distinct keys covering the degree (proofs)
