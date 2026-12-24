@@ -172,7 +172,7 @@ one-way function** (non-EM parameter sets): `cmaExperiment_keyFreeSigner_le_byte
 `prEvent_byteNmaExperiment_le_owf` on the overlay forger of `kfSim`, which asks at most
 `qH + qS (τ + 6)` hash queries, for a relation generator `hr` drawing `gen`'s public keys. -/
 theorem ParamSet.cmaExperiment_keyFreeSigner_le_owf (hem : p.em = false)
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true) (D : ℕ) (key0 : ByteArray)
+    (htab : p.tables = some t) (D : ℕ) (key0 : ByteArray)
     (gen : ProbComp (ByteArray × ByteArray)) (hgen : ∀ keys ∈ support gen, keys.1.size = p.pkBytes)
     (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.owfRelation)
     (hpk : Prod.fst <$> hr.gen = Prod.fst <$> gen)
@@ -190,7 +190,7 @@ theorem ParamSet.cmaExperiment_keyFreeSigner_le_owf (hem : p.em = false)
         (qS * qH + qS.choose 2 * (2 + grindFuel : ℕ)) * p.programCost := by
   -- The chosen-message bound, then the no-message bound on the overlay forger.
   have hcma := p.cmaExperiment_keyFreeSigner_le_byteNma hash5 t D key0 gen hgen main hS hH
-  have hnma := prEvent_byteNmaExperiment_le_owf hp hash5 t hem htab hcrt hr
+  have hnma := prEvent_byteNmaExperiment_le_owf hp hash5 t hem htab hr
     (fun pk => (·.1) <$> overlayForger (p.kfSim hash5 t D key0 pk) (main pk))
     (fun pk => isQueryBoundP_overlayForger_sim_isRight p _
       (isQueryBoundP_all_kfSim p hash5 t D key0 pk) (main pk) (hH pk) (hS pk))
@@ -206,7 +206,7 @@ parameter sets): `cmaExperiment_keyFreeSigner_le_byteNma`, then
 the EM relation `E_x(k) ⊕ k = y` drawing `gen`'s public keys. The binding term is the success of
 the named adversary `nmaInjectivityAdversary` in the PRG's almost-injectivity game. -/
 theorem ParamSet.cmaExperiment_keyFreeSigner_le_em (hem : p.em = true)
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true) (D : ℕ) (key0 : ByteArray)
+    (htab : p.tables = some t) (D : ℕ) (key0 : ByteArray)
     (gen : ProbComp (ByteArray × ByteArray)) (hgen : ∀ keys ∈ support gen, keys.1.size = p.pkBytes)
     (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.emRelation)
     (hpk : Prod.fst <$> hr.gen = Prod.fst <$> gen)
@@ -228,7 +228,7 @@ theorem ParamSet.cmaExperiment_keyFreeSigner_le_em (hem : p.em = true)
   -- The chosen-message bound, then the EM no-message bound on the overlay forger; the solver is
   -- `kfSolver`, whose relation is the EM relation on these sets.
   have hcma := p.cmaExperiment_keyFreeSigner_le_byteNma hash5 t D key0 gen hgen main hS hH
-  have hnma := prEvent_byteNmaExperiment_le_em_owf hp hash5 t hem htab hcrt hr
+  have hnma := prEvent_byteNmaExperiment_le_em_owf hp hash5 t hem htab hr
     (fun pk => (·.1) <$> overlayForger (p.kfSim hash5 t D key0 pk) (main pk))
     (fun pk => isQueryBoundP_overlayForger_sim_isRight p _
       (isQueryBoundP_all_kfSim p hash5 t D key0 pk) (main pk) (hH pk) (hS pk))
@@ -372,7 +372,7 @@ as often as two named solvers recover a key (`h5KfSolver`, from the key-free sig
 trees at depths below `D`, the no-message error terms, collisions, programming the challenges
 (twice), a salt collision, a repeated derivation and the gate swap. -/
 theorem ParamSet.prEvent_h5CmaExperiment_le (hp : p ∈ allParamSets) (hem : p.em = false)
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (htab : p.tables = some t)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
     (gen : ProbComp (ByteArray × ByteArray)) (key0 : ByteArray)
@@ -439,7 +439,7 @@ theorem ParamSet.prEvent_h5CmaExperiment_le (hp : p ∈ allParamSets) (hem : p.e
     exact prEvent_bind_le_add_const _ _ _ _ _ fun g =>
       p.prEvent_cmaExperiment_le_grindFirstSigner (p.hash5Of g) t gen _ (hSg g) (hHg g)
   have h2 := p.prEvent_grindFirstSigner_table_le t hp gen main D
-  have h3 := p.prEvent_treeSigner_table_le_keyFree t hp htab hcrt hbasis hshape gen key0 hkey0
+  have h3 := p.prEvent_treeSigner_table_le_keyFree t hp htab hbasis hshape gen key0 hkey0
     hgen main hS hD
   have h4 := prEvent_bind_bind_or_le gen (fun keys => p.keyFreeGame t D key0 main keys.1)
     (fun _ z => z.1 = true)
@@ -467,7 +467,7 @@ theorem ParamSet.prEvent_h5CmaExperiment_le (hp : p ∈ allParamSets) (hem : p.e
     rw [hsolve]
     refine prEvent_bind_le_add_const _ _ _ _ _ fun g => ?_
     rw [← cmaExperiment_eq_signerGame]
-    have h := p.cmaExperiment_keyFreeSigner_le_owf (p.hash5Of g) t hp hem htab hcrt D key0 gen
+    have h := p.cmaExperiment_keyFreeSigner_le_owf (p.hash5Of g) t hp hem htab D key0 gen
       hpkSize hr hpk _ (hSg g) (hHg g)
     rw [← prEvent_eq_evalDist_singleton] at h
     refine h.trans (le_of_eq ?_)
@@ -509,7 +509,7 @@ parameter sets). As `prEvent_h5CmaExperiment_le`, for a generator `hr` of the EM
 GGM trees, the success of the named adversary `h5InjectivityAdversary` in the PRG's
 almost-injectivity game, the EM no-message error terms and the same statistical terms. -/
 theorem ParamSet.prEvent_h5CmaExperiment_le_em (hp : p ∈ allParamSets) (hem : p.em = true)
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (htab : p.tables = some t)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
     (gen : ProbComp (ByteArray × ByteArray)) (key0 : ByteArray)
@@ -585,7 +585,7 @@ theorem ParamSet.prEvent_h5CmaExperiment_le_em (hp : p ∈ allParamSets) (hem : 
     exact prEvent_bind_le_add_const _ _ _ _ _ fun g =>
       p.prEvent_cmaExperiment_le_grindFirstSigner (p.hash5Of g) t gen _ (hSg g) (hHg g)
   have h2 := p.prEvent_grindFirstSigner_table_le t hp gen main D
-  have h3 := p.prEvent_treeSigner_table_le_keyFree t hp htab hcrt hbasis hshape gen key0 hkey0
+  have h3 := p.prEvent_treeSigner_table_le_keyFree t hp htab hbasis hshape gen key0 hkey0
     hgen main hS hD
   have h4 := prEvent_bind_bind_or_le gen (fun keys => p.keyFreeGame t D key0 main keys.1)
     (fun _ z => z.1 = true)
@@ -630,7 +630,7 @@ theorem ParamSet.prEvent_h5CmaExperiment_le_em (hp : p ∈ allParamSets) (hem : 
             ((qH + qS * 3 + 3 : ℕ) : ℝ≥0∞) ^ 2 * p.collisionCost +
             (qS * qH + qS.choose 2 * (2 + grindFuel : ℕ)) * p.programCost) := fun g => by
       rw [← cmaExperiment_eq_signerGame]
-      have h := p.cmaExperiment_keyFreeSigner_le_em (p.hash5Of g) t hp hem htab hcrt D key0 gen
+      have h := p.cmaExperiment_keyFreeSigner_le_em (p.hash5Of g) t hp hem htab D key0 gen
         hpkSize hr hpk _ (hSg g) (hHg g)
       rw [← prEvent_eq_evalDist_singleton] at h
       refine h.trans (le_of_eq ?_)

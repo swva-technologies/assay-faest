@@ -376,10 +376,18 @@ example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParam
     Assay.Vole.Satisfies (K := AdjoinRoot p.field.modulus) (p.constraintPolys x (owf p key x))
       (p.extendedBits key x) :=
   ParamSet.satisfies_extendedBits hp hkey hx hacc
+-- The derived tables pass the lift check: the tree moduli are distinct irreducibles.
+example {p : ParamSet} {t : Crt.Tables} (htab : p.tables = some t) : t.crtLiftHolds = true :=
+  ParamSet.crtLiftHolds_tables htab
+
+-- The table code's irreducibility test is correct (Rabin's test).
+example {f : ℕ} (h : Crt.isIrreducible f = true) : Irreducible (Assay.toPoly f) :=
+  Crt.irreducible_of_isIrreducible h
+
 -- The CRT lift makes the key map injective on the grinding-valid challenges.
-example {p : ParamSet} (hp : p ∈ allParamSets) {t : Crt.Tables} (htab : p.tables = some t)
-    (ht : t.crtLiftHolds = true) : Function.Injective (p.deltaKey t) :=
-  deltaKey_injective hp htab ht
+example {p : ParamSet} (hp : p ∈ allParamSets) {t : Crt.Tables} (htab : p.tables = some t) :
+    Function.Injective (p.deltaKey t) :=
+  deltaKey_injective hp htab
 
 -- There are 2^(λ - w_grind) grinding-valid challenges.
 example {p : ParamSet} (hp : p ∈ allParamSets) :
@@ -388,9 +396,9 @@ example {p : ParamSet} (hp : p ∈ allParamSets) :
 
 -- On grinding-valid challenges the raw key map (a bijection onto the field) is the verifier's key.
 example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
-    {t : Crt.Tables} (htab : p.tables = some t) (ht : t.crtLiftHolds = true) (c : p.RawChallenge) (hc : p.grindOk c.1 = true) :
+    {t : Crt.Tables} (htab : p.tables = some t) (c : p.RawChallenge) (hc : p.grindOk c.1 = true) :
     p.rawKey hp t c = p.deltaKey t ⟨c, hc⟩ :=
-  rawKey_eq_deltaKey hp htab ht c hc
+  rawKey_eq_deltaKey hp htab c hc
 
 example {p : ParamSet} (hp : p ∈ allParamSets) : Fintype.card p.RawChallenge = 2 ^ p.lambda :=
   card_rawChallenge hp
@@ -405,7 +413,7 @@ example (p : ParamSet) (t : Crt.Tables) (pk msg sig : ByteArray) :
 
 -- An accepted signature is an accepting transcript of the response protocol at `rawKey chall_3`.
 example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
-    {t : Crt.Tables} (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true) {hash : ℕ → ByteArray → ByteArray}
+    {t : Crt.Tables} (htab : p.tables = some t) {hash : ℕ → ByteArray → ByteArray}
     (hsize : ∀ x, (hash 10 x).size = 3 * (p.lambda / 8) + 8) {pk msg sig : ByteArray}
     (h : p.verifyWith t hash pk msg sig = true) :
     ∃ (hs : (p.sigFields sig).chall3.size = p.lambda / 8) (vr : VoleReconstruction),
@@ -427,14 +435,13 @@ example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParam
         (p.hashValues (p.verifierDHash chall1 vr (p.sigFields sig).uTilde))
         (p.correction (p.sigFields sig).d) (p.checkCoefficients a0 (p.sigFields sig).a1toi)
         (p.rawKey hp t) ⟨(p.sigFields sig).chall3, hs⟩ :=
-  verifyWith_accepts hp htab hcrt hsize h
+  verifyWith_accepts hp htab hsize h
 
 /-! ## EUF-NMA of the byte-level signatures -/
 
 open OracleSpec OracleComp RoundByRound Assay Assay.MultiRound Assay.RandomOracle ENNReal in
 example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
     (t : Crt.Tables) (hem : p.em = false) (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true)
     (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.owfRelation)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray)) {q : ℕ}
     (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) :
@@ -451,14 +458,13 @@ example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParam
             (2 * (2 ^ p.lambda)⁻¹)) +
         ((p.tau + 1) * ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ +
           ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹)) :=
-  prEvent_byteNmaExperiment_le_owf hp hash5 t hem htab hcrt hr forger hq
+  prEvent_byteNmaExperiment_le_owf hp hash5 t hem htab hr forger hq
 
 -- EUF-NMA of FAEST-EM: key recovery for E_x(k) ⊕ k, and the binding term with the named
 -- almost-injectivity adversary in place of the H0 term.
 open OracleSpec OracleComp RoundByRound Assay Assay.MultiRound Assay.RandomOracle ENNReal in
 example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParamSets)
     (t : Crt.Tables) (hem : p.em = true) (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true)
     (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.emRelation)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray)) {q : ℕ}
     (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) :
@@ -475,7 +481,7 @@ example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParam
             (2 * (2 ^ p.lambda)⁻¹)) +
         (Pr{let z ← p.nmaInjectivityAdversary hash5 t hr.gen forger}[p.InjectivityWin z] +
           (p.tau + 1) * ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹) :=
-  prEvent_byteNmaExperiment_le_em_owf hp hash5 t hem htab hcrt hr forger hq
+  prEvent_byteNmaExperiment_le_em_owf hp hash5 t hem htab hr forger hq
 
 -- In FAEST-EM the one-way function's relation is E_x(k) ⊕ k = y.
 example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hem : p.em = true) :
@@ -542,7 +548,7 @@ example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets)
 -- assumption).
 open OracleSpec OracleComp Assay.RandomOracle ENNReal in
 example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = false)
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (htab : p.tables = some t)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
     (gen : ProbComp (ByteArray × ByteArray)) (key0 : ByteArray)
@@ -576,14 +582,14 @@ example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = 
         (qH * (2 * qS / 256 ^ (p.lambda / 8)) + qS.choose 2 / 256 ^ (p.lambda / 8)) +
         (qS * qH + qS.choose 2 * 2) * (2 ^ (8 * ivBytes) : ℝ≥0∞)⁻¹ +
         qS * (2 * (2 ^ p.lambda : ℝ≥0∞)⁻¹) :=
-  p.prEvent_h5CmaExperiment_le t hp hem htab hcrt hbasis hshape gen key0 hkey0 hgen hr hpk main hS hH
+  p.prEvent_h5CmaExperiment_le t hp hem htab hbasis hshape gen key0 hkey0 hgen hr hpk main hS hH
     hD
 
 -- EUF-CMA of the FAEST-EM sets with `H5` as a random oracle, reduced to EM key recovery
 -- (`E_x(k) ⊕ k = y`) by two named solvers, and the PRG's almost-injectivity game.
 open OracleSpec OracleComp Assay.RandomOracle ENNReal in
 example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = true)
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (htab : p.tables = some t)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
     (gen : ProbComp (ByteArray × ByteArray)) (key0 : ByteArray)
@@ -618,7 +624,7 @@ example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = 
         (qH * (2 * qS / 256 ^ (p.lambda / 8)) + qS.choose 2 / 256 ^ (p.lambda / 8)) +
         (qS * qH + qS.choose 2 * 2) * (2 ^ (8 * ivBytes) : ℝ≥0∞)⁻¹ +
         qS * (2 * (2 ^ p.lambda : ℝ≥0∞)⁻¹) :=
-  p.prEvent_h5CmaExperiment_le_em t hp hem htab hcrt hbasis hshape gen key0 hkey0 hgen hr hpk main hS hH
+  p.prEvent_h5CmaExperiment_le_em t hp hem htab hbasis hshape gen key0 hkey0 hgen hr hpk main hS hH
     hD
 
 end FAEST

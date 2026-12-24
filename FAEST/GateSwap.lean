@@ -220,7 +220,6 @@ theorem ParamSet.gateValues_override_gvTable {iv : ByteArray} (hiv : iv.size = i
 /-- **The honest signer's phase is the verifier's-`ã_0` phase**: for an accepted key, the pieces
 with the prover's `a_0` are those with the verifier's `ã_0` at the verifier's gate hashes. -/
 theorem ParamSet.gvPhase_eq_a0Phase (hp : p ∈ allParamSets) (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true) (hash5 : ByteArray → ByteArray)
     (sk mu ivPre hi iv : ByteArray) (bavc : Bavc) (sv : Array ℕ × Array ℕ)
@@ -246,7 +245,7 @@ theorem ParamSet.gvPhase_eq_a0Phase (hp : p ∈ allParamSets) (htab : p.tables =
   set chall3 := (g.map Prod.fst).getD ByteArray.empty
   have hQ := rowsCorrelated_qRowsOf p chall3
     (p.voleCommitG t hi bavc sv (p.gateValues hash5 t iv sv)).c sv hsv
-  have := honest_a0 hp htab hcrt hbasis hshape hash5 hi bavc iv sv _ chall3 c2 hQ
+  have := honest_a0 hp htab hbasis hshape hash5 hi bavc iv sv _ chall3 c2 hQ
     (key := sk.extract p.owfInputBytes (p.owfInputBytes + p.lambda / 8))
     (owfIn := sk.extract 0 p.owfInputBytes) (by simp [hsk]) (by simp [hsk]) hacc
   simp only at this
@@ -638,7 +637,6 @@ signer with witness `w_0` at the shifted view `V'` (hidden leaves moved by `L` t
 masks' preimages `ρ`, the root by `η`) and the gate hashes with each other hash moved by `S`,
 when neither prover's `u'` is zero. -/
 theorem ParamSet.gvPhase_eq_swapped (hp : p ∈ allParamSets) (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
     (sk w0 mu ivPre iv : ByteArray) (hiv : iv.size = ivBytes)
@@ -734,7 +732,7 @@ theorem ParamSet.gvPhase_eq_swapped (hp : p ∈ allParamSets) (htab : p.tables =
       (p.gateValues (p.hash5Of g) t iv sv) kv gr := by
     show p.gvPhase t sk mu ivPre (p.viewHi V) bavc sv gv gr = _
     conv_lhs => rw [← hgV]
-    exact p.gvPhase_eq_a0Phase t hp htab hcrt hbasis hshape _ sk mu ivPre (p.viewHi V) iv bavc sv
+    exact p.gvPhase_eq_a0Phase t hp htab hbasis hshape _ sk mu ivPre (p.viewHi V) iv bavc sv
       hsvs hsk hacc gr
   have hkv : p.kSides t chall3 gv = kv :=
     (p.keyValues_gvTable t hiv chall3 sv gv Q hgv hn hK hU hne fun e _ =>
@@ -761,12 +759,12 @@ theorem ParamSet.gvPhase_eq_swapped (hp : p ∈ allParamSets) (htab : p.tables =
   rw [← hδdef] at hδlt hδa hδu
   have hρη : ∀ m < nMaskCount, ρ m < 2 ^ (p.lambda - p.wGrind) ∧ η m < 2 ^ p.wGrind ∧
       matMulTbl t.wCrt (ρ m) p.lambda ^^^ Crt.pmul (η m) t.mTree = δ m := fun m _ =>
-    p.maskPreimage_spec hp htab hcrt hshape (hδlt m)
+    p.maskPreimage_spec hp htab hshape (hδlt m)
   have hviewHi : p.viewHi V' = p.hiShift (p.viewHi V) η := by
     rw [p.viewHi_viewShift' hp hVL, p.viewHi_viewShift' hp hV, Nat.xor_zero]
     simp only [bitsOf, bytesOf, ParamSet.hiShift]
     rw [← p.size_viewHi hV, Assay.toLE_ofLE]
-  have hsw := p.a0Phase_swapped t hp htab hcrt hbasis hshape g w w0 owfIn owfOut mu ivPre
+  have hsw := p.a0Phase_swapped t hp htab hbasis hshape g w w0 owfIn owfOut mu ivPre
     (p.viewHi V) iv hiv (p.size_viewHi hV) hw hw0 bavc r hr gr c1 c2 ρ η δ S
     (fun m hm => (hρη m hm).1) (fun m hm => (hρη m hm).2.1) (fun m hm => (hρη m hm).2.2)
     (fun e => rfl) hne'' hδa hδu

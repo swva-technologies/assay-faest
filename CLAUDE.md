@@ -77,6 +77,10 @@ FAEST/
   SymbolicCircuit.lean   Each constraint is checkPoly of constraintPolys, of degree 2 or 7 (proofs)
   KeySchedule.lean       The key schedule's constraints hold iff the witness holds the AES schedule (proofs)
   OwfConstraints.lean    The constraints are the AES circuit: soundness on binary witnesses, completeness (proofs)
+  CrtArith.lean          pmod and pmul are the remainder and product in F_2[x]; residues as bit blocks (proofs)
+  CrtEuclid.lean         Long division, the extended-Euclid inverse, gcd and x^(2^k) in F_2[x]; the Rabin test is correct (proofs)
+  CrtModuli.lean         The tree moduli are distinct, of total degree λ - w_grind (kernel computation on structural mirrors)
+  CrtLiftColumns.lean    The lift columns are the CRT basis; the derived tables pass the lift check (proofs)
   CrtLift.lean           Reducing modulo the tree moduli inverts W_CRT: Δ is injective on grinding-valid challenges; rawKey (proofs)
   VerifierTranscript.lean The verifier with hash functions; an accepted signature is an accepting ResponseAccepts transcript (proofs)
   ByteOracle.lean        The verifier's hashes as random oracles on bytes (byteSpec); verifyQ; the byte EUF-NMA experiment

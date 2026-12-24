@@ -87,7 +87,8 @@ theorem ParamSet.simulateQ_byteToCma_byteQuery (q) :
   simp [ParamSet.byteQuery, ParamSet.byteToCma]
 
 /-- The verifier's queries, among the signer's oracles, ask no `H3`. -/
-theorem ParamSet.isQueryBoundP_simulateQ_byteToCma {α : Type} (oa : OracleComp (unifSpec + p.byteSpec) α) :
+theorem ParamSet.isQueryBoundP_simulateQ_byteToCma {α : Type} (oa : OracleComp
+    (unifSpec + p.byteSpec) α) :
     IsQueryBoundP (simulateQ p.byteToCma oa) (fun q => h3Query p q = true) 0 := by
   refine isQueryBoundP_simulateQ_zero _ fun q => ?_
   rcases q with n | q <;>

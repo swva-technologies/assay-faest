@@ -164,7 +164,6 @@ theorem ParamSet.signOut_congr (s : p.TreeSignerState)
 the verifier's `ã₀`, derivation mask `sec ⊕ L` and the swapped view signs as the real signer on
 the view, in distribution. -/
 theorem ParamSet.swapBody_evalDistEq (hp : p ∈ allParamSets) (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
     (sk w0 : ByteArray) (hsk : sk.size = p.owfInputBytes + p.lambda / 8)
@@ -245,7 +244,7 @@ theorem ParamSet.swapBody_evalDistEq (hp : p ∈ allParamSets) (htab : p.tables 
     refine Array.ext (by simp) fun e h1 _ => ?_
     simp only [Array.getElem_map, Array.getElem_range]
     exact p.kSide_shiftGv t chall3 _ z.1 hzs (by simpa using h1)
-  have hsw := p.gvPhase_eq_swapped t hp htab hcrt hbasis hshape sk w0 s.2.1 s.2.2.1 iv hiv hsk
+  have hsw := p.gvPhase_eq_swapped t hp htab hbasis hshape sk w0 s.2.1 s.2.2.1 iv hiv hsk
     hacc hw hw0 s.1.1 V hV c1 c2 z.1 hzs hzb b.1
   dsimp only at hsw
   obtain ⟨h1, h2, h3, h4⟩ := hsw hne hne'
@@ -377,7 +376,7 @@ noncomputable def ParamSet.dummyBody (w0 owfIn owfOut : ByteArray) (s : p.TreeSi
 the real signer and the dummy-witness signer with mask `sec ⊕ L` are within the probability that
 the view is misshapen or `u_λ ∈ {0, L}` in total variation. -/
 theorem ParamSet.measureETVDist_realBody_dummyBody (hp : p ∈ allParamSets)
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (htab : p.tables = some t)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
     (sk w0 : ByteArray) (hsk : sk.size = p.owfInputBytes + p.lambda / 8)
@@ -414,7 +413,7 @@ theorem ParamSet.measureETVDist_realBody_dummyBody (hp : p ∈ allParamSets)
   refine measureETVDist_bind_left_le_prEvent_of_evalDistEq _ _ _ _ fun V hV => ?_
   simp only [not_or, not_not] at hV
   obtain ⟨hVs, hne, hneL⟩ := hV
-  exact (p.swapBody_evalDistEq t hp htab hcrt hbasis hshape sk w0 hsk hacc hw hw0 s hiv hVs c1 c2
+  exact (p.swapBody_evalDistEq t hp htab hbasis hshape sk w0 hsk hacc hw hw0 s hiv hVs c1 c2
     sec st hne hneL).symm
 
 /-- Moving every hidden leaf by `x` moves `u_λ` by `x`'s first `λ` bits. -/
@@ -504,7 +503,7 @@ theorem ParamSet.prEvent_uLam_eq_le (hp : p ∈ allParamSets) (gr : Option (Byte
 
 /-- **One signature, real against dummy witness, within `2 · 2^-λ`.** -/
 theorem ParamSet.measureETVDist_realBody_dummyBody_le (hp : p ∈ allParamSets)
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (htab : p.tables = some t)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
     (sk w0 : ByteArray) (hsk : sk.size = p.owfInputBytes + p.lambda / 8)
@@ -526,7 +525,7 @@ theorem ParamSet.measureETVDist_realBody_dummyBody_le (hp : p ∈ allParamSets)
   let _ : MeasurableSpace ((ByteArray × p.cmaSpec.QueryCache) × DomainState p.h5Spec p.H5In) := ⊤
   have hvalid : ∀ i < p.tau, z.2.1[i]! < p.width i := fun i hi => by
     rw [hz]; exact decodeChallenge_lt p _ i hi
-  refine (p.measureETVDist_realBody_dummyBody t hp htab hcrt hbasis hshape sk w0 hsk hacc hw hw0
+  refine (p.measureETVDist_realBody_dummyBody t hp htab hbasis hshape sk w0 hsk hacc hw hw0
     s hiv z hz hD c1 c2 sec st).trans ?_
   refine (prEvent_or_le _ _ _).trans ?_
   rw [prEvent_eq_zero_of_forall_mem_support _ _ fun V hV h => h (by
@@ -554,7 +553,7 @@ signer with derivation mask `sec` and the dummy-witness signer with mask `sec �
 `2 · 2^-λ` in total variation, for a start whose outputs carry the IV size, the hidden leaves of
 their grinding outcome and a depth past them. -/
 theorem ParamSet.measureETVDist_worldSigner_dummy_le (hp : p ∈ allParamSets)
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (htab : p.tables = some t)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
     (sk w0 : ByteArray) (hsk : sk.size = p.owfInputBytes + p.lambda / 8)
@@ -605,7 +604,7 @@ theorem ParamSet.measureETVDist_worldSigner_dummy_le (hp : p ∈ allParamSets)
     measureETVDist_congr_right_of_evalDistEq _ (hswap _)]
   refine measureETVDist_bind_left_le_of_forall_le _ _ _ fun c1 =>
     measureETVDist_bind_left_le_of_forall_le _ _ _ fun c2 => ?_
-  exact p.measureETVDist_realBody_dummyBody_le t hp htab hcrt hbasis hshape sk w0 hsk hacc hw hw0
+  exact p.measureETVDist_realBody_dummyBody_le t hp htab hbasis hshape sk w0 hsk hacc hw hw0
     a.2 hiv a.1 hz hD c1 c2 sec st
 
 end FAEST

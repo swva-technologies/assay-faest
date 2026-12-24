@@ -137,7 +137,6 @@ every parameter set: in the run through the router, the forgery verifies with no
 `ForgeryBindingBad` on the mirror with at most the probability that the chained verifier accepts
 `chainForger`'s proof. -/
 theorem prEvent_routed_le_chain_of_forgery (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray))
     (pk : ByteArray) :
     Pr{let z ← (simulateQ (p.byteRoutedImpl hp hash5 t pk ∘ₛ withExtra p.byteExtra)
@@ -149,7 +148,7 @@ theorem prEvent_routed_le_chain_of_forgery (htab : p.tables = some t)
   refine prEvent_le_prEvent_bind_of_support _ _ _ _ fun z hz hzE => ?_
   obtain ⟨hacc, hcached, hinv⟩ := verifyWith_of_mem_support_routed hp hash5 t forger pk hz hzE.1
   rcases z with ⟨out, ⟨M, τ⟩, C⟩
-  obtain ⟨ws, hws⟩ := chainVerify_forgedProof_of_not_leafBad hp htab hcrt hinv hacc hcached
+  obtain ⟨ws, hws⟩ := chainVerify_forgedProof_of_not_leafBad hp htab hinv hacc hcached
     (not_or.1 hzE.2).1 (not_or.1 hzE.2).2
   erw [hws]
   simp only [map_pure]
@@ -161,7 +160,6 @@ theorem prEvent_routed_le_chain_of_forgery (htab : p.tables = some t)
 through the router, the forgery verifies with no binding break on the mirror with at most the
 probability that the chained verifier accepts `chainForger`'s proof. -/
 theorem prEvent_routed_le_chain (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray))
     (pk : ByteArray) :
     Pr{let z ← (simulateQ (p.byteRoutedImpl hp hash5 t pk ∘ₛ withExtra p.byteExtra)
@@ -171,7 +169,7 @@ theorem prEvent_routed_le_chain (htab : p.tables = some t)
             ((fun out => (pk, out.2)) <$> p.chainForger hp hash5 t forger pk)}[z.1.2.1 = true] :=
   (prEvent_mono_of_support _ _ _ fun _ _ h =>
     ⟨h.1, p.not_forgeryBindingBad_of_not_bindingBad h.2⟩).trans
-      (prEvent_routed_le_chain_of_forgery hp hash5 t htab hcrt forger pk)
+      (prEvent_routed_le_chain_of_forgery hp hash5 t htab forger pk)
 
 /-! ## The laws of the runs -/
 
@@ -556,7 +554,6 @@ theorem prEvent_forgeryBindingBad_le_em (hp : p ∈ allParamSets) (hem : p.em = 
 the chained random oracle, plus a binding break for its forgery**, in every parameter set: as
 `prEvent_byteVerdict_le`, with `ForgeryBindingBad` on the traced run. -/
 theorem prEvent_byteVerdict_le_of_forgery (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray))
     (pk : ByteArray) :
     Pr{let b ← (simulateQ p.byteSpec.romImpl (do
@@ -580,14 +577,13 @@ theorem prEvent_byteVerdict_le_of_forgery (htab : p.tables = some t)
     _ ≤ _ := (prEvent_or_le _ _ _).trans (add_le_add_left
         ((prEvent_routed_eq_traced_of hp hash5 t forger pk
           fun o M => o.2 = true ∧ ¬ p.ForgeryBindingBad pk o.1 M).symm.trans_le
-          (prEvent_routed_le_chain_of_forgery hp hash5 t htab hcrt forger pk)) _)
+          (prEvent_routed_le_chain_of_forgery hp hash5 t htab forger pk)) _)
 
 /-- **For one public key, the byte-level forger wins at most as often as `chainForger` against
 the chained random oracle, plus a binding break**: a forgery verifies with at most the
 probability that the chained verifier accepts `chainForger`'s proof plus that of a binding break
 on the traced run of the forger and the verifier with the extra queries. -/
 theorem prEvent_byteVerdict_le (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray))
     (pk : ByteArray) :
     Pr{let b ← (simulateQ p.byteSpec.romImpl (do
@@ -598,7 +594,7 @@ theorem prEvent_byteVerdict_le (htab : p.tables = some t)
         Pr{let w ← (simulateQ (tracedOracleImpl p.byteSpec)
           (simulateQ (withExtra p.byteExtra) (p.forgeAndVerify hash5 t forger pk))).run (∅, [])}[
             p.BindingBad w.2] :=
-  (prEvent_byteVerdict_le_of_forgery hp hash5 t htab hcrt forger pk).trans
+  (prEvent_byteVerdict_le_of_forgery hp hash5 t htab forger pk).trans
     (add_le_add le_rfl (prEvent_mono_of_support _
       (fun w : ((ByteArray × ByteArray) × Bool) × p.ByteMirror =>
         p.ForgeryBindingBad pk w.1.1 w.2) (fun w => p.BindingBad w.2) fun w _ h => by
@@ -642,8 +638,8 @@ set, with the binding break left as an event**: as `prEvent_byteNmaExperiment_le
 term the probability of a binding break for the forgery (`ForgeryBindingBad`) on the traced run,
 over the public key. `prEvent_byteNmaExperiment_le` bounds it statistically outside FAEST-EM,
 `prEvent_byteNmaExperiment_le_em` by the PRG's almost-injectivity game in FAEST-EM. -/
-theorem prEvent_byteNmaExperiment_le_of_forgery (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true) {r : ByteArray → (p.byteGames hp t).Witness → Bool}
+theorem prEvent_byteNmaExperiment_le_of_forgery (htab : p.tables = some t) {r : ByteArray →
+    (p.byteGames hp t).Witness → Bool}
     (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness r)
     (hrel : ∀ pk w, Vole.Satisfies (K := AdjoinRoot p.field.modulus) (p.byteConstraints pk) w →
       r pk w = true)
@@ -694,7 +690,7 @@ theorem prEvent_byteNmaExperiment_le_of_forgery (htab : p.tables = some t)
   obtain ⟨pk, sk⟩ := x
   simp only [bind_pure_comp]
   rw [prEvent_map, prEvent_map]
-  exact prEvent_byteVerdict_le_of_forgery hp hash5 t htab hcrt forger pk
+  exact prEvent_byteVerdict_le_of_forgery hp hash5 t htab forger pk
 
 /-- **EUF-NMA of FAEST's byte-level signatures in the random-oracle model** (non-EM parameter
 sets). A forger making at most `q` queries to the verifier's hash functions forges without
@@ -705,7 +701,7 @@ chained hashing at `2^-λ` per challenge value, and the binding term
 returns a witness of the relation `r`, which holds of every witness of the constraints of the
 public key (`hrel`). -/
 theorem prEvent_byteNmaExperiment_le (hem : p.em = false) (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true) {r : ByteArray → (p.byteGames hp t).Witness → Bool}
+    {r : ByteArray → (p.byteGames hp t).Witness → Bool}
     (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness r)
     (hrel : ∀ pk w, Vole.Satisfies (K := AdjoinRoot p.field.modulus) (p.byteConstraints pk) w →
       r pk w = true)
@@ -726,7 +722,7 @@ theorem prEvent_byteNmaExperiment_le (hem : p.em = false) (htab : p.tables = som
           ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹)) := by
   -- `prEvent_byteNmaExperiment_le_of_forgery`; a binding break for the forgery is one on the
   -- mirror, bounded statistically key by key.
-  refine (prEvent_byteNmaExperiment_le_of_forgery hp hash5 t htab hcrt hr hrel forger hq).trans
+  refine (prEvent_byteNmaExperiment_le_of_forgery hp hash5 t htab hr hrel forger hq).trans
     (add_le_add le_rfl ?_)
   refine (prEvent_mono_of_support _ _ (fun w => p.BindingBad w.2.2) fun w _ h => by
     by_contra hn
@@ -748,7 +744,7 @@ noncomputable def ParamSet.nmaInjectivityAdversary {W : Type} (gen : ProbComp (B
 named adversary `nmaInjectivityAdversary` in the PRG's almost-injectivity game (the
 specification's Definition 10.13), `Q = 4 (q + τ + 7)`, in place of the `H0` term. -/
 theorem prEvent_byteNmaExperiment_le_em (hem : p.em = true) (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true) {r : ByteArray → (p.byteGames hp t).Witness → Bool}
+    {r : ByteArray → (p.byteGames hp t).Witness → Bool}
     (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness r)
     (hrel : ∀ pk w, Vole.Satisfies (K := AdjoinRoot p.field.modulus) (p.byteConstraints pk) w →
       r pk w = true)
@@ -768,7 +764,7 @@ theorem prEvent_byteNmaExperiment_le_em (hem : p.em = true) (htab : p.tables = s
         (Pr{let z ← p.nmaInjectivityAdversary hash5 t hr.gen forger}[p.InjectivityWin z] +
           (p.tau + 1) * ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹) := by
   -- `prEvent_byteNmaExperiment_le_of_forgery`, then the binding break key by key.
-  refine (prEvent_byteNmaExperiment_le_of_forgery hp hash5 t htab hcrt hr hrel forger hq).trans
+  refine (prEvent_byteNmaExperiment_le_of_forgery hp hash5 t htab hr hrel forger hq).trans
     (add_le_add le_rfl ?_)
   refine prEvent_bind_le_add_const _ _ _ _ _ fun x => ?_
   rw [prEvent_map, add_comm]
@@ -836,7 +832,6 @@ function** (non-EM parameter sets): `prEvent_byteNmaExperiment_le` with the rela
 public keys with witnesses of the one-way function, the named solver's success is that of
 recovering, from the public key, a key that maps its input to its output. -/
 theorem prEvent_byteNmaExperiment_le_owf (hem : p.em = false) (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true)
     (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.owfRelation)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray)) {q : ℕ}
     (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) :
@@ -853,7 +848,7 @@ theorem prEvent_byteNmaExperiment_le_owf (hem : p.em = false) (htab : p.tables =
             (2 * (2 ^ p.lambda)⁻¹)) +
         ((p.tau + 1) * ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹ +
           ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) * (p.tau * (2 ^ p.lambda)⁻¹)) :=
-  prEvent_byteNmaExperiment_le hp hash5 t hem htab hcrt hr (owfRelation_of_satisfies hp) forger
+  prEvent_byteNmaExperiment_le hp hash5 t hem htab hr (owfRelation_of_satisfies hp) forger
       hq
 
 /-! ## FAEST-EM key recovery -/
@@ -877,7 +872,6 @@ theorem owfRelation_eq_emRelation (hem : p.em = true) : p.owfRelation = p.emRela
 key's constraints meets. For any generator of public keys with witnesses, the named solver's
 success is that of finding, from `(x, y)`, a key `k` with `E_x(k) ⊕ k = y`. -/
 theorem prEvent_byteNmaExperiment_le_em_owf (hem : p.em = true) (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true)
     (hr : GenerableRelation ByteArray (p.byteGames hp t).Witness p.emRelation)
     (forger : ByteArray → OracleComp (unifSpec + p.byteSpec) (ByteArray × ByteArray)) {q : ℕ}
     (hq : ∀ pk, IsQueryBoundP (forger pk) (fun t => t.isRight = true) q) :
@@ -894,7 +888,7 @@ theorem prEvent_byteNmaExperiment_le_em_owf (hem : p.em = true) (htab : p.tables
             (2 * (2 ^ p.lambda)⁻¹)) +
         (Pr{let z ← p.nmaInjectivityAdversary hash5 t hr.gen forger}[p.InjectivityWin z] +
           (p.tau + 1) * ((4 * (q + (p.tau + 7)) : ℕ) : ℝ≥0∞) ^ 2 * (2 ^ (2 * p.lambda))⁻¹) :=
-  prEvent_byteNmaExperiment_le_em hp hash5 t hem htab hcrt hr
+  prEvent_byteNmaExperiment_le_em hp hash5 t hem htab hr
     (fun pk w h => owfRelation_eq_emRelation hem ▸ owfRelation_of_satisfies hp pk w h) forger hq
 
 end FAEST

@@ -233,17 +233,23 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   read back from its bytes (`elemAt_elemsBytes`, the VOLE hash's outputs being below `2^λ`), so
   `responseAccepts_of_voleReconstructWith` reads any reconstruction as an accepting transcript of
   `Assay.Vole.ResponseAccepts`, and `verifyWith_accepts` does so for every accepted signature,
-  at the raw challenge `chall_3` with the key map `rawKey` (`CrtLift.lean`), given the tables'
-  lift check `crtLiftHolds` as a hypothesis.
+  at the raw challenge `chall_3` with the key map `rawKey` (`CrtLift.lean`).
 * `CrtLift.lean`: the verifier's key `Δ = W_CRT · Δ'` (`challengeDelta`) is injective on the
   grinding-valid challenges, so FAEST's key map `deltaKey` is an injective `ι` for
   `prEvent_nmaExperiment_faest_le`, on `2^(λ - w_grind)` keys (`card_grindChallenge`). Reducing
   modulo the tree moduli (`Crt.residues`) is a left inverse of the lift: it is XOR-linear,
   since `pmod` is the remainder in `F₂[x]` (`toPoly_pmod`), and `Tables.crtLiftHolds` checks
-  that it sends each column of `W_CRT` back to `e_j`. The check is a hypothesis of the
-  theorems, run on every derived table set by `lake exe crt_tables` (deciding it in the kernel
-  would need the table derivation in the kernel). It compares residues by position rather than
-  by modulus value, so it does not rely on the tree moduli being distinct.
+  that it sends each column of `W_CRT` back to `e_j`. The check is proved for the derived tables
+  of every parameter set (`ParamSet.crtLiftHolds_tables`), not evaluated: deciding it in the
+  kernel runs out of memory even on a literal table. The proof is generic: the table code's
+  long division, extended-Euclid inverse, gcd and repeated squaring are Mathlib's polynomial
+  operations (`CrtEuclid.lean`), so its Rabin test accepts only irreducibles
+  (`irreducible_of_isIrreducible`), and for pairwise distinct irreducible moduli each lift column
+  is the CRT basis vector (`pmod_liftCol`, `Tables.crtLiftHolds_of` in `CrtLiftColumns.lean`).
+  The only computation is on the tree moduli themselves (`CrtModuli.lean`): that they are
+  pairwise distinct with degrees summing to `λ - w_grind`, which the kernel checks in about a
+  minute on structural mirrors of the table code's loops, over the first 192 candidates of each
+  degree.
   For the Fiat–Shamir bound the key map is taken on all `2^λ` raw challenges: `rawKey` is a
   bijection onto `F_{2^λ}` that equals `deltaKey` on every grinding-valid challenge
   (`rawKey_eq_deltaKey`, by extending the injective partial map; both sides have `2^λ`
@@ -348,10 +354,10 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   (`KeyFreeHonest.lean`, `KeyFreeSim.lean`), which the overlay reduction takes to EUF-NMA.
   `prEvent_h5CmaExperiment_le` chains these with the grinding-first and GGM-tree hybrids: two
   named key-recovery solvers, the PRG's multi-key challenge advantages of named reductions, and
-  statistical terms (non-EM sets, given the tables' lift, basis-identity and shape checks, which
-  `lake exe crt_tables` tests). For FAEST-EM a leaf's key is its seed (no `H0` split), so the
-  tree's view shows a hidden leaf's commitment and VOLE expansion together; the chain above runs
-  unchanged on all sets, and `prEvent_h5CmaExperiment_le_em` closes it with the EM no-message
+  statistical terms (non-EM sets, given the tables' basis-identity and shape checks, which
+  `lake exe crt_tables` tests; the lift check is proved). For FAEST-EM a leaf's key is its seed
+  (no `H0` split), so the tree's view shows a hidden leaf's commitment and VOLE expansion
+  together; the chain above runs unchanged on all sets, and `prEvent_h5CmaExperiment_le_em` closes it with the EM no-message
   bound: the solvers recover a key with `E_x(k) ⊕ k = y`, and the binding term adds the success
   of the named adversary `h5InjectivityAdversary` in the PRG's almost-injectivity game.
 

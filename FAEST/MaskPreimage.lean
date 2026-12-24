@@ -46,17 +46,18 @@ theorem toPoly_mTree (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
       simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
         Function.comp_apply]
       refine ⟨mul_ne_zero h0 hk, ?_⟩
-      rw [Polynomial.natDegree_mul h0 hk, h1, natDegree_toPoly (hdeg n (by omega)).2,
-        (hdeg n (by omega)).1]
+      rw [Polynomial.natDegree_mul h0 hk, h1,
+        (natDegree_toPoly (hdeg n (by omega)).2).trans (hdeg n (by omega)).1]
   exact key p.tau le_rfl
 
 /-- **The masks' CRT is onto**: every `x < 2^λ` is `W_CRT · ρ + η · M_tree` for some
 `ρ < 2^(λ - w_grind)` and `η < 2^w_grind`. -/
 theorem exists_uBar_preimage (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t) (hcrt : t.crtLiftHolds = true)
+    (htab : p.tables = some t)
     (hshape : p.tableShapeHolds t = true) {x : ℕ} (hx : x < 2 ^ p.lambda) :
     ∃ ρ < 2 ^ (p.lambda - p.wGrind), ∃ η < 2 ^ p.wGrind,
       matMulTbl t.wCrt ρ p.lambda ^^^ Crt.pmul η t.mTree = x := by
+  have hcrt := ParamSet.crtLiftHolds_tables htab
   -- Strategy: the map is injective on the box (the `M_tree` part has degree at least
   -- `λ - w_grind` unless `η` vanishes, the `W_CRT` part less), and the box has `2^λ` points.
   obtain ⟨hlam, hnd⟩ := tables_dims htab

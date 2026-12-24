@@ -38,7 +38,8 @@ namespace FAEST
 open Assay
 
 /-- `8 · (λ/8) = λ` for every parameter set. -/
-theorem eight_mul_lambda_div {p : ParamSet} (hp : p ∈ allParamSets) : 8 * (p.lambda / 8) = p.lambda := by
+theorem eight_mul_lambda_div {p : ParamSet} (hp : p ∈ allParamSets) : 8 *
+    (p.lambda / 8) = p.lambda := by
   rcases lambda_cases p hp with h | h | h <;> rw [h]
 
 /-- Field elements read from `λ/8` little-endian bytes: a bijection. -/

@@ -66,7 +66,6 @@ def ParamSet.respondA0By (witness owfIn owfOut mu ivPre hi : ByteArray) (bavc : 
 the one with the verifier's `ã_0`, given the verifier's gate hashes at the rows the small VOLEs
 determine. -/
 theorem ParamSet.respondGvBy_eq_respondA0By (hp : p ∈ allParamSets) (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true) (hash5 : ByteArray → ByteArray)
     (sk mu ivPre hi iv : ByteArray) (bavc : Bavc) (sv : Array ℕ × Array ℕ)
@@ -92,7 +91,7 @@ theorem ParamSet.respondGvBy_eq_respondA0By (hp : p ∈ allParamSets) (htab : p.
   set chall3 := (g.map Prod.fst).getD ByteArray.empty
   have hQ := rowsCorrelated_qRowsOf p chall3
     (p.voleCommitG t hi bavc sv (p.gateValues hash5 t iv sv)).c sv hsv
-  have := honest_a0 hp htab hcrt hbasis hshape hash5 hi bavc iv sv _ chall3 c2 hQ
+  have := honest_a0 hp htab hbasis hshape hash5 hi bavc iv sv _ chall3 c2 hQ
     (key := sk.extract p.owfInputBytes (p.owfInputBytes + p.lambda / 8))
     (owfIn := sk.extract 0 p.owfInputBytes) (by simp [hsk]) (by simp [hsk]) hacc
   simp only at this
@@ -146,7 +145,6 @@ pieces at `chall_1`, `chall_2` when the second's rows are correlated with the ro
 determines, and they agree on the corrections, `c_mult`, `d`, `ũ`, `ã_1, …, ã_6` and the
 verifier's gate hashes. `ṽ` agrees because both are the verifier's `d` hash. -/
 theorem ParamSet.a0Phase_swap (hp : p ∈ allParamSets) (htab : p.tables = some t)
-    (hcrt : t.crtLiftHolds = true)
     (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
     (hshape : p.tableShapeHolds t = true) (hash5 hash5' : ByteArray → ByteArray)
     (w w' owfIn owfOut mu ivPre hi hi' iv : ByteArray) (bavc : Bavc)
@@ -200,9 +198,9 @@ theorem ParamSet.a0Phase_swap (hp : p ∈ allParamSets) (htab : p.tables = some 
   -- `ṽ`: both are the verifier's `d` hash on the same response.
   have hv : p.elemsBytes (p.voleHash c1.1 (vc'.vRows ++ vc'.vBar)) =
       p.elemsBytes (p.voleHash c1.1 (vc.vRows ++ vc.vBar)) := by
-    have h1 := honest_dHash hp htab hcrt hbasis hshape hash5 hi bavc iv sv Q chall3 c1.1
+    have h1 := honest_dHash hp htab hbasis hshape hash5 hi bavc iv sv Q chall3 c1.1
       ByteArray.empty hQ
-    have h2 := honest_dHash hp htab hcrt hbasis hshape hash5' hi' bavc iv sv' Q chall3 c1.1
+    have h2 := honest_dHash hp htab hbasis hshape hash5' hi' bavc iv sv' Q chall3 c1.1
       ByteArray.empty (by rw [hc]; exact hQ')
     simp only at h1 h2
     rw [hcm, hkey, hu, h1] at h2
