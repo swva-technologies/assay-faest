@@ -70,8 +70,7 @@ the event in the domain world with the dummy-witness signer, plus a repeated der
 `2 · 2^-λ` per signing query. -/
 theorem ParamSet.prEvent_ideal_le_dummy (hp : p ∈ allParamSets)
     (htab : p.tables = some t)
-    (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
-    (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
+    (hgates : t.f.size = p.nMult) [Fact (Irreducible p.field.modulus)]
     (pk sk : ByteArray) (hsk : sk.size = p.owfInputBytes + p.lambda / 8)
     (hacc : keyAccepted (sk.extract p.owfInputBytes (p.owfInputBytes + p.lambda / 8)) = true)
     (hw : (p.extendWitness (sk.extract p.owfInputBytes (p.owfInputBytes + p.lambda / 8))
@@ -123,7 +122,7 @@ theorem ParamSet.prEvent_ideal_le_dummy (hp : p ∈ allParamSets)
     (add_le_add le_rfl ?_)
   refine measureETVDist_worldRun_le _ _ _ _ main _ hN (fun msg c st => ?_) _
   rw [p.treeWorldSigner_eq t D sk msg c]
-  exact p.measureETVDist_worldSigner_dummy_le t hp htab hbasis hshape sk w0 hsk hacc hw hw0 D
+  exact p.measureETVDist_worldSigner_dummy_le t hp htab hgates sk w0 hsk hacc hw hw0 D
     _ (fun a ha => by
       obtain ⟨h1, h2⟩ := p.treeSignerStart_support sk msg c ha
       exact ⟨h1, h2, fun i hi => by rw [h2]; exact p.log_posInTree_lt _ hD hi⟩) _ st
@@ -223,8 +222,7 @@ its encoding under the real key in the public cache, plus a repeated derivation 
 game, plus `2 · 2^-λ` per signing query. -/
 theorem ParamSet.prEvent_treeSigner_table_le_keyFree (hp : p ∈ allParamSets)
     (htab : p.tables = some t)
-    (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
-    (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
+    (hgates : t.f.size = p.nMult) [Fact (Irreducible p.field.modulus)]
     (gen : ProbComp (ByteArray × ByteArray)) (key0 : ByteArray)
     (hkey0 : key0.size = p.lambda / 8)
     (hgen : ∀ keys ∈ support gen, keys.2.size = p.owfInputBytes + p.lambda / 8 ∧
@@ -266,7 +264,7 @@ theorem ParamSet.prEvent_treeSigner_table_le_keyFree (hp : p ∈ allParamSets)
   simp only [prEvent_bind_bind_eq_lintegral_of_discrete]
   have hpt := fun keys (hk : keys ∈ support gen) => by
     obtain ⟨hsk, hacc, hw, hw0, hpk⟩ := hgen keys hk
-    have h := p.prEvent_ideal_le_dummy t hp htab hbasis hshape keys.1 keys.2 hsk hacc hw
+    have h := p.prEvent_ideal_le_dummy t hp htab hgates keys.1 keys.2 hsk hacc hw
       (p.extendWitness key0 (keys.2.extract 0 p.owfInputBytes)) hw0 (main keys.1) (hN keys.1) hD
     have hfun : (fun msg c => p.dummyWorldSigner t D
         (p.extendWitness key0 (keys.2.extract 0 p.owfInputBytes)) keys.2 msg c) =

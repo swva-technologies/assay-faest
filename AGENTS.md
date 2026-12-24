@@ -81,6 +81,18 @@ FAEST/
   CrtEuclid.lean         Long division, the extended-Euclid inverse, gcd and x^(2^k) in F_2[x]; the Rabin test is correct (proofs)
   CrtModuli.lean         The tree moduli are distinct, of total degree λ - w_grind (kernel computation on structural mirrors)
   CrtLiftColumns.lean    The lift columns are the CRT basis; the derived tables pass the lift check (proofs)
+  CrtGauss.lean          Gauss-Jordan elimination over F_2 returns a left inverse of injective rows (proofs)
+  CrtBilinear.lean       Bilinear algorithms as XOR-bilinear maps, fixed by their values on basis pairs (proofs)
+  CrtPlaces.lean         The reduction rows of a place compute the residue modulo its modulus (proofs)
+  CrtSmallAlgs.lean      The cost tables step by step; the small product algorithms on basis pairs (kernel computation)
+  CrtTowers.lean         The tower check, the irreducibles of degree 6 and 8, the towers' fixed parts as literals
+  CrtTowers/             The 39 tower cores of degree 6 and 8 on basis pairs, one per theorem (kernel computation)
+  CrtPlaceAlgs.lean      Every place algorithm computes the residue of the product at its place (proofs)
+  CrtInterpolation.lean  Residues at the tree moduli and the places determine a product: CRT injectivity (proofs)
+  CrtSearch.lean         The knapsack search picks good places with distinct keys covering the degree (proofs)
+  CrtAssembly.lean       The assembled rows are injective; buildTables computes the product modulo p (proofs)
+  CrtPrune.lean          Pruning zero, duplicate and unused gates keeps every gate row's value (proofs)
+  CrtBasis.lean          The derived tables compute u · Δ in F_{2^λ}; the tree moduli's degrees (proofs)
   CrtLift.lean           Reducing modulo the tree moduli inverts W_CRT: Δ is injective on grinding-valid challenges; rawKey (proofs)
   VerifierTranscript.lean The verifier with hash functions; an accepted signature is an accepting ResponseAccepts transcript (proofs)
   ByteOracle.lean        The verifier's hashes as random oracles on bytes (byteSpec); verifyQ; the byte EUF-NMA experiment

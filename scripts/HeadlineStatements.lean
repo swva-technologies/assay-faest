@@ -380,6 +380,17 @@ example {p : ParamSet} [Fact (Irreducible p.field.modulus)] (hp : p ∈ allParam
 example {p : ParamSet} {t : Crt.Tables} (htab : p.tables = some t) : t.crtLiftHolds = true :=
   ParamSet.crtLiftHolds_tables htab
 
+-- The derived tables compute the product of `F_{2^λ}`: `Tables.mul u Δ'` is `u · (W_CRT · Δ')`.
+example {p : ParamSet} (hp : p ∈ allParamSets) {t : Crt.Tables} (htab : p.tables = some t)
+    {u d : ℕ} (hu : u < 2 ^ p.lambda) (hd : d < 2 ^ (p.lambda - p.wGrind)) :
+    p.field.elem (t.mul u d) = p.field.elem u * p.field.elem (matMulTbl t.wCrt d p.lambda) :=
+  elem_tables_mul hp htab hu hd
+
+-- The derived tree moduli: one per small tree, of the tree's depth.
+example {p : ParamSet} (hp : p ∈ allParamSets) {t : Crt.Tables} (htab : p.tables = some t) :
+    t.moduli.size = p.tau ∧ ∀ k < p.tau, Crt.pdeg t.moduli[k]! = p.depth k :=
+  tables_moduli_shape hp htab
+
 -- The table code's irreducibility test is correct (Rabin's test).
 example {f : ℕ} (h : Crt.isIrreducible f = true) : Irreducible (Assay.toPoly f) :=
   Crt.irreducible_of_isIrreducible h
@@ -549,8 +560,7 @@ example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets)
 open OracleSpec OracleComp Assay.RandomOracle ENNReal in
 example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = false)
     (htab : p.tables = some t)
-    (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
-    (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
+    (hgates : t.f.size = p.nMult) [Fact (Irreducible p.field.modulus)]
     (gen : ProbComp (ByteArray × ByteArray)) (key0 : ByteArray)
     (hkey0 : key0.size = p.lambda / 8)
     (hgen : ∀ keys ∈ support gen, keys.2.size = p.owfInputBytes + p.lambda / 8 ∧
@@ -582,7 +592,7 @@ example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = 
         (qH * (2 * qS / 256 ^ (p.lambda / 8)) + qS.choose 2 / 256 ^ (p.lambda / 8)) +
         (qS * qH + qS.choose 2 * 2) * (2 ^ (8 * ivBytes) : ℝ≥0∞)⁻¹ +
         qS * (2 * (2 ^ p.lambda : ℝ≥0∞)⁻¹) :=
-  p.prEvent_h5CmaExperiment_le t hp hem htab hbasis hshape gen key0 hkey0 hgen hr hpk main hS hH
+  p.prEvent_h5CmaExperiment_le t hp hem htab hgates gen key0 hkey0 hgen hr hpk main hS hH
     hD
 
 -- EUF-CMA of the FAEST-EM sets with `H5` as a random oracle, reduced to EM key recovery
@@ -590,8 +600,7 @@ example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = 
 open OracleSpec OracleComp Assay.RandomOracle ENNReal in
 example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = true)
     (htab : p.tables = some t)
-    (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
-    (hshape : p.tableShapeHolds t = true) [Fact (Irreducible p.field.modulus)]
+    (hgates : t.f.size = p.nMult) [Fact (Irreducible p.field.modulus)]
     (gen : ProbComp (ByteArray × ByteArray)) (key0 : ByteArray)
     (hkey0 : key0.size = p.lambda / 8)
     (hgen : ∀ keys ∈ support gen, keys.2.size = p.owfInputBytes + p.lambda / 8 ∧
@@ -624,7 +633,7 @@ example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = 
         (qH * (2 * qS / 256 ^ (p.lambda / 8)) + qS.choose 2 / 256 ^ (p.lambda / 8)) +
         (qS * qH + qS.choose 2 * 2) * (2 ^ (8 * ivBytes) : ℝ≥0∞)⁻¹ +
         qS * (2 * (2 ^ p.lambda : ℝ≥0∞)⁻¹) :=
-  p.prEvent_h5CmaExperiment_le_em t hp hem htab hbasis hshape gen key0 hkey0 hgen hr hpk main hS hH
+  p.prEvent_h5CmaExperiment_le_em t hp hem htab hgates gen key0 hkey0 hgen hr hpk main hS hH
     hD
 
 end FAEST

@@ -250,6 +250,24 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   pairwise distinct with degrees summing to `λ - w_grind`, which the kernel checks in about a
   minute on structural mirrors of the table code's loops, over the first 192 candidates of each
   degree.
+* The basis identity (`CrtBasis.lean`): on the derived tables of every table set,
+  `Tables.mul u Δ'` is `u · (W_CRT · Δ')` modulo the field polynomial (`Crt.deriveTables_mul`,
+  in `F_{2^λ}` `elem_tables_mul`). Deciding `basisIdentityHolds` in the kernel would take hours
+  per set, so the derivation is proved correct instead. The bilinear algorithms are read as
+  XOR-bilinear maps fixed by their values on basis pairs (`CrtBilinear.lean`); the small
+  algorithms (`CrtSmallAlgs.lean`) and the 39 tower cores of degree 6 and 8 (`CrtTowers.lean`
+  and `CrtTowers/`, one per theorem) are kernel computations on basis pairs; every place
+  algorithm then computes the residue of the product at its place (`eval_placeAlg`). The
+  knapsack picks good places with distinct keys covering the degree (`crtSearch_spec`), so the
+  residues at the tree moduli and the places determine a product of degree below their total
+  (`eq_zero_of_residues`, CRT injectivity) and the assembled evaluation rows are injective
+  (`rowsInjective_assembled`). Gauss–Jordan elimination then returns a left inverse
+  (`testBit_combine_leftInverse` in `CrtGauss.lean`), which `buildTables` splits into tree rows
+  and gate rows (`buildTables_testBit`), and pruning duplicate, zero and unused gates keeps each
+  gate row's value (`parity_prune`). The tree moduli's count and degrees are a kernel computation
+  (`tables_moduli_shape`). Only the gate count `t.f.size = nMult` is not proved: it is fixed by
+  which gates the left inverse uses, so it needs the whole elimination evaluated, and stays a
+  hypothesis of the theorems that use the masks, tested by `lake exe crt_tables`.
   For the Fiat–Shamir bound the key map is taken on all `2^λ` raw challenges: `rawKey` is a
   bijection onto `F_{2^λ}` that equals `deltaKey` on every grinding-valid challenge
   (`rawKey_eq_deltaKey`, by extending the injective partial map; both sides have `2^λ`
@@ -354,8 +372,8 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   (`KeyFreeHonest.lean`, `KeyFreeSim.lean`), which the overlay reduction takes to EUF-NMA.
   `prEvent_h5CmaExperiment_le` chains these with the grinding-first and GGM-tree hybrids: two
   named key-recovery solvers, the PRG's multi-key challenge advantages of named reductions, and
-  statistical terms (non-EM sets, given the tables' basis-identity and shape checks, which
-  `lake exe crt_tables` tests; the lift check is proved). For FAEST-EM a leaf's key is its seed
+  statistical terms (given the tables' gate count, which `lake exe crt_tables` tests; the lift
+  check, the basis identity and the tree moduli's degrees are proved). For FAEST-EM a leaf's key is its seed
   (no `H0` split), so the tree's view shows a hidden leaf's commitment and VOLE expansion
   together; the chain above runs unchanged on all sets, and `prEvent_h5CmaExperiment_le_em` closes it with the EM no-message
   bound: the solvers recover a key with `E_x(k) ⊕ k = y`, and the binding term adds the success

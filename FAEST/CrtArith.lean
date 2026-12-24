@@ -269,4 +269,15 @@ theorem toPoly_foldl_pmul (l : List ℕ) (a : ℕ) :
   | cons m l ih =>
     rw [List.foldl_cons, ih, Crt.toPoly_pmul, List.map_cons, List.prod_cons, mul_assoc]
 
+/-- A polynomial of degree below the modulus's is its own residue. -/
+theorem pmod_eq_self_of_lt {a m : ℕ} (hm : m ≠ 0) (ha : a < 2 ^ Crt.pdeg m) : Crt.pmod a m = a := by
+  apply toPoly_injective
+  rw [Crt.toPoly_pmod hm, Polynomial.modByMonic_eq_self_iff (monic_toPoly hm)]
+  have hd := degree_toPoly_lt ha
+  have hm' : ((Crt.pdeg m : ℕ) : WithBot ℕ) ≤ (toPoly m).degree := by
+    by_contra h
+    have := (lt_two_pow_iff_degree_lt m (Crt.pdeg m)).2 (not_le.1 h)
+    exact absurd (Nat.log2_self_le hm) (by unfold Crt.pdeg at this; omega)
+  exact lt_of_lt_of_le hd hm'
+
 end FAEST

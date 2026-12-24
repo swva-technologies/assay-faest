@@ -497,8 +497,7 @@ theorem size_voleCommitG_vRows (t : Crt.Tables) (hi : ByteArray) (bavc : Bavc)
 /-- **The verifier's `d` hash of an honest commitment is the prover's `ṽ`.** -/
 theorem honest_dHash (hp : p ∈ allParamSets) {t : Crt.Tables}
     (htab : p.tables = some t)
-    (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
-    (hshape : p.tableShapeHolds t = true)
+    (hgates : t.f.size = p.nMult)
     (hash5 : ByteArray → ByteArray) (hi : ByteArray) (bavc : Bavc) (iv : ByteArray)
     (sv : Array ℕ × Array ℕ) (Q : Array ℕ) (chall3 chall1 h : ByteArray)
     (hQ : p.RowsCorrelated chall3 (p.voleCommitG t hi bavc sv (p.gateValues hash5 t iv sv)).c Q sv) :
@@ -547,7 +546,7 @@ theorem honest_dHash (hp : p ∈ allParamSets) {t : Crt.Tables}
       exact lt_of_le_of_lt hb (Nat.one_lt_two_pow (by omega))
     · by_cases hm : i - uBits.size < nMaskCount
       · rw [voleCommitG_uBar p t hi bavc sv _ hm]
-        exact uBar_lt p hp htab hshape _ _ (by unfold slice; exact Nat.mod_lt _ (by positivity))
+        exact uBar_lt p hp htab _ _ (by unfold slice; exact Nat.mod_lt _ (by positivity))
       · rw [getElem!_neg _ _ (by rw [size_voleCommitG_uBar]; exact hm)]; exact Nat.two_pow_pos _
   · intro i hi'
     have hus : uBits.size = p.ell := by simp [uBits]
@@ -558,7 +557,7 @@ theorem honest_dHash (hp : p ∈ allParamSets) {t : Crt.Tables}
     · simp only [uBits, Assay.getElem!_map_range _ h1]
       exact elem_liftColumns_rowsCorrelated p hp htab Q sv chall3 vc.c hQ
         hcons h1
-    · exact elem_qBar p hp htab hbasis hshape hash5 hi bavc iv Q sv chall3 vc.c hQ
+    · exact elem_qBar p hp htab hgates hash5 hi bavc iv Q sv chall3 vc.c hQ
         hcons (m := i - p.ell) (by unfold nMaskCount; omega)
 
 omit [Fact (Irreducible p.field.modulus)] in
@@ -617,8 +616,7 @@ theorem verifyOwf_lt (hp : p ∈ allParamSets) (d : ByteArray) (qRows qBar : Arr
 witness of an accepted key and an honest commitment, at every `chall_2`. -/
 theorem honest_a0 (hp : p ∈ allParamSets) {t : Crt.Tables}
     (htab : p.tables = some t)
-    (hbasis : t.basisIdentityHolds (Crt.fieldModulus t.lam) = true)
-    (hshape : p.tableShapeHolds t = true)
+    (hgates : t.f.size = p.nMult)
     (hash5 : ByteArray → ByteArray) (hi : ByteArray) (bavc : Bavc) (iv : ByteArray)
     (sv : Array ℕ × Array ℕ) (Q : Array ℕ) (chall3 : ByteArray) (c2 : p.ChallengeRest)
     (hQ : p.RowsCorrelated chall3 (p.voleCommitG t hi bavc sv (p.gateValues hash5 t iv sv)).c Q sv)
@@ -646,7 +644,7 @@ theorem honest_a0 (hp : p ∈ allParamSets) {t : Crt.Tables}
   have hu : ∀ i : ℕ, vc.uBar[i]! < 2 ^ p.lambda := fun i => by
     by_cases hm : i < nMaskCount
     · rw [voleCommitG_uBar p t hi bavc sv _ hm]
-      exact uBar_lt p hp htab hshape _ _ (by unfold slice; exact Nat.mod_lt _ (by positivity))
+      exact uBar_lt p hp htab _ _ (by unfold slice; exact Nat.mod_lt _ (by positivity))
     · rw [getElem!_neg _ _ (by rw [size_voleCommitG_uBar]; exact hm)]; exact Nat.two_pow_pos _
   have hv : ∀ i : ℕ, vc.vBar[i]! < 2 ^ p.lambda := fun i => by
     unfold vc ParamSet.voleCommitG; exact getElem!_map_mask_lt _ _ t _
@@ -679,7 +677,7 @@ theorem honest_a0 (hp : p ∈ allParamSets) {t : Crt.Tables}
     rw [hd]
     exact this
   · intro i hi6
-    exact elem_qBar p hp htab hbasis hshape hash5 hi bavc iv Q sv chall3 vc.c hQ
+    exact elem_qBar p hp htab hgates hash5 hi bavc iv Q sv chall3 vc.c hQ
       hcons (m := i) (by unfold nMaskCount; omega)
   · exact satisfies_signatureConstraints hp hkey hx hacc vc.vRows
   · intro i hi6

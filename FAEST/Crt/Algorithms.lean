@@ -100,13 +100,20 @@ def formBits (l : Array Nat) (trow : Array Nat) : Nat × Nat := Id.run do
         r := r ^^^ (pj ^^^ rj)
   return (p, r)
 
-/-- The product modulo an irreducible `q` of degree 6 or 8, from an `na`- and an
-`nb`-coefficient input, through the isomorphism `F₂[y]/(q) ≅ F₄[x]/(Q)` given by the first root
-of `q`: each `F₄` multiplication costs three gates (Karatsuba). Also returns the rows of the
-residue map on the `(na + nb - 1)`-coefficient product. -/
-def towerPlaceAlg (q na nb : Nat) : Alg × Array Nat := Id.run do
-  let d := pdeg q
-  let m := d / 2
+/-- The part of the tower algorithm that depends only on `m = d / 2`: the first irreducible `Q`
+of degree `m` over `F₄`, the gates of the `F₄` product of `m`-coefficient inputs, and its
+output rows reduced modulo `Q`. -/
+structure TowerBase where
+  /-- The modulus `Q` over `F₄`. -/
+  bigQ : Array Nat
+  /-- The gates of the `F₄` product. -/
+  gates4 : Array (Array Nat)
+  /-- The output rows of the product modulo `Q`, over the gates. -/
+  w4m : Array (Array Nat)
+  deriving DecidableEq
+
+/-- The part of the tower algorithm that depends only on `m` (see `TowerBase`). -/
+def towerBase (m : Nat) : TowerBase := Id.run do
   let bigQ := (f4Irreducibles m).head!
   let (gates4, w4) := f4FullProductAlg m
   let rq := f4XPowCols bigQ (2 * m - 1)
@@ -118,6 +125,16 @@ def towerPlaceAlg (q na nb : Nat) : Alg × Array Nat := Id.run do
       if c != 0 then
         for g in [0:ng4] do
           w4m := w4m.set! k (w4m[k]!.set! g (w4m[k]![g]! ^^^ f4mul c w4[j]![g]!))
+  return ⟨bigQ, gates4, w4m⟩
+
+/-- The tower algorithm for `q` from the part `b` that depends only on `pdeg q / 2`. -/
+def towerCoreAlgOf (b : TowerBase) (q : Nat) : Alg := Id.run do
+  let d := pdeg q
+  let m := d / 2
+  let bigQ := b.bigQ
+  let gates4 := b.gates4
+  let ng4 := gates4.size
+  let w4m := b.w4m
   let one : Array Nat := #[1] ++ Array.replicate (m - 1) 0
   let tmul (a b : Array Nat) : Array Nat := f4pmod (f4pmul a b) bigQ
   let isRoot (cand : Array Nat) : Bool := Id.run do
@@ -136,13 +153,11 @@ def towerPlaceAlg (q na nb : Nat) : Alg × Array Nat := Id.run do
   let mrows := (Array.range d).map fun r =>
     (List.range d).foldl (fun acc i => if cols[i]!.testBit r then acc ||| (1 <<< i) else acc) 0
   let minv := leftInverse mrows d
-  let trowA := (Array.range d).map fun r => combine mrows[r]! (reductionRows q na)
-  let trowB := (Array.range d).map fun r => combine mrows[r]! (reductionRows q nb)
   let mut gates : Array (Nat × Nat) := #[]
   let mut comp : Array (Nat × Nat) := #[]
   for l in gates4 do
-    let (pa, ra) := formBits l trowA
-    let (pb, rb) := formBits l trowB
+    let (pa, ra) := formBits l mrows
+    let (pb, rb) := formBits l mrows
     let b := gates.size
     gates := gates ++ #[(pa, pb), (ra, rb), (pa ^^^ ra, pb ^^^ rb)]
     comp := comp.push ((1 <<< b) ||| (1 <<< (b + 1)), (1 <<< b) ||| (1 <<< (b + 2)))
@@ -162,7 +177,19 @@ def towerPlaceAlg (q na nb : Nat) : Alg × Array Nat := Id.run do
           o1 := o1 ^^^ (g0 ^^^ g1)
     towout := (towout.set! (2 * k) o0).set! (2 * k + 1) o1
   let outputs := (Array.range d).map fun r => combine minv[r]! towout
-  return (⟨na, nb, gates, outputs⟩, reductionRows q (na + nb - 1))
+  return ⟨d, d, gates, outputs⟩
+
+/-- The product modulo an irreducible `q` of degree `d = 6` or `8`, on `d`-coefficient inputs,
+through the isomorphism `F₂[y]/(q) ≅ F₄[x]/(Q)` given by the first root of `q`: each `F₄`
+multiplication costs three gates (Karatsuba). -/
+def towerCoreAlg (q : Nat) : Alg := towerCoreAlgOf (towerBase (pdeg q / 2)) q
+
+/-- The product modulo an irreducible `q` of degree 6 or 8, from an `na`- and an
+`nb`-coefficient input: the tower algorithm `towerCoreAlg q` on the inputs' residues modulo `q`.
+Also returns the rows of the residue map on the `(na + nb - 1)`-coefficient product. -/
+def towerPlaceAlg (q na nb : Nat) : Alg × Array Nat :=
+  (precompose (towerCoreAlg q) (reductionRows q na) (reductionRows q nb) na nb,
+    reductionRows q (na + nb - 1))
 
 /-! ## Full, short and place algorithms -/
 
@@ -270,9 +297,8 @@ def shortSplitAlg (n m : Nat) (fullM shortRest : Alg) : Alg :=
     else row
   ⟨n, n, g1.gates ++ g2.gates ++ g3.gates, outputs⟩
 
-/-- The algorithms up to `bound`, built bottom-up along the plans of `costTables bound`. -/
-def buildAlgs (bound : Nat) : Algs := Id.run do
-  let costs := costTables bound
+/-- The algorithms up to `bound`, built bottom-up along the plans of the cost tables `costs`. -/
+def buildAlgsOf (costs : CostTables) (bound : Nat) : Algs := Id.run do
   let mut algs : Algs := ⟨costs, #[default], #[default]⟩
   for n in [1:bound + 1] do
     let full := match costs.full[n]!.2 with
@@ -287,5 +313,8 @@ def buildAlgs (bound : Nat) : Algs := Id.run do
       | .shortSplit m => shortSplitAlg n m algs.full[m]! algs.short[n - m]!
     algs := { algs with short := algs.short.push short }
   return algs
+
+/-- The algorithms up to `bound`, built bottom-up along the plans of `costTables bound`. -/
+def buildAlgs (bound : Nat) : Algs := buildAlgsOf (costTables bound) bound
 
 end FAEST.Crt

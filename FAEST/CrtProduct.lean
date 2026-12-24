@@ -579,36 +579,13 @@ theorem field_modulusNat : ∀ p ∈ allParamSets,
       fieldModulus p.lambda < 2 * 2 ^ p.lambda := by
   decide
 
-/-- The CRT tables of a parameter set compute the product of `F_{2^λ}`: for `u` below `2^λ`
-and `Δ'` below `2^(λ - w_grind)`, `Tables.mul u Δ'` is `u · Δ` with `Δ = W_CRT · Δ'`, given
-the basis identity, which `lake exe crt_tables` checks on every table set (the lift check is
-proved, `ParamSet.crtLiftHolds_tables`). -/
-theorem elem_tables_mul {p : ParamSet} (hp : p ∈ allParamSets) {t : Crt.Tables}
-    (htab : p.tables = some t)
-    (hbasis : t.basisIdentityHolds (fieldModulus t.lam) = true) {u d : ℕ}
-    (hu : u < 2 ^ p.lambda) (hd : d < 2 ^ (p.lambda - p.wGrind)) :
-    p.field.elem (t.mul u d) = p.field.elem u * p.field.elem (matMulTbl t.wCrt d p.lambda) := by
-  have hcrt := ParamSet.crtLiftHolds_tables htab
-  obtain ⟨hlam, hnd⟩ := tables_dims htab
-  obtain ⟨hmod, hbits, hp1, hp2⟩ := field_modulusNat p hp
-  have hsum : t.moduli.foldl (fun o m => o + pdeg m) 0 = t.nDelta := by
-    have := hcrt
-    simp only [Tables.crtLiftHolds, Bool.and_eq_true, beq_iff_eq] at this
-    exact this.1.2
-  rw [← hnd] at hd
-  rw [← hlam] at hu ⊢
-  rw [← t.combine_crtCols hd]
-  refine t.elem_mul p.field (by rw [hbits, hlam]) (by rw [hmod, ← hlam]; exact hbasis)
-    (tables_moduli_ne_zero htab) hsum (by rw [hmod, hlam]; exact hp1) ?_ hu hd
-  rw [hmod, hlam, pow_succ, mul_comm]; exact hp2
-
 end FAEST
 
 namespace FAEST
 
 /-- The shape of a parameter set's tables: one gate per multiplication bit of `c_mult`
 (`nMult`), and one tree modulus per small tree, of the tree's depth. Checked on every parameter
-set by `lake exe crt_tables`. -/
+set by `lake exe crt_tables`; the tree moduli's part is proved (`tables_moduli_shape`). -/
 def ParamSet.tableShapeHolds (p : ParamSet) (t : Crt.Tables) : Bool :=
   t.f.size == p.nMult && t.moduli.size == p.tau &&
     (List.range p.tau).all fun i => Crt.pdeg t.moduli[i]! == p.depth i

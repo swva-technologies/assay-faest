@@ -91,7 +91,7 @@ structure Pick where
   poly : Nat
   /-- The multiplicity. -/
   e : Nat
-  deriving Inhabited, Repr
+  deriving DecidableEq, Inhabited, Repr
 
 /-- The plan of a full product. -/
 inductive FullPlan
@@ -99,14 +99,14 @@ inductive FullPlan
   | mont5
   | split (s m : Nat)
   | crt (picks : List Pick)
-  deriving Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- The plan of a short product (modulo `x^n`). -/
 inductive ShortPlan
   | base
   | full
   | shortSplit (m : Nat)
-  deriving Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Gate counts of the `F₄` tower constructions, by field degree. -/
 def towerCost (d : Nat) : Option Nat :=
@@ -169,7 +169,7 @@ structure CostTables where
   full : Array (Nat × FullPlan)
   /-- Cost and plan of the short product. -/
   short : Array (Nat × ShortPlan)
-  deriving Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- The cost of a full product, read from the tables. -/
 def CostTables.fullCost (t : CostTables) (n : Nat) : Nat := t.full[n]!.1
@@ -177,33 +177,41 @@ def CostTables.fullCost (t : CostTables) (n : Nat) : Nat := t.full[n]!.1
 /-- The cost of a short product, read from the tables. -/
 def CostTables.shortCost (t : CostTables) (n : Nat) : Nat := t.short[n]!.1
 
-/-- The cost tables up to `bound`, computed bottom-up: the full product of size `n` uses
-products of smaller sizes, the short product of size `n` the full one of size `n`. -/
-def costTables (bound : Nat) : CostTables := Id.run do
-  let mut t : CostTables := ⟨#[(0, .base)], #[(0, .base)]⟩
-  for n in [1:bound + 1] do
-    let full := t.fullCost
-    let short := t.shortCost
-    let mut best : Option (Nat × FullPlan) := if n = 1 then some (1, .base)
-      else if n = 5 then some (13, .mont5) else none
-    if n ≠ 1 then
-      for s in [2:n] do
-        let m := (n + s - 1) / s
-        let c := full s * full m
-        if best.all (c < ·.1) then best := some (c, .split s m)
-      let pools := (List.range n).filterMap fun d =>
-        if 2 ≤ d then some (d, irreduciblesOfDegree d) else none
-      match crtSearch full short (2 * n - 1) (n - 1) (n - 1) pools with
-      | some (c, picks) => if best.all (c < ·.1) then best := some (c, .crt picks)
-      | none => pure ()
-    t := { t with full := t.full.push (best.getD (0, .base)) }
-    let full := t.fullCost
-    let mut sbest : Nat × ShortPlan := if n = 1 then (1, .base) else (full n, .full)
-    if n ≠ 1 then
-      for m in [(n + 1) / 2:n] do
-        let c := full m + 2 * short (n - m)
-        if c < sbest.1 then sbest := (c, .shortSplit m)
-    t := { t with short := t.short.push sbest }
-  return t
+/-- One step of the cost tables: appends the full and the short product of size `n` to `t`,
+which holds the sizes below `n`. The CRT places of degree `d` are drawn from `irr d`, the
+irreducibles of degree `d`. -/
+def costStep (irr : Nat → Array Nat) (t : CostTables) (n : Nat) : CostTables := Id.run do
+  let mut t := t
+  let full := t.fullCost
+  let short := t.shortCost
+  let mut best : Option (Nat × FullPlan) := if n = 1 then some (1, .base)
+    else if n = 5 then some (13, .mont5) else none
+  if n ≠ 1 then
+    for s in [2:n] do
+      let m := (n + s - 1) / s
+      let c := full s * full m
+      if best.all (c < ·.1) then best := some (c, .split s m)
+    let pools := (List.range n).filterMap fun d =>
+      if 2 ≤ d then some (d, irr d) else none
+    match crtSearch full short (2 * n - 1) (n - 1) (n - 1) pools with
+    | some (c, picks) => if best.all (c < ·.1) then best := some (c, .crt picks)
+    | none => pure ()
+  t := { t with full := t.full.push (best.getD (0, .base)) }
+  let full := t.fullCost
+  let mut sbest : Nat × ShortPlan := if n = 1 then (1, .base) else (full n, .full)
+  if n ≠ 1 then
+    for m in [(n + 1) / 2:n] do
+      let c := full m + 2 * short (n - m)
+      if c < sbest.1 then sbest := (c, .shortSplit m)
+  return { t with short := t.short.push sbest }
+
+/-- The cost tables up to `bound`, computed bottom-up (`costStep` for `n = 1, …, bound`): the
+full product of size `n` uses products of smaller sizes, the short product of size `n` the full
+one of size `n`. The CRT places of degree `d` are drawn from `irr d` (see `costTables`). -/
+def costTablesWith (irr : Nat → Array Nat) (bound : Nat) : CostTables :=
+  (List.range' 1 bound).foldl (costStep irr) ⟨#[(0, .base)], #[(0, .base)]⟩
+
+/-- The cost tables up to `bound`, with the CRT places drawn from `irreduciblesOfDegree`. -/
+def costTables (bound : Nat) : CostTables := costTablesWith irreduciblesOfDegree bound
 
 end FAEST.Crt
