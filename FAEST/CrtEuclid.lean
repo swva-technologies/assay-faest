@@ -230,18 +230,6 @@ theorem iterate_pinvStep_lt : ∀ n (st : ℕ × ℕ × ℕ × ℕ) k, st.2.1 < 
       · exact Or.inl h'
       · exact Or.inr (by rwa [show k - 1 - n = k - (n + 1) by omega] at h')
 
-/-- A unit of `F₂[x]` given by a natural number is `1`. -/
-theorem eq_one_of_isUnit_toPoly {r : ℕ} (h : IsUnit (toPoly r)) : r = 1 := by
-  obtain ⟨c, hc, hr⟩ := Polynomial.isUnit_iff.1 h
-  have hc1 : c = 1 := by
-    have : c ≠ 0 := hc.ne_zero
-    generalize c = c at this ⊢
-    fin_cases c
-    · exact absurd rfl this
-    · rfl
-  apply toPoly_injective
-  rw [← hr, hc1, map_one, toPoly_one]
-
 /-- **`pinvmod` inverts**: for a nonzero `m` and `a` coprime to it, `a · pinvmod a m ≡ 1`
 modulo `m`. -/
 theorem dvd_toPoly_pinvmod {a m : ℕ} (hm : m ≠ 0) (hc : IsCoprime (toPoly a) (toPoly m)) :
