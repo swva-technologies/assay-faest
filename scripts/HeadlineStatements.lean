@@ -648,4 +648,22 @@ example (p : ParamSet) (hp : p ∈ allParamSets) {hidden : Array ℕ} (hval : p.
           (p.bavcCommitWith hash0 hash1 rootKey iv).seeds[p.leafOffset i + x]! :=
   p.bavcReconstructWith_bavcOpen hp hval h
 
+
+/-! ## Honest signatures verify -/
+
+example (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
+    (htab : p.tables = some t) (hgates : t.f.size = p.nMult) {key x msg rho sig : ByteArray}
+    (hkey : key.size = p.lambda / 8) (hx : x.size = p.owfInputBytes)
+    (hacc : keyAccepted key = true) (hsig : sign p t (x ++ key) msg rho = some sig) :
+    verify p t (x ++ owf p key x) msg sig = true :=
+  verify_sign p hp htab hgates hkey hx hacc hsig
+
+example (p : ParamSet) (hp : p ∈ allParamSets) {t : Crt.Tables}
+    (htab : p.tables = some t) (hgates : t.f.size = p.nMult) {σ : Type}
+    {draw : σ → ℕ → ByteArray × σ} (hdraw : ∀ s n, (draw s n).1.size = n) {s s' : σ}
+    {pk sk msg rho sig : ByteArray} (hgen : keygen p draw s = some ((pk, sk), s'))
+    (hsig : sign p t sk msg rho = some sig) :
+    verify p t pk msg sig = true :=
+  verify_sign_keygen p hp htab hgates hdraw hgen hsig
+
 end FAEST

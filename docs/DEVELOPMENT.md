@@ -156,6 +156,16 @@ polynomials. Signing costs from about a second (`faest_128f`, `faest_em_128f`) t
   back block by block, the padding is zero, and the expansion recomputes every unmarked node
   (`bavcKeys_bavcOpen`); so the reconstruction gives `h` and the prover's seeds off the hidden
   leaves (`bavcReconstructWith_bavcOpen`).
+* `Correctness.lean`: honest signatures verify. Grinding returns a `chall_3` that passes the
+  check, opens the commitment and is the hash of the transcript with its counter
+  (`grindWith_eq_some`); the signature's fields have the layout's sizes and the verifier reads
+  them back (`sigFields_append`). The opening reconstructs `h` and the seeds off the hidden
+  leaves, so the verifier's rows are correlated with the prover's
+  (`verifierRows_rowsCorrelated`), and its `ṽ` and `ã_0` are the prover's (`honest_dHash`,
+  `honest_a0`): `chall_2` and the hash of the chained transcript are the signer's
+  (`verifyWith_signWith`, for any hash functions with the lengths signing uses; `verify_sign`
+  and `verify_sign_keygen` with SHAKE). Like the security bounds, it assumes the tables' gate
+  count `t.f.size = nMult` (Tested).
 * `VoleExtraction.lean`: the extractor of the spec's Lemma 10.19 reads the seeds back through
   the known `H1` inputs (`extractedSeed`: the unique known preimage of `h`, its block `i`, the
   unique known preimage of that block, its commitment `j`, the unique seed of a `λ/8`-byte key
