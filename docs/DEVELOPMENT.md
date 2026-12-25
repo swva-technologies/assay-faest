@@ -34,7 +34,10 @@ products and on the gates), `W_CRT` (the lift of `Δ'` to `Δ`), the tree moduli
 product `M_TREE`. The reference carries them as 1.2 MB of C headers. The model derives them
 (`FAEST/Crt/`) by a port of the generator that ships in NIST's package
 (`Reference_Implementation/table_generator/vole_mult_tables.py`, whose `--all` output equals
-the headers token for token):
+the headers token for token). The generator is part of the FAEST team's reference
+implementation (github.com/faest-sign/faest-ref, MIT licence, © Sebastian Ramacher, AIT
+Austrian Institute of Technology); the Lean port follows its algorithms and tie-breaking, and
+this repository redistributes none of its files:
 
 * `Poly.lean`: `F₂[x]` on natural numbers, Rabin's irreducibility test, linear maps as bit
   rows, a left inverse by Gauss–Jordan elimination;
@@ -89,9 +92,9 @@ before the known-answer tests were run.
 * `Sign.lean`: the challenges, grinding (bounded at `grindFuel = 2^24` counters; the reference
   loops without a bound) and the encoding.
 
-The executable code computes on natural numbers and byte arrays and does not yet use
-`Assay.Vole`; proving that it computes `Assay.Vole`'s VOLE and QuickSilver's polynomials is
-milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) to about 45 s
+The executable code computes on natural numbers and byte arrays and does not call
+`Assay.Vole`; the proofs below show that it computes `Assay.Vole`'s VOLE and QuickSilver's
+polynomials. Signing costs from about a second (`faest_128f`, `faest_em_128f`) to about 45 s
 (`faest_256s`) per signature, mostly in VCVio's AES, which the PRG calls once per leaf.
 
 ## Proofs
@@ -120,10 +123,10 @@ milestone F5. Signing costs from about a second (`faest_128f`, `faest_em_128f`) 
   plus `Δ'` where bit `x` of `u_0` is set, and after the CRT lift plus `W_CRT Δ'`. The reference
   lifts the columns to `λ - w_grind` bits only (`vole.c`), while `Δ = W_CRT Δ'` has `λ`; the
   derived `W_CRT` has zero rows above `λ - w_grind` for every parameter set (checked by
-  evaluation, not yet a theorem), so the two agree. `WordBits.lean` proves what the word-level
+  `crtLiftHolds_tables`, below), so the two agree. `WordBits.lean` proves what the word-level
   helpers compute: `parity` is XOR-linear, bit `j` of `matMulTbl` is the parity of table row `j`
-  on the input, `bits` lists the set bits, and `columnsOf` transposes. Not yet proved: the
-  masks.
+  on the input, `bits` lists the set bits, and `columnsOf` transposes. The masks' correlation
+  is `MaskCorrelation.lean` (below).
 * `VoleHashModel.lean`: `voleHash` runs Assay's Horner loop in five lanes at once (`hornerFold`), so
   in `F_{2^λ}` output `r` is `sd_r · P(s_0) + P(s_{r+1}) + x_{ℓ'+r}` with `P` the polynomial of
   the first `ℓ'` inputs, leading first: row `r` of Assay's `polyHash` (`elem_voleHash`). Assay's

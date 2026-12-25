@@ -1,9 +1,7 @@
 /-
-  Assay - machine-checked cryptographic reference specifications
-  Copyright (C) 2026  Adam Hall
-  This program comes with ABSOLUTELY NO WARRANTY.
-  This is free software, and you are welcome to redistribute it
-  under certain conditions. See: https://github.com/hatter6822/Orbcrypt/blob/main/LICENSE
+  assay-faest - FAEST signatures on the Assay library
+  Copyright (C) 2026  swva-technologies
+  MIT License; see LICENSE.
 -/
 
 module

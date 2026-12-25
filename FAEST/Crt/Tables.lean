@@ -14,7 +14,8 @@ public import FAEST.Parameters
 
 The tables `F`, `G`, `W_TREE`, `W_GATE`, `W_CRT`, `TREE_MODULI` and `M_TREE` of `VOLECommit`
 (Appendix B of the specification), derived as the reference's table generator
-`vole_mult_tables.py` derives them:
+`vole_mult_tables.py` derives them (a port of its algorithms; the generator belongs to the FAEST
+reference implementation, github.com/faest-sign/faest-ref, MIT licence):
 
 1. the tree moduli: for each of the `τ` small-VOLE trees, an irreducible of its depth, taken in
    increasing order (`treeModuli`);
