@@ -32,7 +32,8 @@ computes it (`bavc.c` at tag `v3.0.0`):
 * `FAEST.Bavc` — the prover's commitment state.
 * `FAEST.ParamSet.bavcCommit` — the commitment.
 * `FAEST.ParamSet.bavcOpen` — the opening.
-* `FAEST.ParamSet.bavcKeys` — the verifier's keys of the GGM tree from an opening.
+* `FAEST.ParamSet.bavcKeys` — the verifier's keys of the GGM tree from an opening (`keysStep`,
+  `expandStep`).
 * `FAEST.ParamSet.bavcReconstructWith` — the verifier's reconstruction, the hashes as arguments.
 * `FAEST.ParamSet.bavcReconstruct` — the verifier's reconstruction from an opening.
 -/
@@ -149,36 +150,49 @@ def ParamSet.bavcOpen (p : ParamSet) (vc : Bavc) (hidden : Array Nat) : Option B
     let total := p.tau * p.comBytes + p.tOpen * lb
     return some (out ++ ByteArray.mk (Array.replicate (total - out.size) 0))
 
-/-- The verifier's keys of the GGM tree from an opening: the unmarked siblings of the hidden
-paths taken from the opening, then every unmarked inner node expanded; `none` if the opening has
-too few nodes or nonzero padding. The keys of the hidden paths stay empty. -/
-def ParamSet.bavcKeys (p : ParamSet) (decom : ByteArray) (hidden : Array Nat)
-    (iv : ByteArray) : Option (Array ByteArray) := Id.run do
-  let lb := p.lambda / 8
-  let n := 2 * p.leaves - 1
-  -- mark the hidden leaves, then their ancestors; take the unmarked siblings from the opening
-  let mut s := Array.replicate n false
-  for i in [0:p.tau] do
-    s := s.set! (p.posInTree i hidden[i]!) true
-  let mut keys : Array ByteArray := Array.replicate n ByteArray.empty
-  let mut pos := p.tau * p.comBytes
-  let stop := pos + p.tOpen * lb
-  for r in [0:p.leaves - 1] do
+/-- One step of the verifier's walk over the internal nodes, from the last: node
+`i = L - 2 - r`. If exactly one child is marked, the unmarked child's key is the next `λ/8` bytes
+of the opening from `pos`, or the walk fails if the opening's nodes end at `stop`; then `i` is
+marked if either child is. -/
+def ParamSet.keysStep (p : ParamSet) (decom : ByteArray) (stop : Nat)
+    (st : Option (Array Bool × Array ByteArray × Nat)) (r : Nat) :
+    Option (Array Bool × Array ByteArray × Nat) :=
+  st.bind fun st =>
     let i := p.leaves - 2 - r
-    let l := s[2 * i + 1]!
-    let rt := s[2 * i + 2]!
-    s := s.set! i (l || rt)
+    let l := st.1[2 * i + 1]!
+    let rt := st.1[2 * i + 2]!
+    let s := st.1.set! i (l || rt)
     if l != rt then
-      if pos = stop then return none
-      keys := keys.set! (2 * i + 1 + (if l then 1 else 0)) (decom.extract pos (pos + lb))
-      pos := pos + lb
-  if (decom.extract pos stop).data.any (· != 0) then return none
-  -- expand every unmarked inner node
-  for i in [0:p.leaves - 1] do
-    if !s[i]! then
-      let out := p.prg keys[i]! iv i (2 * lb)
-      keys := (keys.set! (2 * i + 1) (out.extract 0 lb)).set! (2 * i + 2) (out.extract lb (2 * lb))
-  return some keys
+      if st.2.2 = stop then none
+      else some (s, st.2.1.set! (2 * i + 1 + (if l then 1 else 0))
+        (decom.extract st.2.2 (st.2.2 + p.lambda / 8)), st.2.2 + p.lambda / 8)
+    else some (s, st.2.1, st.2.2)
+
+/-- One step of the expansion: an unmarked internal node `i` gives its children's keys, the two
+halves of `PRG(key_i, iv, i)`. -/
+def ParamSet.expandStep (p : ParamSet) (iv : ByteArray) (s : Array Bool)
+    (keys : Array ByteArray) (i : Nat) : Array ByteArray :=
+  if !s[i]! then
+    let out := p.prg keys[i]! iv i (2 * (p.lambda / 8))
+    (keys.set! (2 * i + 1) (out.extract 0 (p.lambda / 8))).set! (2 * i + 2)
+      (out.extract (p.lambda / 8) (2 * (p.lambda / 8)))
+  else keys
+
+/-- The verifier's keys of the GGM tree from an opening: the hidden leaves marked, then the walk
+`keysStep`, which marks their ancestors and takes the unmarked siblings from the opening; `none`
+if the opening has too few nodes or nonzero padding. Then every unmarked internal node is
+expanded (`expandStep`), first to last. The keys of the hidden paths stay empty. -/
+def ParamSet.bavcKeys (p : ParamSet) (decom : ByteArray) (hidden : Array Nat)
+    (iv : ByteArray) : Option (Array ByteArray) :=
+  let n := 2 * p.leaves - 1
+  let s := (List.range p.tau).foldl (fun s i => s.set! (p.posInTree i hidden[i]!) true)
+    (Array.replicate n false)
+  let start := p.tau * p.comBytes
+  let stop := start + p.tOpen * (p.lambda / 8)
+  ((List.range (p.leaves - 1)).foldl (p.keysStep decom stop)
+      (some (s, Array.replicate n ByteArray.empty, start))).bind fun st =>
+    if (decom.extract st.2.2 stop).data.any (· != 0) then none
+    else some ((List.range (p.leaves - 1)).foldl (p.expandStep iv st.1) st.2.1)
 
 /-- The verifier's leaves, small tree by small tree, each expanded once: the seed and the
 commitment of leaf `j` of tree `i` from its key at `leafOffset i + j`, and two empty strings for

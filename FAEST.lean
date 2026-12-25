@@ -84,6 +84,7 @@ public import FAEST.ByteUnforgeable
 public import FAEST.ByteGrind
 public import FAEST.GgmTree
 public import FAEST.GgmOpening
+public import FAEST.BavcCorrectness
 public import FAEST.GgmView
 public import FAEST.GgmSigner
 public import FAEST.H5Oracle

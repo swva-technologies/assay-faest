@@ -636,4 +636,16 @@ example (p : ParamSet) (t : Crt.Tables) (hp : p ∈ allParamSets) (hem : p.em = 
   p.prEvent_h5CmaExperiment_le_em t hp hem htab hgates gen key0 hkey0 hgen hr hpk main hS hH
     hD
 
+/-! ## The batch vector commitment's opening -/
+
+example (p : ParamSet) (hp : p ∈ allParamSets) {hidden : Array ℕ} (hval : p.ValidHidden hidden)
+    {hash0 hash1 : ByteArray → ByteArray} {rootKey iv decom : ByteArray}
+    (h : p.bavcOpen (p.bavcCommitWith hash0 hash1 rootKey iv) hidden = some decom) :
+    ∃ seeds, p.bavcReconstructWith hash0 hash1 decom hidden iv =
+        some ((p.bavcCommitWith hash0 hash1 rootKey iv).h, seeds) ∧
+      ∀ i < p.tau, ∀ x < p.width i, x ≠ hidden[i]! →
+        seeds[p.leafOffset i + x]! =
+          (p.bavcCommitWith hash0 hash1 rootKey iv).seeds[p.leafOffset i + x]! :=
+  p.bavcReconstructWith_bavcOpen hp hval h
+
 end FAEST

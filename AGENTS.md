@@ -110,6 +110,7 @@ FAEST/
   ByteGrind.lean         The programming signer draws its grinding challenges first, in distribution (proofs)
   GgmTree.lean           The GGM tree node by node: a recursion on the node index; hidden paths closed upwards (proofs)
   GgmOpening.lean        The opening reads only nodes off the hidden paths (proofs)
+  BavcCorrectness.lean   The honest opening reconstructs the commitment h and the seeds off the hidden leaves (proofs)
   GgmView.lean           The GGM tree with its hidden seeds' expansions (EM: commitment and expansion) as Assay's keyed tree; the view (proofs)
   GgmSigner.lean         The signer from the tree's view; its paths and hidden seeds give way to uniform strings, PRG hybrid (proofs)
   CrtProduct.lean        The CRT tables compute the product u · Δ: gates, recombination, linearity in u (proofs)
