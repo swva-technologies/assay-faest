@@ -7,10 +7,10 @@
    "type": "git",
    "subDir": null,
    "scope": "",
-   "rev": "29c696b710ebb18995194df435bbc66e55b6828e",
+   "rev": "10f84209c1a0657ceb26515bd7d8187af94723ca",
    "name": "assay",
    "manifestFile": "lake-manifest.json",
-   "inputRev": "29c696b710ebb18995194df435bbc66e55b6828e",
+   "inputRev": "10f84209c1a0657ceb26515bd7d8187af94723ca",
    "inherited": false,
    "configFile": "lakefile.lean"
   },

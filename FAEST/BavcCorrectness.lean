@@ -163,15 +163,6 @@ theorem ParamSet.markInv_hiddenPaths {hidden : Array ℕ}
 
 /-! ## Counting the revealed nodes -/
 
-/-- The nodes `1, …, 2n` are the children of the internal nodes `0, …, n - 1`. -/
-theorem sum_range_children (f : ℕ → ℕ) :
-    ∀ n, ∑ β ∈ range (2 * n + 1), f β = f 0 + ∑ i ∈ range n, (f (2 * i + 1) + f (2 * i + 2))
-  | 0 => by simp
-  | n + 1 => by
-    rw [show 2 * (n + 1) + 1 = 2 * n + 1 + 1 + 1 by ring, Finset.sum_range_succ,
-      Finset.sum_range_succ, sum_range_children f n, Finset.sum_range_succ]
-    ring_nf
-
 /-- **The revealed nodes, counted**: in marks closed upwards and downwards with the root marked,
 the internal nodes with exactly one marked child, plus twice the marked leaves, number the
 marked nodes plus one (each marked node but the root is a marked node's child). -/
@@ -194,7 +185,7 @@ theorem revealed_add_two_mul_leaves (n : ℕ) (s : Array Bool) (hpc : ParentClos
     cases ha : s[2 * i + 1]! <;> cases hb : s[2 * i + 2]! <;> cases hc : s[i]! <;> simp_all
   have hsplit := Finset.sum_range_add_sum_Ico (fun β => if s[β]! then 1 else 0)
     (show n ≤ 2 * n + 1 by omega)
-  have hch := sum_range_children (fun β => if s[β]! then 1 else 0) n
+  have hch := sum_range_two_mul_add_one (fun β => if s[β]! then 1 else 0) n
   have hsum := Finset.sum_congr rfl fun i hi => hnode i (Finset.mem_range.1 hi)
   rw [Finset.sum_add_distrib, ← Finset.mul_sum] at hsum
   unfold markSum
@@ -310,17 +301,6 @@ theorem ParamSet.foldl_openStep (nodes : Array ByteArray) {s : Array Bool}
       rw [List.filterMap_cons_none (by simp only [h, Bool.false_eq_true, ↓reduceIte])]
       exact ParamSet.foldl_openStep nodes hfix l _ (fun r hr => hl r (List.mem_cons_of_mem _ hr))
 
-/-- A list's `filterMap` has as many entries as the list has entries that map to some value. -/
-theorem length_filterMap_range' {β : Type} (g : ℕ → Option β) :
-    ∀ n, ((List.range' 0 n).filterMap g).length =
-      ∑ r ∈ range n, if (g r).isSome then 1 else 0
-  | 0 => rfl
-  | n + 1 => by
-    rw [List.range'_concat, List.filterMap_append, List.length_append,
-      length_filterMap_range' g n, Finset.sum_range_succ, Nat.zero_add]
-    congr 1
-    cases hg : g n <;> simp [hg]
-
 /-- The revealed nodes number the internal nodes with exactly one marked child. -/
 theorem ParamSet.length_revealed (s : Array Bool) :
     (p.revealed s).length =
@@ -351,13 +331,6 @@ theorem ParamSet.length_revealed_le (hp : p ∈ allParamSets) {hidden : Array �
   rw [p.length_revealed]
   omega
 
-/-- Writing an entry's own value back leaves an array unchanged. -/
-theorem set!_getElem!_self {α : Type} [Inhabited α] (s : Array α) (i : ℕ) : s.set! i s[i]! = s := by
-  by_cases h : i < s.size
-  · rw [getElem!_pos s i h]
-    simp [Array.set!, Array.setIfInBounds, h]
-  · simp [Array.set!, Array.setIfInBounds, h]
-
 /-- **The honest opening's layout**: when it succeeds, the hidden leaves' commitments, then the
 revealed nodes in the walk's order, then zero padding to `τ · comBytes + T_open · λ/8` bytes. -/
 theorem ParamSet.bavcOpen_eq_some (hp : p ∈ allParamSets) {hidden : Array ℕ}
@@ -384,37 +357,6 @@ theorem ParamSet.bavcOpen_eq_some (hp : p ∈ allParamSets) {hidden : Array ℕ}
     exact ⟨hc.2, (Option.some.inj h).symm⟩
 
 /-! ## The verifier's walk -/
-
-/-- Marking positions `P i` for `i ∈ l`: a node is marked if it was, or it is in bounds and one
-of them. -/
-theorem getElem!_foldl_set!_true (P : ℕ → ℕ) :
-    ∀ (l : List ℕ) (s : Array Bool) (c : ℕ),
-      ((l.foldl (fun s i => s.set! (P i) true) s)[c]! = true ↔
-        s[c]! = true ∨ (c < s.size ∧ ∃ i ∈ l, c = P i)) ∧
-      (l.foldl (fun s i => s.set! (P i) true) s).size = s.size
-  | [], s, c => by simp
-  | i :: l, s, c => by
-    rw [List.foldl_cons]
-    obtain ⟨h1, h2⟩ := getElem!_foldl_set!_true P l (s.set! (P i) true) c
-    rw [Array.size_set!] at h1 h2
-    refine ⟨?_, h2⟩
-    rw [h1]
-    by_cases hc : c = P i
-    · subst hc
-      by_cases hs : P i < s.size
-      · rw [Array.getElem!_set!_self _ _ _ hs]; simp [hs]
-      · simp only [Array.set!, Array.setIfInBounds, hs, ↓reduceDIte]
-        rw [getElem!_neg s _ hs]; simp
-    · rw [Array.getElem!_set!_ne _ _ _ _ (Ne.symm hc)]
-      simp only [List.mem_cons]
-      constructor
-      · rintro (h | ⟨hcs, j, hj, rfl⟩)
-        · exact Or.inl h
-        · exact Or.inr ⟨hcs, j, Or.inr hj, rfl⟩
-      · rintro (h | ⟨hcs, j, rfl | hj, rfl⟩)
-        · exact Or.inl h
-        · exact absurd rfl hc
-        · exact Or.inr ⟨hcs, j, hj, rfl⟩
 
 /-- **The verifier's walk**: from marks agreeing with the hidden paths' on the leaves, after `m`
 steps the walk has read the revealed nodes of its first `m` steps from consecutive `λ/8`-byte
