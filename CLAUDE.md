@@ -116,6 +116,7 @@ FAEST/
   CrtProduct.lean        The CRT tables compute the product u · Δ: gates, recombination, linearity in u (proofs)
   MaskCorrelation.lean   The masks' VOLE correlation q̄ = v̄ + ū · Δ for honest commitments (proofs)
   HonestTranscript.lean  Honest signatures give the verifier the prover's transcript; the honest ã_0 (proofs)
+  Correctness.lean       Honest signatures verify: verify (sign …) = true, every parameter set (proofs)
   H5Oracle.lean          The gate hash H5 as a random oracle; the signer with H5 answered by a world (H5 table)
   H5Judge.lean           The verifier with H5 as an oracle; the signer's game against a table is the ideal derivation game (proofs)
   LeafShift.lean         Moving a hidden leaf's expansion moves u and the rows; the verifier's rows qRowsOf (proofs)
