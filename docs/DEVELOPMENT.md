@@ -147,6 +147,15 @@ polynomials. Signing costs from about a second (`faest_128f`, `faest_em_128f`) t
   (`card_ambiguousUhash_le`, from Assay's `card_affineHash_collision_le`): the counting behind
   the spec's `Fail_uhash`. With `uhash = H0(iv)` a random oracle, that is a `2^-λ` chance per IV
   and tree.
+* `BavcCorrectness.lean`: the honest opening reconstructs the commitment. The hidden paths'
+  marks are closed upwards and downwards, and among the leaves they mark exactly the `τ` hidden
+  leaves. Counting edges between marked nodes, the nodes the opening reveals (the unmarked
+  children of marked nodes) plus twice the hidden leaves are the marked nodes plus one, so the
+  opening's size check bounds them by `T_open` (`length_revealed_le`). The verifier's walk
+  (`keysStep`, `bavcKeys` written as folds) marks the same nodes and reads the revealed nodes
+  back block by block, the padding is zero, and the expansion recomputes every unmarked node
+  (`bavcKeys_bavcOpen`); so the reconstruction gives `h` and the prover's seeds off the hidden
+  leaves (`bavcReconstructWith_bavcOpen`).
 * `VoleExtraction.lean`: the extractor of the spec's Lemma 10.19 reads the seeds back through
   the known `H1` inputs (`extractedSeed`: the unique known preimage of `h`, its block `i`, the
   unique known preimage of that block, its commitment `j`, the unique seed of a `λ/8`-byte key
